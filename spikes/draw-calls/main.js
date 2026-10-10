@@ -1,4 +1,4 @@
-// What does one frame of the MEEDEE enclosure cost?
+// What does one frame of a model cost?
 //
 // Draws the model the way its viewer draws it today (one mesh per CAD face, as the
 // exporter wrote them), then again with each part's faces merged into one mesh per

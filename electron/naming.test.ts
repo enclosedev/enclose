@@ -6,7 +6,7 @@ describe("askedOf", () => {
   it("says what the parts are, where they were, and what is round them", () => {
     expect(
       askedOf({
-        title: "Meedee",
+        title: "Pocket radio",
         parts: [
           { label: "M3 screw 1", from: "Fasteners" },
           { label: "  Hinge\npin ", from: null },
@@ -15,7 +15,7 @@ describe("askedOf", () => {
       })
     ).toBe(
       [
-        "The thing: Meedee",
+        "The thing: Pocket radio",
         "Its other groups: Enclosure, Display",
         "The parts now in one group:",
         "- M3 screw 1 (was in: Fasteners)",

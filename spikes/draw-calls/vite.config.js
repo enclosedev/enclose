@@ -1,11 +1,11 @@
 import { writeFileSync } from "node:fs"
 import { defineConfig } from "vite"
 
-// The benchmark renders another project's exported model, read in place.
-// MODEL_DIR is a folder holding report.json plus the *.glb and *.edges.bin it names.
-const MODEL_DIR =
-  process.env.MODEL_DIR ??
-  "/Users/glauber/Documents/Github/meedee/hardware/enclosure/viewer/public/model"
+// The benchmark renders a model that was exported somewhere else, read in place.
+// MODEL_DIR is a folder holding report.json plus the *.glb and *.edges.bin it names:
+//   MODEL_DIR=/path/to/model npm run dev
+const MODEL_DIR = process.env.MODEL_DIR
+if (!MODEL_DIR) throw new Error("Set MODEL_DIR to the folder of the model to draw")
 
 /** Where the page hands its numbers back when run.js drives it headless (?report). */
 function benchSink() {
