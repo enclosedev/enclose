@@ -303,6 +303,80 @@ The [Table clock](projects.md#starting-from-an-example) example has a board to t
 this on: the one that keeps its time and steps its motor, built and fitted into the case
 behind the motor.
 
+## Firmware
+
+The chips on the thing's boards can have firmware, which the agent writes, ports and
+releases when you bring it up. It is kept as firmware is kept in industry: every platform
+and library pinned to one version, the version stamped into each build, tests run on
+your computer, a changelog, and releases with their files' hashes and an SBOM. The
+agent works on it only with the app's [`kit/firmware.mjs`](../kit/firmware.mjs), which
+uses [PlatformIO](https://platformio.org) and puts it in a Python of its own the first
+time. Each chip's tools are fetched the first time it is built for, some hundreds of MB.
+
+Each firmware is a folder in `firmware/` at the top of the project (`firmware/main`), and
+takes its pins from its board: name a net on the board (`BUTTON`), and the code has it
+as `PIN_BUTTON`, so that moving it on the board moves it in the code.
+
+Every firmware is laid out the same way, whichever agent writes it: the Enclose pattern.
+What it decides (a state machine, parsing a message) is plain code in `lib/`, tested on
+your computer; what touches the hardware is a module for each job in `src/` (the button,
+the speaker, Wi-Fi); and `main.cpp` only makes the modules and runs them. All of it is
+built on Enclose's own small library, the same in each, which keeps the log, the
+watchdog, settings kept across restarts, and retries for what fails. The code is
+formatted one way, and before a firmware is done or released the kit checks it against
+the pattern: nothing that waits with `delay()`, no pin by its number, no logic untested.
+[`kit/firmware.md`](../kit/firmware.md) has the whole of it.
+
+Firmware you have already is brought in as it was, kept in `original/`, and ported into
+the pattern in stages: first made to do what it did, then improved a change at a time.
+Once ported it is the project's own, and nothing refers to where it came from. Where the
+firmware finds that the board should change (a pin that decides how the chip starts, a
+pull-up missing), the agent does not change the board: it says so in a line, with what
+it would take on the board and how it gets round it in firmware meanwhile, and you
+decide. Nothing is written to a board you have plugged in unless you say yes, or press
+Flash on the [project map](#the-project-map).
+
+A firmware has a version of its own, apart from the project's
+[versions](#versions): the agent releases a new one when a change worth one is done and
+works (something new it does, a port finished, a fix that matters), and not for each
+step of getting there; or when you ask. Each release is tagged in the project's history.
+A board has a revision of its own too (A, B), which the agent moves on when the board
+changes so that its firmware has to change with it.
+
+[`kit/firmware.md`](../kit/firmware.md) says how it is all done, and is what the agent
+reads before it works on firmware.
+
+## The project map
+
+The map (Shift+M, or the button under the Inspiration Board's) shows the thing at its
+highest level, in the view's place: the project's model, the circuit boards that go in it,
+and the firmware that runs on each, as cards joined by lines. Where the project is one of
+a [group](projects.md#groups), the other projects are there too, each in a frame of its
+own with the version of it its folder holds (V6 for Version 6), and two that connect (the
+mic's board to the speaker's) are joined, with a few words of how. So are two boards of
+one project that are wired together. In the middle of each such line is a symbol for what
+joins them: a wire, Bluetooth, Wi-Fi, another radio, USB, or one thing fitted to the
+other; all of them are drawn in dots. Hold the pointer on the symbol to read how. The
+agent writes these down when things come to connect, or the first time it works in a
+project where they already do, in the folder of the project it is at work on.
+
+- A board's card has its picture and its revision, and says nothing more where it is ready
+  to order. Where it has changed since it was built it has **Rebuild**, and where it has
+  never been built **Build**, each asking the agent; a rough board has the **Unfinished**
+  tag. A firmware's has its version once it has been released, and says only what is worth
+  knowing, in a line or two: a build that failed, any board change it waits on you to
+  decide, and how the board stands, **On the board** (and since when) or **Newer code not
+  on the board yet**, with the versions on hover. Where the board has moved on since the
+  firmware was built for it, it says so. Nothing is said of what has not happened yet: Flash is always there for
+  that.
+- **Flash** on a firmware asks the agent, in your name, to write it to the board that is
+  plugged in. It is there whether or not one is: the agent finds the board, a new one
+  never written to as well, and says so where none is plugged in.
+- A click on the model goes back to it, and one on a board opens it in PCB mode. A
+  click on another project opens that project, on its map.
+- Drag, or move two fingers, to move over it; pinch or scroll a wheel to zoom. A double
+  click on the ground, or Show all, shows all of it. Esc goes back to the model.
+
 ## The inspiration board
 
 **Inspiration Board** (Shift+I), beside the view, puts the project's board of pictures

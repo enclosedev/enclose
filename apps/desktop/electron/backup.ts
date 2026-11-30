@@ -11,6 +11,8 @@
 import fs from "node:fs"
 import path from "node:path"
 
+import { releasesIn, releaseTag } from "../shared/firmware-format"
+
 /** Runs git in a folder: what it printed, and how it ended. */
 export type Git = (
   args: string[],
@@ -33,6 +35,7 @@ export const BIG = 50 * 1024 * 1024
  * keys and passwords are kept, which have no business in a project's history.
  */
 const NOT_KEPT = [
+  ".pio/",
   ".venv/",
   "venv/",
   "__pycache__/",
@@ -408,14 +411,10 @@ export async function commitAll(
   const staged = await git(["diff", "--cached", "--quiet"], dir)
   if (staged.code === 0 && (await hasCommits(git, dir)))
     return { commit: null, branch }
-  const said =
-    typeof message === "string"
-      ? message
-      : await message(
-          (await run(git, ["diff", "--cached", "--name-status"], dir))
-            .split("\n")
-            .filter(Boolean)
-        )
+  const files = (await run(git, ["diff", "--cached", "--name-status"], dir))
+    .split("\n")
+    .filter(Boolean)
+  const said = typeof message === "string" ? message : await message(files)
   const env = {
     GIT_AUTHOR_NAME: author.name,
     GIT_AUTHOR_EMAIL: author.email,
@@ -429,6 +428,9 @@ export async function commitAll(
     env
   )
   const commit = (await run(git, ["rev-parse", "HEAD"], dir)).trim()
+  // a firmware released in it is tagged, as releases are (one tagged already is left)
+  for (const { firmware, version } of releasesIn(files))
+    await git(["tag", releaseTag(firmware, version), commit], dir)
   return { commit, branch }
 }
 

@@ -154,7 +154,15 @@ export type BoardSaid = {
   name: string | null
   /** whether it is a board to be made: false of one that is only roughed out so far */
   finished: boolean
+  /**
+   * Which revision of it this is (A, B, 2), moved on when it changes so that its
+   * firmware has to change with it: null where it says none.
+   */
+  revision: string | null
 }
+
+/** What a board revision may be written as: A, B, 2, 1.1. */
+export const REVISION = /^[A-Za-z0-9][A-Za-z0-9.-]{0,7}$/
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -171,7 +179,17 @@ export function readBoard(written: unknown): BoardSaid {
       : null
   if (written.finished !== undefined && typeof written.finished !== "boolean")
     throw new Error('"finished" is true or false.')
-  return { name, finished: written.finished !== false }
+  if (
+    written.revision !== undefined &&
+    written.revision !== null &&
+    (typeof written.revision !== "string" || !REVISION.test(written.revision))
+  )
+    throw new Error('"revision" is a few letters or numbers: "A", "B", "2".')
+  return {
+    name,
+    finished: written.finished !== false,
+    revision: typeof written.revision === "string" ? written.revision : null,
+  }
 }
 
 /**

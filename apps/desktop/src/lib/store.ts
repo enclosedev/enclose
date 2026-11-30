@@ -181,6 +181,13 @@ export type View = {
    * guides or a board: one of them at a time has the view's place.
    */
   inspiration: boolean
+  /**
+   * Whether it is the project map that is looked at: the project's model, boards and
+   * firmware, and the other projects of its group, joined where they connect (see
+   * components/map). It has the view's place as the inspiration board does, and never
+   * with it or the others.
+   */
+  map: boolean
 }
 
 /** The ways a circuit board is looked at, in PCB mode, in the order their buttons stand in. */
@@ -294,6 +301,15 @@ export const REBUILD = "Rebuild this model as an editable design."
 
 /** What is asked of the agent when a board was changed after its Gerbers were made. */
 export const REBUILD_BOARD = "Build this board again: its Gerbers are outdated."
+/** What the Build button on a board the project map has not seen built asks. */
+export const BUILD_BOARD =
+  "Build this board: lay it out and route it, and make its 3D model and Gerbers."
+/**
+ * What the Flash button on the project map asks, in the user's name: which is their yes
+ * to it, as the agent is told.
+ */
+export const flashing = (firmware: string) =>
+  `Flash the ${firmware} firmware onto the board that is plugged in.`
 
 /**
  * What is asked of the agent when a project's model is to be drawn in the app's colours
@@ -557,6 +573,7 @@ const homeView = (): View => ({
   boardLayer: 1,
   boardHand: false,
   inspiration: false,
+  map: false,
 })
 
 /** What the view can be put into, and got back out of with Esc. */
@@ -571,6 +588,7 @@ export type Entered =
   | "tools"
   | "board"
   | "inspiration"
+  | "map"
 
 /** Those of them that are on, in the order they were gone into: the last is the latest. */
 function enteredNow(view: View, before: Entered[]): Entered[] {
@@ -585,6 +603,7 @@ function enteredNow(view: View, before: Entered[]): Entered[] {
     tools: view.tools && !view.toolsQuiet,
     board: view.board !== null,
     inspiration: view.inspiration,
+    map: view.map,
   }
   const still = before.filter((name) => on[name])
   const fresh = (Object.keys(on) as Entered[]).filter(
@@ -1049,6 +1068,17 @@ type State = {
    */
   rebuildBoard(projectId: string, board: string): void
   /**
+   * Have the agent build one of a project's circuit boards for the first time: laid out,
+   * routed, in 3D and as Gerbers. Asked as `rebuildBoard` is.
+   */
+  buildBoard(projectId: string, board: string): void
+  /**
+   * Have the agent write one of a project's firmware to the board plugged in (see
+   * `flashing`): asked in the conversation its panel shows, the way a message would be.
+   * Another project of the group is opened for it, on its map.
+   */
+  flash(projectId: string, firmware: string, board: string | null): void
+  /**
    * Have the agent bring a project's model to the app's colours as they are now (see
    * `RECOLOUR`): the project is opened, and it is asked in the conversation its panel
    * shows, the way a message would be.
@@ -1488,24 +1518,33 @@ export const useStore = create<State>()((set, get) => ({
     const before = inUse(get().entered, get().view)
     set((state) => {
       const view = { ...state.view, ...patch }
-      // the blueprint, the guides, a board and the inspiration board have the view's
-      // place by turns: gone into, one puts the others away
+      // the blueprint, the guides, a board, the inspiration board and the map have the
+      // view's place by turns: gone into, one puts the others away
       if (patch.assembly) {
         view.blueprint = false
         view.board = null
         view.inspiration = false
+        view.map = false
       } else if (patch.blueprint) {
         view.assembly = false
         view.board = null
         view.inspiration = false
+        view.map = false
       } else if (patch.inspiration) {
         view.blueprint = false
         view.assembly = false
         view.board = null
+        view.map = false
+      } else if (patch.map) {
+        view.blueprint = false
+        view.assembly = false
+        view.board = null
+        view.inspiration = false
       } else if (patch.board) {
         view.blueprint = false
         view.assembly = false
         view.inspiration = false
+        view.map = false
         if (patch.board !== state.view.board) {
           view.boardAs = patch.boardAs ?? "3d"
           view.boardLayer = patch.boardLayer ?? 1
@@ -1552,9 +1591,11 @@ export const useStore = create<State>()((set, get) => ({
             hoveredId: null,
             writing: null,
           }),
-        // A board is no view of the model at all, nor is the inspiration board.
+        // A board is no view of the model at all, nor is the inspiration board, nor the
+        // map.
         ...(((view.board !== null && state.view.board === null) ||
-          (view.inspiration && !state.view.inspiration)) && {
+          (view.inspiration && !state.view.inspiration) ||
+          (view.map && !state.view.map)) && {
           partsOpen: false,
           referenceOpen: false,
           toolsOpen: false,
@@ -2196,6 +2237,11 @@ export const useStore = create<State>()((set, get) => ({
       setView({ inspiration: false })
       return true
     }
+    // and so is the map
+    if (get().view.map) {
+      setView({ map: false })
+      return true
+    }
     // A board is over everything else of the view, as the guides are: PCB mode is got
     // out of before anything that was gone into under it.
     if (get().view.board !== null) {
@@ -2238,6 +2284,7 @@ export const useStore = create<State>()((set, get) => ({
     else if (last === "tools") setView({ tools: false })
     else if (last === "board") setView({ board: null })
     else if (last === "inspiration") setView({ inspiration: false })
+    else if (last === "map") setView({ map: false })
     else setView({ only: null })
     return true
   },
@@ -2403,9 +2450,21 @@ export const useStore = create<State>()((set, get) => ({
     ask(projectId, REBUILD_BOARD, board)
   },
 
+  buildBoard(projectId, board) {
+    ask(projectId, BUILD_BOARD, board)
+  },
+
   recolour(projectId) {
     get().activate(projectId)
     ask(projectId, RECOLOUR)
+  },
+
+  flash(projectId, firmware, board) {
+    if (get().activeId !== projectId) {
+      get().activate(projectId)
+      get().setView({ map: true })
+    }
+    ask(projectId, flashing(firmware), board)
   },
 
   keepMesh(projectId) {

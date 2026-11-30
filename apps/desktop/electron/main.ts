@@ -28,6 +28,7 @@ import {
   PROVIDERS,
   SCENE_HOST,
   type BoardSummary,
+  type FirmwareSummary,
   type GroupAsked,
   type GuideSummary,
   type Looks,
@@ -51,7 +52,9 @@ import {
   type ViewportRequest,
   type ViewportResponse,
 } from "../shared/api"
+import type { ProjectMap } from "../shared/map-format"
 import { BOARD_FOLDER, builtOf } from "../shared/board-format"
+import { DECISIONS, type Decision } from "../shared/firmware-format"
 import { archiveOf, EXAMPLES, EXAMPLES_URL } from "../shared/examples"
 import {
   INSPIRATION_FOLDER,
@@ -76,6 +79,13 @@ import { Analytics, modelSaid, POSTHOG } from "./analytics"
 import { LEFT_BEHIND, unpack, type Filed } from "./archive"
 import { fileGuide, guideOf, guidesIn, removeGuide } from "./assembly"
 import { boardsIn } from "./boards"
+import {
+  decideFlag,
+  firmwareCounted,
+  firmwareDoneSince,
+  firmwareIn,
+} from "./firmware"
+import { mapOf } from "./map"
 import { jlcpcbParts } from "./jlcpcb"
 import { Drafts } from "./drafts"
 import { Previews } from "./previews"
@@ -313,6 +323,28 @@ const EXAMPLES_HERE = path.join(TOP, "examples")
 const THEMES = path.join(TOP, THEME_FOLDER)
 /** the reference scenes the app has of its own, for a model to be seen in */
 const SCENES = appScenes(path.join(TOP, "kit", "scenes"))
+/**
+ * When the firmware of each project was last counted, for the app's usage data (ms): what
+ * kit/firmware.mjs did since is a turn's work on it. From when the app was opened, at
+ * first, so that nothing done before is counted.
+ */
+const firmwareCountedAt = new Map<string, number>()
+const OPENED_AT = Date.now()
+
+/** Count what a turn that just ended did with a project's firmware, where it did anything. */
+function countFirmware(projectId: string) {
+  const project = projects.get(projectId)
+  if (!project) return
+  const since = firmwareCountedAt.get(projectId) ?? OPENED_AT
+  const done = firmwareDoneSince(project.path, since)
+  firmwareCountedAt.set(
+    projectId,
+    Math.max(since, ...done.map((one) => one.at))
+  )
+  const counted = firmwareCounted(done)
+  if (counted) analytics?.record("firmware worked on", counted)
+}
+
 /** quick looks at the boards an agent writes, as it writes them */
 const previews = new Previews({
   script: path.join(TOP, "kit", "board.mjs"),
@@ -1680,6 +1712,37 @@ function wire() {
     const project = projects.get(String(id))
     return project ? readTools(project.path) : []
   })
+  ipcMain.handle(CHANNEL.firmwareRead, (_, id: string): FirmwareSummary[] => {
+    const project = projects.get(String(id))
+    return project ? firmwareIn(project.path) : []
+  })
+  ipcMain.handle(
+    CHANNEL.firmwareDecide,
+    (_, id: string, firmware: string, flag: string, decision: unknown) => {
+      const project = projects.get(String(id))
+      if (!project) return { ok: false, why: "There is no such project." }
+      if (!DECISIONS.includes(decision as Decision))
+        return { ok: false, why: "That is not a decision." }
+      const said = decideFlag(
+        project.path,
+        String(firmware),
+        String(flag),
+        decision as Decision
+      )
+      if (said.ok)
+        analytics?.record("firmware flag decided", {
+          decision: decision as Decision,
+        })
+      return said
+    }
+  )
+  ipcMain.handle(CHANNEL.mapRead, (_, id: string): ProjectMap | null =>
+    mapOf(
+      String(id),
+      list(),
+      settings.get().versions ? (one) => versions.on(one) : null
+    )
+  )
   ipcMain.handle(CHANNEL.boardsRead, (_, id: string): BoardSummary[] => {
     const project = projects.get(String(id))
     return project ? boardsIn(project.path) : []
@@ -2838,14 +2901,16 @@ if (!app.requestSingleInstanceLock()) {
       onRenamed: (from, to) => followFolder(from, to),
       // (what the commit says is what came of the turn, as a change log, where Claude
       // Code is there to write one; and what was asked, where it is not)
-      onTurned: (projectId, conversationId, what, conversation, said) =>
+      onTurned: (projectId, conversationId, what, conversation, said) => {
+        countFirmware(projectId)
         void backups.record(projectId, {
           what,
           conversation,
           conversationId,
           log: (files) =>
             changeLog(providers.launch("claude"), what, said, files),
-        }),
+        })
+      },
       history: (projectId) => {
         const project = projects.get(projectId)
         if (!project?.kept || !isRepository(project.path)) return "off"

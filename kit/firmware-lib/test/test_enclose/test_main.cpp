@@ -1,0 +1,169 @@
+// The library's own tests, run on this computer: copy firmware-lib/test/test_enclose into
+// a firmware's test/ and run `node kit/firmware.mjs test <name>`.
+#include <enclose.h>
+#include <enclose/host.h>
+#include <string.h>
+#include <unity.h>
+
+using enclose::Millis;
+
+void setUp() {
+  enclose::host::reset();
+}
+void tearDown() {}
+
+static void every_is_due_at_once_then_each_period() {
+  enclose::Every every(100);
+  TEST_ASSERT_TRUE(every.due(5));
+  TEST_ASSERT_FALSE(every.due(104));
+  TEST_ASSERT_TRUE(every.due(105));
+  TEST_ASSERT_FALSE(every.due(150));
+  TEST_ASSERT_TRUE(every.due(205));
+  // after a long stall, once, not once for each period missed
+  TEST_ASSERT_TRUE(every.due(1000));
+  TEST_ASSERT_FALSE(every.due(1050));
+  TEST_ASSERT_TRUE(every.due(1100));
+}
+
+static void every_keeps_time_across_the_clock_wrapping() {
+  enclose::Every every(100);
+  every.due(0xFFFFFFF0u);
+  TEST_ASSERT_FALSE(every.due(0x00000010u));
+  TEST_ASSERT_TRUE(every.due(0x00000054u));
+}
+
+static void reached_across_the_wrap() {
+  TEST_ASSERT_TRUE(enclose::reached(0x00000010u, 0xFFFFFFF0u));
+  TEST_ASSERT_FALSE(enclose::reached(0xFFFFFFF0u, 0x00000010u));
+}
+
+static void backoff_doubles_up_to_the_most() {
+  enclose::Backoff backoff(1000, 5000);
+  TEST_ASSERT_TRUE(backoff.ready(0));
+  backoff.failed(0);
+  TEST_ASSERT_EQUAL_UINT32(1000, backoff.wait());
+  TEST_ASSERT_FALSE(backoff.ready(999));
+  TEST_ASSERT_TRUE(backoff.ready(1000));
+  backoff.failed(1000);
+  TEST_ASSERT_EQUAL_UINT32(2000, backoff.wait());
+  backoff.failed(3000);
+  TEST_ASSERT_EQUAL_UINT32(4000, backoff.wait());
+  backoff.failed(7000);
+  TEST_ASSERT_EQUAL_UINT32(5000, backoff.wait());
+  TEST_ASSERT_EQUAL_UINT8(4, backoff.tries());
+  backoff.succeeded();
+  TEST_ASSERT_TRUE(backoff.ready(7001));
+  backoff.failed(8000);
+  TEST_ASSERT_EQUAL_UINT32(1000, backoff.wait());
+}
+
+enum class Talk { Idle, Recording };
+
+static void state_says_when_entered_and_for_how_long() {
+  enclose::State<Talk> talk(Talk::Idle);
+  TEST_ASSERT_TRUE(talk.entered());
+  TEST_ASSERT_FALSE(talk.entered());
+  talk.go(Talk::Recording, 100);
+  TEST_ASSERT_TRUE(talk.is(Talk::Recording));
+  TEST_ASSERT_TRUE(talk.entered());
+  TEST_ASSERT_EQUAL_UINT32(50, talk.in(150));
+  talk.go(Talk::Recording, 200);
+  TEST_ASSERT_FALSE(talk.entered());
+  TEST_ASSERT_EQUAL_UINT32(100, talk.in(200));
+}
+
+static void log_lines_are_bounded() {
+  ENCLOSE_INFO("wifi", "joined %s", "home");
+  TEST_ASSERT_EQUAL_STRING("[I] wifi: joined home", enclose::host::lastLine());
+  char long_text[400];
+  memset(long_text, 'x', sizeof long_text - 1);
+  long_text[sizeof long_text - 1] = 0;
+  ENCLOSE_WARN("t", "%s", long_text);
+  TEST_ASSERT_EQUAL_size_t(191, strlen(enclose::host::lastLine()));
+  const size_t before = enclose::host::lines();
+  ENCLOSE_DEBUG("t", "left out below the level");
+  TEST_ASSERT_EQUAL_size_t(before, enclose::host::lines());
+}
+
+struct Kept {
+  uint8_t volume;
+  uint8_t channel;
+};
+
+static void settings_read_whole_or_the_defaults() {
+  enclose::Settings<Kept> kept("talk", 1, Kept{50, 1});
+  TEST_ASSERT_FALSE(kept.load());
+  TEST_ASSERT_EQUAL_UINT8(50, kept.value().volume);
+  kept.value().volume = 70;
+  TEST_ASSERT_TRUE(kept.save());
+  enclose::Settings<Kept> again("talk", 1, Kept{50, 1});
+  TEST_ASSERT_TRUE(again.load());
+  TEST_ASSERT_EQUAL_UINT8(70, again.value().volume);
+  // a struct of another version is not read
+  enclose::Settings<Kept> newer("talk", 2, Kept{40, 2});
+  TEST_ASSERT_FALSE(newer.load());
+  TEST_ASSERT_EQUAL_UINT8(40, newer.value().volume);
+}
+
+class Counter : public enclose::Module {
+ public:
+  explicit Counter(int failures, Millis takes = 0) : failures_(failures), takes_(takes) {}
+  const char* name() const override { return "counter"; }
+  bool begin() override { return failures_-- <= 0; }
+  void tick(Millis) override {
+    ++ticks;
+    enclose::host::advance(takes_);
+  }
+  int ticks = 0;
+
+ private:
+  int failures_;
+  Millis takes_;
+};
+
+static void loop_runs_modules_retries_and_feeds_the_watchdog() {
+  Counter steady(0);
+  Counter shy(2);
+  enclose::Loop app(50, 4000);
+  app.add(steady);
+  app.add(shy);
+  app.begin();
+  TEST_ASSERT_EQUAL_UINT32(4000, enclose::host::watchdogTimeout());
+  TEST_ASSERT_EQUAL_size_t(1, app.running());
+  app.tick();
+  TEST_ASSERT_EQUAL_INT(1, steady.ticks);
+  TEST_ASSERT_EQUAL_INT(0, shy.ticks);
+  TEST_ASSERT_EQUAL_UINT32(1, enclose::host::feeds());
+  enclose::host::advance(1000);  // its first retry: fails again, waits 2 s
+  app.tick();
+  TEST_ASSERT_EQUAL_size_t(1, app.running());
+  enclose::host::advance(2000);
+  app.tick();
+  TEST_ASSERT_EQUAL_size_t(2, app.running());
+  app.tick();
+  TEST_ASSERT_EQUAL_INT(1, shy.ticks);
+}
+
+static void loop_says_a_slow_tick() {
+  Counter slow(0, 80);
+  enclose::Loop app(50, 4000);
+  app.add(slow);
+  app.begin();
+  app.tick();
+  TEST_ASSERT_EQUAL_STRING("[W] loop: counter took 80 ms: a tick should do what is due and return",
+                           enclose::host::lastLine());
+}
+
+int main() {
+  UNITY_BEGIN();
+  RUN_TEST(every_is_due_at_once_then_each_period);
+  RUN_TEST(every_keeps_time_across_the_clock_wrapping);
+  RUN_TEST(reached_across_the_wrap);
+  RUN_TEST(backoff_doubles_up_to_the_most);
+  RUN_TEST(state_says_when_entered_and_for_how_long);
+  RUN_TEST(log_lines_are_bounded);
+  RUN_TEST(settings_read_whole_or_the_defaults);
+  RUN_TEST(loop_runs_modules_retries_and_feeds_the_watchdog);
+  RUN_TEST(loop_says_a_slow_tick);
+  return UNITY_END();
+}

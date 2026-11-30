@@ -4,6 +4,15 @@
 import type { Building, StepsGone } from "./board-format"
 import type { PartColours, PartMaterials } from "./colours-format"
 import type {
+  Decision,
+  FirmwareBuild,
+  FirmwareConfig,
+  FirmwareFlag,
+  FirmwareRelease,
+  FirmwareTests,
+} from "./firmware-format"
+import type { ProjectMap } from "./map-format"
+import type {
   InspirationBoard,
   InspirationFrames,
   InspirationState,
@@ -737,12 +746,37 @@ export type JlcpcbPart = {
   basic: boolean
 }
 
+/**
+ * One of a project's firmware, as the list of them has it (see shared/firmware-format.ts
+ * and electron/firmware.ts): what it is, how its last build and tests came out, the
+ * changes its board needs for the user to decide, and the versions released.
+ */
+export type FirmwareSummary = {
+  /** what its folder in firmware/ is called */
+  name: string
+  /** the version last released: 0.0.0 before the first */
+  version: string
+  board: FirmwareConfig["board"]
+  imported: FirmwareConfig["imported"]
+  build: FirmwareBuild | null
+  tests: FirmwareTests | null
+  flags: FirmwareFlag[]
+  /** oldest first */
+  releases: FirmwareRelease[]
+  /** what was last written to a board, where anything was */
+  flashed: { at: string; ok: boolean; port: string; version: string } | null
+  /** why its firmware.json does not read, where it does not */
+  trouble: string | null
+}
+
 export type BoardSummary = {
   /** what it is known by: what its file is called, without the ending */
   id: string
   name: string
   /** whether it is a board to be made: false of one only roughed out so far */
   finished: boolean
+  /** which revision of it this is (A, B), as its own file says: null where it says none */
+  revision: string | null
   /**
    * When it was last built (ms), which its built files are loaded again by: null while
    * there is nothing built of it to show
@@ -893,6 +927,7 @@ export const FEATURES = [
   "tools",
   "board",
   "inspiration",
+  "map",
   "technical",
   "schematic",
   "layers",
@@ -1180,6 +1215,29 @@ export type CadApi = {
      * such. Rejects where it cannot be looked up.
      */
     part(number: string): Promise<JlcpcbPart | null>
+  }
+  firmware: {
+    /** A project's firmware, by name: none if it has none. */
+    read(projectId: string): Promise<FirmwareSummary[]>
+    /**
+     * Say what the user decided of a change one of its boards needs (a flag): change the
+     * board, get round it in firmware, or leave it. The agent carries it out when it next
+     * works on the firmware. Resolves to whether it was written down, or why not.
+     */
+    decide(
+      projectId: string,
+      firmware: string,
+      flag: string,
+      decision: Decision
+    ): Promise<{ ok: true } | { ok: false; why: string }>
+  }
+  map: {
+    /**
+     * The map of a project's group (see shared/map-format.ts): it and the other projects
+     * listed with it, each with its model, boards and firmware, and how they connect.
+     * Null where the project is not there to be mapped.
+     */
+    read(projectId: string): Promise<ProjectMap | null>
   }
   assembly: {
     /** A project's assembly guides, the one written last first: none if it has none. */
@@ -1560,6 +1618,9 @@ export const CHANNEL = {
   boardsRead: "boards:read",
   boardsSave: "boards:save",
   boardsPart: "boards:part",
+  firmwareRead: "firmware:read",
+  firmwareDecide: "firmware:decide",
+  mapRead: "map:read",
   assemblyRead: "assembly:read",
   assemblyMake: "assembly:make",
   assemblyOpen: "assembly:open",

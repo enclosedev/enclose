@@ -38,6 +38,7 @@ const TOLD_EVERY_MS = 100
  */
 const NEVER = new Set([
   ".git",
+  ".pio",
   "node_modules",
   "build",
   ".venv",

@@ -17,6 +17,7 @@ import type { PartFact } from "@/lib/custom-tools/types"
 import { Blueprint } from "@/components/blueprint/blueprint"
 import { Floating } from "@/components/floating"
 import { InspirationMode } from "@/components/inspiration/inspiration-mode"
+import { MapMode } from "@/components/map/map-mode"
 import { LookingAtPictures, NotingHint } from "@/components/inspiration/looking"
 import { TrustSettings } from "@/components/trust-settings"
 import { Options } from "@/components/blueprint/options"
@@ -1070,7 +1071,7 @@ function Model({ project }: { project: Project }) {
   // that stands in for a model, or while the view is Claude's, or is not the model's
   // but its guides'.
   const searched =
-    lookingOver || view.assembly || view.inspiration ? null : real
+    lookingOver || view.assembly || view.inspiration || view.map ? null : real
   const finds = React.useMemo(
     () =>
       searched && finding !== null ? lookFor(searched.model, finding) : null,
@@ -1474,10 +1475,10 @@ function Model({ project }: { project: Project }) {
         event.preventDefault()
         if (event.repeat) return
         // the scene is the view's: a blueprint is of the model alone, and the guides,
-        // a board and the inspiration board are no view of it
-        const { blueprint, assembly, board, inspiration } =
+        // a board, the inspiration board and the map are no view of it
+        const { blueprint, assembly, board, inspiration, map } =
           useStore.getState().view
-        if (!blueprint && !assembly && board === null && !inspiration)
+        if (!blueprint && !assembly && board === null && !inspiration && !map)
           toggleReference()
         return
       }
@@ -1491,8 +1492,15 @@ function Model({ project }: { project: Project }) {
           event.preventDefault()
           return
         }
-        // (nothing else of the view's is over the inspiration board)
+        if (event.key.toLowerCase() === "m") {
+          const { view, setView } = useStore.getState()
+          setView({ map: !view.map })
+          event.preventDefault()
+          return
+        }
+        // (nothing else of the view's is over the inspiration board, or the map)
         if (useStore.getState().view.inspiration) return
+        if (useStore.getState().view.map) return
         if (event.key.toLowerCase() === "p") {
           // the list of the project's circuit boards, which PCB mode is gone into from
           const { boardsOpen, setBoardsOpen } = useStore.getState()
@@ -1516,9 +1524,9 @@ function Model({ project }: { project: Project }) {
         // the set views are the view's: a blueprint has a sheet for each of them, and
         // the guides none; a board has them in 3D, of its own camera, and the
         // inspiration board only the one that shows all of it, which it sees to itself
-        const { blueprint, assembly, board, boardAs, inspiration } =
+        const { blueprint, assembly, board, boardAs, inspiration, map } =
           useStore.getState().view
-        if (blueprint || assembly || inspiration) return
+        if (blueprint || assembly || inspiration || map) return
         const view = VIEWS[Number(digit) - 2]
         if (board !== null) {
           if (boardAs !== "3d") return
@@ -1573,9 +1581,14 @@ function Model({ project }: { project: Project }) {
       } else if (view.board !== null && letter === "p") {
         const { boardPartsOpen, setBoardPartsOpen } = useStore.getState()
         setBoardPartsOpen(!boardPartsOpen)
-      } else if (view.assembly || view.board !== null || view.inspiration) {
+      } else if (
+        view.assembly ||
+        view.board !== null ||
+        view.inspiration ||
+        view.map
+      ) {
         // every other key here is the view's, or the blueprint's: they wait until the
-        // guides are put away, PCB mode is left, or the inspiration board
+        // guides are put away, PCB mode is left, or the inspiration board or the map
         return
       } else if (view.blueprint && "sxy".includes(letter)) {
         // the cut is the view's: a blueprint is of the model whole
@@ -1669,8 +1682,12 @@ function Model({ project }: { project: Project }) {
   // And so does the inspiration board: the pictures of what the thing should be like.
   // It is there before there is any model, the cube standing in for one.
   const inspiring = view.inspiration && loaded !== null && !lookingOver
+  // And so does the map: the project's model, boards and firmware, and its group's.
+  const mapping = view.map && loaded !== null && !lookingOver
+  /** what has the view's place is flat, and nothing of the model's goes over it */
+  const flat = inspiring || mapping
   /** something other than the model has the view's place */
-  const away = !!(blueprint || assembly || board || inspiring)
+  const away = !!(blueprint || assembly || board || flat)
   // (what the project's tools have out of sight too)
   const { only, hidden } = shownView
   const drawn = React.useMemo(
@@ -1699,6 +1716,7 @@ function Model({ project }: { project: Project }) {
       view.assembly ||
       view.board !== null ||
       view.inspiration ||
+      view.map ||
       lookingOver
     )
       return null
@@ -1719,6 +1737,7 @@ function Model({ project }: { project: Project }) {
     view.assembly,
     view.board,
     view.inspiration,
+    view.map,
     lookingOver,
     only,
     hidden,
@@ -1943,6 +1962,7 @@ function Model({ project }: { project: Project }) {
       )}
       {board && <BoardMode projectId={project.id} board={board} />}
       {inspiring && <InspirationMode projectId={project.id} />}
+      {mapping && <MapMode projectId={project.id} />}
 
       {waiting && <Waiting {...waiting} />}
       {state.status === "error" && (
@@ -1984,7 +2004,7 @@ function Model({ project }: { project: Project }) {
         </div>
       )}
 
-      {searched && !board && !inspiring && (
+      {searched && !board && !flat && (
         <Search finds={finds} onShow={showFound} />
       )}
       <Tools
@@ -1996,33 +2016,28 @@ function Model({ project }: { project: Project }) {
         board={board}
         boards={atWorkHere ? boards : null}
       />
-      {loaded &&
-        partsOpen &&
-        !lookingOver &&
-        !assembly &&
-        !board &&
-        !inspiring && (
-          <PartsPanel
-            loaded={loaded}
-            projectId={project.id}
-            onRename={renameGroup}
-            // further in while the section's other buttons stand where it would be, and
-            // no wider than leaves it room in the view
-            className={cn(
-              "absolute top-1/2 max-h-[80%] -translate-y-1/2 transition-[right]",
-              view.section && !blueprint
-                ? "right-36 max-w-[calc(100%-9.75rem)]"
-                : "right-15 max-w-[calc(100%-4.5rem)]"
-            )}
-          />
-        )}
+      {loaded && partsOpen && !lookingOver && !assembly && !board && !flat && (
+        <PartsPanel
+          loaded={loaded}
+          projectId={project.id}
+          onRename={renameGroup}
+          // further in while the section's other buttons stand where it would be, and
+          // no wider than leaves it room in the view
+          className={cn(
+            "absolute top-1/2 max-h-[80%] -translate-y-1/2 transition-[right]",
+            view.section && !blueprint
+              ? "right-36 max-w-[calc(100%-9.75rem)]"
+              : "right-15 max-w-[calc(100%-4.5rem)]"
+          )}
+        />
+      )}
       {real &&
         scenes &&
         referenceOpen &&
         !lookingOver &&
         !blueprint &&
         !assembly &&
-        !inspiring && (
+        !flat && (
           <ReferencePanel
             scenes={scenes}
             shown={view.reference}
@@ -2041,7 +2056,7 @@ function Model({ project }: { project: Project }) {
         !lookingOver &&
         !blueprint &&
         !assembly &&
-        !inspiring && (
+        !flat && (
           <ToolsPanel
             projectId={project.id}
             // where the list of parts goes, which is never up with it
@@ -2053,7 +2068,7 @@ function Model({ project }: { project: Project }) {
             )}
           />
         )}
-      {loaded && boards && boardsOpen && !lookingOver && !inspiring && (
+      {loaded && boards && boardsOpen && !lookingOver && !flat && (
         <BoardsPanel
           projectId={project.id}
           boards={boards}
@@ -2097,7 +2112,7 @@ function Model({ project }: { project: Project }) {
               </>
             )}
             <Saying />
-            {!assembly && !board && !inspiring && (
+            {!assembly && !board && !flat && (
               <AddToChat
                 listed={listed}
                 groups={loaded.model.groups}
@@ -2116,7 +2131,7 @@ function Model({ project }: { project: Project }) {
             {/* how far apart the parts are pulled: which a blueprint has beside its own
               bar, with the rest of how its sheets show the model; and for a board, the
               steps it is made in, while an agent makes it */}
-            {inspiring ? null : board ? (
+            {flat ? null : board ? (
               <BoardSteps projectId={project.id} board={board} />
             ) : blueprint ? (
               <Options further={loaded.further} />

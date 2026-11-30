@@ -40,6 +40,7 @@ describe("ignoreText", () => {
       [
         "# Enclose: made again from the project's own files",
         "build/",
+        ".pio/",
         ".venv/",
         "venv/",
         "__pycache__/",
@@ -167,6 +168,28 @@ describe("commitAll", () => {
     )
     expect((await commitAll(git, dir, { ...by, branch: "main" })).commit).toBe(
       null
+    )
+  })
+
+  it("tags a firmware released in a commit, once", async () => {
+    write("model.py", "a = 1")
+    await setUp(git, dir, "build")
+    await commitAll(git, dir, { ...by, branch: "main" })
+    write("firmware/main/releases/1.2.0/firmware.bin", "bin")
+    write("firmware/main/releases/1.2.0/manifest.json", "{}")
+    const released = await commitAll(git, dir, {
+      ...by,
+      message: "Released 1.2.0",
+      branch: "main",
+    })
+    expect(await out("rev-list", "-n", "1", "firmware/main/v1.2.0")).toBe(
+      released.commit
+    )
+    // a release changed after (which nothing should do) keeps its tag where it was
+    write("firmware/main/releases/1.2.0/manifest.json", '{"changed":1}')
+    await commitAll(git, dir, { ...by, message: "Again", branch: "main" })
+    expect(await out("rev-list", "-n", "1", "firmware/main/v1.2.0")).toBe(
+      released.commit
     )
   })
 

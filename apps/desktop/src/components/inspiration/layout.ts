@@ -476,14 +476,15 @@ export type Edges = { top: number; right: number; bottom: number; left: number }
 
 /**
  * The camera that shows the whole of a box in what the edges leave of a view, so much of
- * it filled (`fill`), and never nearer than `nearest`.
+ * it filled (`fill`), and never nearer than `nearest`, nor nearer or further than `limits`.
  */
 export function fitting(
   box: Box,
   view: { width: number; height: number },
   edges: Edges,
   fill: number,
-  nearest = 1
+  nearest = 1,
+  limits = ZOOM
 ): Camera {
   const width = Math.max(1, view.width - edges.left - edges.right)
   const height = Math.max(1, view.height - edges.top - edges.bottom)
@@ -493,8 +494,8 @@ export function fitting(
       (height * fill) / Math.max(box.h, 1),
       nearest
     ),
-    ZOOM.least,
-    ZOOM.most
+    limits.least,
+    limits.most
   )
   // what the edges leave is off the middle of the view, by half what they differ
   return {
@@ -517,16 +518,17 @@ export const onBoard = (
 
 /**
  * The camera zoomed by so much on a place in the view, which stays where it is under the
- * pointer, as far as the camera can go.
+ * pointer, as far as the camera can go (`limits`).
  */
 export function zoomedOn(
   camera: Camera,
   view: { width: number; height: number },
   by: number,
   px: number,
-  py: number
+  py: number,
+  limits = ZOOM
 ): Camera {
-  const zoom = clamp(camera.zoom * by, ZOOM.least, ZOOM.most)
+  const zoom = clamp(camera.zoom * by, limits.least, limits.most)
   const [x, y] = onBoard(camera, view, px, py)
   return {
     x: x - (px - view.width / 2) / zoom,

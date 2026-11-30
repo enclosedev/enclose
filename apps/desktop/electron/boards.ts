@@ -131,6 +131,7 @@ export function boardsIn(root: string): BoardSummary[] {
   return findBoards(root).map((id): BoardSummary => {
     let name = calledFrom(id)
     let finished = true
+    let revision: string | null = null
     let trouble: string | null = null
     const said = path.join(folder, boardFileOf(id))
     const told = statOf(said)
@@ -141,6 +142,7 @@ export function boardsIn(root: string): BoardSummary[] {
         const board = readBoard(JSON.parse(fs.readFileSync(said, "utf8")))
         name = board.name ?? name
         finished = board.finished
+        revision = board.revision
       } catch (error) {
         trouble = error instanceof Error ? error.message : String(error)
       }
@@ -157,6 +159,7 @@ export function boardsIn(root: string): BoardSummary[] {
       id,
       name,
       finished,
+      revision,
       built: built ? Math.round(built.mtimeMs) : null,
       size: read.size,
       // (as the board is drawn: from a quick look at it, where that is newer)

@@ -17,11 +17,24 @@ describe("readBoard", () => {
     expect(readBoard({ name: "  Main   board ", finished: false })).toEqual({
       name: "Main board",
       finished: false,
+      revision: null,
     })
   })
 
+  it("reads which revision of it this is, where it says", () => {
+    expect(readBoard({ revision: "B" }).revision).toBe("B")
+    expect(readBoard({ revision: null }).revision).toBeNull()
+    expect(() => readBoard({ revision: "the second one" })).toThrow(
+      '"revision"'
+    )
+  })
+
   it("takes a board that says nothing of it to be finished, and to have no name", () => {
-    expect(readBoard({})).toEqual({ name: null, finished: true })
+    expect(readBoard({})).toEqual({
+      name: null,
+      finished: true,
+      revision: null,
+    })
   })
 
   it("says what is wrong with one that does not read", () => {

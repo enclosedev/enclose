@@ -69,6 +69,7 @@ describe("boardsIn", () => {
         id: "power-board",
         name: "Power board",
         finished: true,
+        revision: null,
         built: null,
         size: null,
         layers: 2,

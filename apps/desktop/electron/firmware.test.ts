@@ -1,0 +1,142 @@
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+
+import {
+  decideFlag,
+  findFirmware,
+  firmwareCounted,
+  firmwareDoneSince,
+  firmwareIn,
+} from "./firmware"
+
+let root: string
+const write = (file: string, content: unknown) => {
+  const full = path.join(root, file)
+  fs.mkdirSync(path.dirname(full), { recursive: true })
+  fs.writeFileSync(
+    full,
+    typeof content === "string" ? content : JSON.stringify(content)
+  )
+}
+const read = (file: string) =>
+  JSON.parse(fs.readFileSync(path.join(root, file), "utf8")) as {
+    flags: { decision: string | null }[]
+  }
+
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), "enclose-firmware-"))
+})
+afterEach(() => fs.rmSync(root, { recursive: true, force: true }))
+
+const flag = {
+  id: "add-i2c-pull-ups",
+  title: "Add I2C pull-ups",
+  why: "The sensor works on the bench, but may drop out in the cold.",
+  severity: "risky",
+  board: "2 resistors, 4.7k",
+  firmware: "internal pull-ups for now",
+  decision: null,
+  done: false,
+  raised: "2026-11-17T10:00:00.000Z",
+  decided: null,
+}
+
+describe("firmwareIn", () => {
+  it("finds each firmware with a firmware.json, and how it stands", () => {
+    write("firmware/main/firmware.json", {
+      version: "1.0.0",
+      env: "device",
+      board: { file: "pcb/main.circuit.tsx", chip: "U1", revision: "A" },
+    })
+    write("firmware/main/flags.json", { flags: [flag] })
+    write("firmware/main/build/build.json", {
+      ok: true,
+      at: "2026-11-17T10:00:00.000Z",
+      env: "device",
+      version: "1.0.1-dev+abc",
+      sourceHash: "abc",
+      flash: { used: 1624, total: 32256 },
+      errors: [],
+    })
+    write("firmware/main/build/flashed.json", {
+      flashes: [
+        { at: "a", ok: true, port: "/dev/old", version: "0.9.0" },
+        { at: "b", ok: true, port: "/dev/cu.usb", version: "1.0.0" },
+      ],
+    })
+    write("firmware/main/releases/1.0.0/manifest.json", {
+      version: "1.0.0",
+      compatible: ["A"],
+      files: [],
+    })
+    write("firmware/main/releases/0.9.0/manifest.json", { version: "0.9.0" })
+    write("firmware/broken/firmware.json", "{ not json")
+    write("firmware/not-one/src/main.c", "")
+    write("firmware/Upper/firmware.json", {})
+
+    expect(findFirmware(root)).toEqual(["broken", "main"])
+    const [broken, main] = firmwareIn(root)
+    expect(broken.trouble).toBeTruthy()
+    expect(main).toMatchObject({
+      name: "main",
+      version: "1.0.0",
+      board: { chip: "U1", revision: "A" },
+      build: { ok: true, flash: { used: 1624, total: 32256 } },
+      tests: null,
+      flags: [{ id: "add-i2c-pull-ups", decision: null }],
+      flashed: { port: "/dev/cu.usb", version: "1.0.0" },
+      trouble: null,
+    })
+    expect(main.releases.map((one) => one.version)).toEqual(["0.9.0", "1.0.0"])
+  })
+
+  it("finds none in a folder that has none", () => {
+    expect(firmwareIn(root)).toEqual([])
+  })
+})
+
+describe("decideFlag", () => {
+  it("writes down what the user decided", () => {
+    write("firmware/main/firmware.json", {})
+    write("firmware/main/flags.json", { flags: [flag] })
+    expect(decideFlag(root, "main", flag.id, "firmware")).toEqual({ ok: true })
+    expect(read("firmware/main/flags.json").flags[0].decision).toBe("firmware")
+    expect(decideFlag(root, "main", "nothing", "board").ok).toBe(false)
+    expect(decideFlag(root, "../main", flag.id, "board").ok).toBe(false)
+  })
+})
+
+describe("firmwareDoneSince and firmwareCounted", () => {
+  it("count what a turn did with the firmware", () => {
+    write("firmware/main/firmware.json", {})
+    write(
+      "firmware/main/build/log.jsonl",
+      [
+        { at: "2026-11-17T09:00:00.000Z", action: "build", ok: true },
+        { at: "2026-11-17T10:01:00.000Z", action: "build", ok: false },
+        { at: "2026-11-17T10:02:00.000Z", action: "build", ok: true },
+        { at: "2026-11-17T10:03:00.000Z", action: "test", ok: true },
+        { at: "2026-11-17T10:04:00.000Z", action: "flash", ok: true },
+        { at: "2026-11-17T10:05:00.000Z", action: "flag", ok: true },
+      ]
+        .map((one) => JSON.stringify(one))
+        .join("\n") + "\n"
+    )
+    const done = firmwareDoneSince(root, Date.parse("2026-11-17T10:00:00.000Z"))
+    expect(firmwareCounted(done)).toEqual({
+      builds: 2,
+      failed: 1,
+      tests: 1,
+      checks: 0,
+      flashes: 1,
+      monitors: 0,
+      releases: 0,
+      flags: 1,
+      imported: 0,
+    })
+    expect(firmwareCounted([])).toBeNull()
+  })
+})

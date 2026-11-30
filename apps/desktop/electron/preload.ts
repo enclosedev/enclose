@@ -85,6 +85,20 @@ const api: CadApi = {
       ),
     part: (number) => ipcRenderer.invoke(CHANNEL.boardsPart, number),
   },
+  firmware: {
+    read: (projectId) => ipcRenderer.invoke(CHANNEL.firmwareRead, projectId),
+    decide: (projectId, firmware, flag, decision) =>
+      ipcRenderer.invoke(
+        CHANNEL.firmwareDecide,
+        projectId,
+        firmware,
+        flag,
+        decision
+      ),
+  },
+  map: {
+    read: (projectId) => ipcRenderer.invoke(CHANNEL.mapRead, projectId),
+  },
   assembly: {
     read: (projectId) => ipcRenderer.invoke(CHANNEL.assemblyRead, projectId),
     make: (projectId, conversationId, of, manner) =>

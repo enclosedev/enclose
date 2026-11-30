@@ -25,7 +25,7 @@ export const DRAWN_ELSEWHERE =
   "This project is not the one open in the app right now, so this was drawn off screen: all of the model as it opens, from the front, the right and above, in the colours the user gave its parts. How the user last had it in the view (camera, exploded, section, hidden parts) is not in it."
 
 /** The project's model, loaded for the asking: let go of with disposeModel. */
-async function load(project: Project): Promise<LoadedModel> {
+export async function loadOffScreen(project: Project): Promise<LoadedModel> {
   if (project.manifest === null)
     throw new Error("This project has no model yet: nothing has been built.")
   const source = await window.cad.model.read(project.id)
@@ -166,7 +166,7 @@ export async function askedElsewhere(
     .getState()
     .projects.find((one) => one.id === projectId)
   if (!project) throw new Error("There is no such project in the app.")
-  const loaded = await load(project)
+  const loaded = await loadOffScreen(project)
   try {
     return kind === "parts"
       ? partsOf(project, loaded)

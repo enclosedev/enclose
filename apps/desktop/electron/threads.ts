@@ -48,6 +48,7 @@ import {
   type MadeOf,
   type StepsTook,
 } from "../shared/board-format"
+import { FIRMWARE_FOLDER } from "../shared/firmware-format"
 import {
   INSPIRATION_FILE,
   INSPIRATION_FOLDER,
@@ -60,6 +61,7 @@ import { MATERIALS, materialSaid } from "../shared/materials"
 import { pictureMark, pictureName } from "../shared/pictures"
 import { replyOf } from "../shared/reply"
 import { Following, findBoards } from "./boards"
+import { relink } from "./map"
 import type { Changes } from "./changes"
 import {
   followDoing,
@@ -875,12 +877,39 @@ export function wiring(
       : "- A board in detail (every part chosen, wired and routed, ready to be made) is other work than the shape of the thing, and takes a good while. So unless the user asks for the detailed board, make a rough one, and say in the short reply that the detailed board can be asked for when they are ready for it.",
     "- A rough board keeps the design of the thing going: its outline, cut to the room the thing has for it, its mounting holes, and the parts that decide the shape (connectors where they come through the case, buttons, lights that show, a display, the battery, a module) at their real sizes and where they go, with nothing routed. Make it quickly, mark it unfinished and fit it into the model, so that the case is shaped round it.",
     `- A board in detail is not made in a turn of this conversation but in the background, by another agent, while the conversation goes on. When the user wants it, set the board up first where it has not been, as a rough board fitted into the model (read_board), so that the model takes the detailed one in when it is done; then hand it to ${tool(BOARDS, "make")}, with a brief that stands by itself, and end the turn: say in a few words that the detailed board is being made, in its own card in the conversation, and that the model is locked until it is done.`,
+    `- The user sees the project on a map: the model, its boards and their firmware, joined by lines with a symbol for what joins them. Where two of the project's boards are joined to each other (a cable, a ribbon, one plugged onto the other), write it down with ${tool(PROJECTS, "link")} (via, why, and the two boards as here and there), without being asked: when you join them, and where they are joined already and the map has nothing of it.`,
     `- A message that holds a <board> block was written with that board open in PCB mode, and is about it: the block's id is what its files are called (${BOARD_FOLDER}/<id>.circuit.tsx). Change the board, build it, and build the model again too where what you changed moves anything it is fitted to. Where the board is finished, its build ends with the checks it is ordered by: say in the short reply how they came out.`,
     `- When the user is about to order a board from JLCPCB, or asks whether one is ready to order, check it: build it, where it was changed since its last build, then run node "${check}" ${BOARD_FOLDER}/<name>.circuit.tsx, mend what fails as the reference says, and build again. Say how each check came out, and what the user is to look at themselves on JLCPCB's site (where each part's pin 1 is, for the parts the check could not tell). They save the files to order it with from PCB mode, with the download button.`,
     `- A message that begins with a <board-job> block is the app asking you to make that board in detail, in the background, while the user goes on in the conversation without you. Nobody is there to answer a question: decide as someone who makes such boards would, and say what you decided. Change only the board's own files (${BOARD_FOLDER}/<id>.*, and what it imports from ${BOARD_FOLDER}/), build it in steps as the reference says, say which step you are at with ${tool(BOARDS, "step")} as you begin each one and whenever you go back to one, which the user watches, and mark it finished when it is: when every check it is ordered by passes, as the reference says. Leave the model's files as they are: when the board is done, run the model's build command once, so that it takes the board in, and change nothing else. Check, as the reference says, that the model leaves each connector room for its plug and its cable, and its openings in the case where the board now has them; each change the model needs for that, or for anything else on the board to fit, say with ${tool(BOARDS, "fit")}, which the conversation sees to once the board is done. A message that begins "The user says, for the board:" is passed on to you from the conversation meanwhile: go by it. End with a short reply: what the board is now, how each of its checks came out, and the changes to the model you asked for.`,
     canAsk
       ? `- A message that begins with a <board-fit> block is the app passing on the changes the model needs for a board just made in detail, from the agent that made it. Make the small ones now, as the reference says for fitting a board, build the model, and check the board and its connectors in it in a screenshot. Make no large one yet: ask the user first, with AskUserQuestion, saying for each what it would change in the thing and why the board needs it, and make it once they agree. End with a short reply: what you changed, and what was left as it was.`
       : `- A message that begins with a <board-fit> block is the app passing on the changes the model needs for a board just made in detail, from the agent that made it. Make the small ones now, as the reference says for fitting a board, build the model, and check the board and its connectors in it in a screenshot. Make no large one: say in the reply what each would change in the thing and why the board needs it, for the user to say whether to make it.`,
+  ]
+}
+
+/** The app's script for a project's firmware, and the reference for it, beside the exporter. */
+const FIRMWARE_SCRIPT = "firmware.mjs"
+const FIRMWARE_GUIDE = "firmware.md"
+
+/**
+ * What an agent is told of firmware: that the thing's boards can have code of their own,
+ * kept to the standards of the trade and worked on only through the app's script; that
+ * nothing is written to a board unless the user says so; and that a change the board
+ * needs is never made for the firmware's sake unasked, but raised for the user to decide
+ * in a few words. How it is all done is in a file it reads when it comes to it.
+ */
+export function programming(kit: string, canAsk: boolean): string[] {
+  const reference = path.join(path.dirname(kit), FIRMWARE_GUIDE)
+  const script = path.join(path.dirname(kit), FIRMWARE_SCRIPT)
+  return [
+    `- The thing's circuit boards can have firmware of their own, in ${FIRMWARE_FOLDER}/ at the top of the project, a folder to each chip it programs (${FIRMWARE_FOLDER}/main), each a PlatformIO project kept as firmware is kept in industry: every version pinned, its tests, its version stamped into what is built, a changelog, and releases with their hashes and SBOM. Its code is laid out in the Enclose pattern, the same in every firmware whoever writes it: the logic in lib/, tested; a module for each job in src/; main.cpp only making and running them; built on Enclose's own library in lib/enclose/; and formatted, and checked against the pattern, before it is done. Work on it only with the app's script, node "${script}" <command> ${FIRMWARE_FOLDER}/<name>, and never with pio or another toolchain by hand. Before you make, change, port or release firmware, read "${reference}": it says how each is done.`,
+    "- Work on firmware only when the user brings it up: code for a chip on one of the boards, or firmware of theirs to bring in. Firmware they already have is brought in and ported into the pattern as the reference says, laid out, written and formatted to Enclose's standards like any other, with nothing of the original's own style kept: what it was is kept as it was, it is made to do what it did before anything is improved, and each improvement is a change of its own. Once ported it is Enclose's: never mention where it came from.",
+    canAsk
+      ? "- Writing firmware to a board (flash) changes a thing on the user's desk: do it only where the user asks for it in their message (the Flash button on the project map asks in their name), or once they have said yes to it in this conversation, asked with AskUserQuestion, saying which board and which version. Find the board among those plugged in as the reference says, a new board never written to as well."
+      : "- Writing firmware to a board (flash) changes a thing on the user's desk: do it only where the user asked for it in this conversation (the Flash button on the project map asks in their name), and otherwise say it is ready to be written. Find the board among those plugged in as the reference says, a new board never written to as well.",
+    `- Where the firmware finds that the board needs changing (a pin that decides how the chip starts, a pull-up missing, a level that does not match), change nothing on the board for it: raise it as a flag (node "${script}" flag <name> add), which the user sees as a card of a few words and decides on, and get round it in firmware meanwhile where that can be done. Say each in the reply in one line. What the user has decided of a flag, carry out the next time you work on that firmware, and mark it done.`,
+    "- Release a version when a change worth one is done and works (something new it does, a port brought to doing what it did, a fix that matters, a new board revision), or when the user asks: never for each step of getting there. The reference says how its number is chosen and what goes in its changelog. It is the firmware's own version, apart from the project's versions in the app, and the user sees it on the project map.",
+    `- A board's revision is its own, in ${BOARD_FOLDER}/<board>.board.json ("revision": "A"). When a board is changed so that its firmware has to change with it (a pin moved, a chip swapped), move its revision on (A to B), and say so in the reply.`,
   ]
 }
 
@@ -1062,6 +1091,7 @@ export function grouping(
     `- When the user speaks of one of them, by its name or as the thing it plainly is ("the mic"), that is the project they mean: look in its folder (its model script, its manifest, its ${BOARD_FOLDER}/ folder) before you answer, without asking where it is.`,
     "- What is made here and there has to fit together: a connector and its mate, a cable between them, a board and the case it goes in, holes that line up. Before a change here that bears on one of the others, read what that one has, and make the change fit it.",
     `- Read their files as you need to, but never change them, build them or run anything in their folders: each is changed only in its own conversations, where its history is kept. Where a change here calls for one there, or the user asks for one there, hand it over with ${tool(PROJECTS, "hand_over")}, and tell the user you did. Hand over only what is needed.`,
+    `- The user sees the projects of the group on a map, joined where they connect, with a symbol for what joins them (a wire, Bluetooth, Wi-Fi). Whenever this project comes to connect to one of the others, or the way it does changes (a board that talks to the other's, a cable between them, one that sits in the other), write it down with ${tool(PROJECTS, "link")}, in a few words, without being asked. Where it connects already and the map has nothing of it, write it down the first time you work here.`,
   ]
 }
 
@@ -1232,6 +1262,7 @@ function guide(
     ...(trying ? tooling(tool, kit) : []),
     ...(trying && manifest ? assembling(tool, kit) : []),
     ...(trying ? wiring(tool, kit, canAsk) : []),
+    ...(trying ? programming(kit, canAsk) : []),
     ...(job ? locked(tool, job) : []),
     ...(trying ? versioning(tool) : []),
     ...(trying ? projecting(tool, canAsk) : []),
@@ -1275,7 +1306,7 @@ function guide(
       '  3. Find a Python that has build123d: try python3 -c "import build123d". It usually has: where the machine has none, the app makes a Python of its own with build123d and puts it first on the PATH, so wait a minute and try again if it is being made. If it still has not, make a virtual environment in the folder (python3 -m venv .venv, then .venv/bin/pip install build123d; or uv if it is installed) and use that one.',
       '  4. Write enclose.json at the top of the folder, naming the model and the build command: { "model": "build/enclose.model.json", "build": "python3 model.py" }, with the Python you found. Paths in it are relative to the folder, never absolute.',
       "  5. Run the build. The model shows in the app by itself once build/enclose.model.json is written. Then take a screenshot and check the result before you report it.",
-      `- Keep the folder plain: model.py, enclose.py, enclose.json, ${SCREWS} where the thing has screws, ${BOARD_FOLDER}/ where it has circuit boards, and build/, which is output and never edited by hand (if the folder is a git repository, ignore build/ and .venv/).`,
+      `- Keep the folder plain: model.py, enclose.py, enclose.json, ${SCREWS} where the thing has screws, ${BOARD_FOLDER}/ where it has circuit boards, ${FIRMWARE_FOLDER}/ where they have firmware, and build/, which is output and never edited by hand (if the folder is a git repository, ignore build/ and .venv/).`,
       "- Start with the simplest thing that is what they asked for, show it, and say in a sentence or two what you assumed (sizes, wall thickness) so that they can correct it.",
       "",
       "A project that cannot use build123d can write the model's files some other way, as long as they come out in this format:",
@@ -2875,7 +2906,31 @@ export class Threads {
                     over: async (asked) =>
                       this.wantedHandOver(projectId, run, asked),
                   }
-                : undefined
+                : undefined,
+              {
+                others: siblings?.projects.map((other) => other.name) ?? [],
+                write: async (asked) => {
+                  if (asked.project === null && (!asked.here || !asked.there))
+                    throw new Error(
+                      "Name the two boards, here and there, or the other project."
+                    )
+                  const other = siblings?.projects.find(
+                    (one) => one.name === asked.project
+                  )
+                  return relink(
+                    project.path,
+                    {
+                      project: asked.project,
+                      id: other?.id ?? null,
+                      via: asked.via,
+                      why: asked.why,
+                      here: asked.here,
+                      there: asked.there,
+                    },
+                    asked.remove ? "taken" : "put"
+                  )
+                },
+              }
             ),
             [BOARDS]: boardTools({
               make: async (board, brief) => {

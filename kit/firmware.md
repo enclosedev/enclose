@@ -1,0 +1,453 @@
+# Firmware
+
+A project in Enclose can have firmware: the code that runs on the chips of its circuit
+boards. It is kept as firmware is kept in industry, and not as code that is only written
+and saved:
+
+- every platform, toolchain and library pinned to one version, so that it builds the
+  same next year
+- the version of each build stamped into it, so that a board can say what it runs
+- tests run on this computer
+- a changelog, and Semantic Versioning
+- releases with their files' hashes and an SBOM
+- one way of laying out the code, the same in every firmware whoever writes it: the
+  Enclose pattern, which the script holds the code to
+
+Each firmware is a [PlatformIO](https://docs.platformio.org) project, worked on only
+with the app's script. It is tied to its board, and takes its pins from the board as it
+was built.
+
+## The files
+
+A project's firmware is in `firmware/`, at the top of the project, one folder to each chip
+it programs. The folder's name is lower-case letters, figures and hyphens (`main`,
+`motor-driver`).
+
+```
+firmware/main/
+  platformio.ini         the environments it is built for, every version pinned
+  firmware.json          its version, its board and chip
+  CHANGELOG.md           what changed, version by version (Keep a Changelog)
+  flags.json             changes the board needs, for the user to decide: the script writes it
+  .clang-format          Enclose's code style: the script writes it, never edit it
+  src/
+    main.cpp             makes the modules and runs them: nothing else
+    <job>.h, <job>.cpp   a module: what touches the hardware for one job
+  include/
+    config.h             a name for each number the code uses: timings, thresholds
+    secrets.h            Wi-Fi passwords, keys: left out of the history
+    enclose/version.h    what it is, stamped in at each build: include it, never edit it
+    enclose/pins.h       the board's pins, made from the board: include it, never edit it
+  lib/
+    <logic>/             the logic, in plain C++ that needs no chip: what the tests test
+    enclose/             Enclose's library: the script writes it, never edit it
+  test/test_<logic>/     the tests of lib/<logic>/, run on this computer
+  original/              a firmware brought in, as it was: never edit it
+  releases/1.2.0/        a version made to keep: never edit it
+  build/                 what the script found out, for the app: never edit it
+  .pio/                  PlatformIO's own: left out of the history and of backups
+```
+
+`firmware.json`:
+
+```json
+{
+  "version": "1.2.0",
+  "env": "device",
+  "board": { "file": "pcb/main.circuit.tsx", "chip": "U1", "revision": "A" },
+  "imported": null
+}
+```
+
+`imported` is for the script alone. A firmware brought in is Enclose's once it is ported:
+never mention where it came from, in the code, the changelog or a reply.
+
+`version` is the latest release; the script changes it when it makes one. It is the
+firmware's own, and nothing to do with the project's versions in the app. `env` is the
+environment in `platformio.ini` that is built for the chip itself. `board` is the board
+the firmware runs on and the chip on it by its name there. The board's revision is the
+board's own, in `pcb/<board>.board.json` (`"revision": "A"`): `revision` here counts only
+for a board whose file has none.
+
+## The script
+
+From the top of the project:
+
+```
+node "<the app's kit>/firmware.mjs" <command> firmware/main
+```
+
+Your instructions give its path. Never run `pio` or another toolchain by hand, and never
+copy the script into the project. It puts PlatformIO (at the version the app is known to
+work with) in a Python of its own the first time.
+
+The first build for a chip fetches that chip's tools, some hundreds of MB, once. It can
+take ten minutes or more, so run it in the background, or with a long timeout. After that,
+builds take seconds.
+
+What it prints is short, to be read. The whole of what PlatformIO said is in
+`build/<command>.log`, for when the short form is not enough.
+
+| Command | Does |
+|---|---|
+| `init <name> --platform <p@x.y.z> --board <id> [--framework <f>] [--pcb <file> --chip <U1>]` | Begins a firmware: its folders, `platformio.ini`, `firmware.json`, `CHANGELOG.md` and the headers |
+| `import <folder> <name>` | Brings an existing firmware in: copies it into `original/` as it is, and says what kind it is |
+| `latest <owner/name>` | The latest version of a platform or library, to pin it to |
+| `pins <name>` | Makes `include/enclose/pins.h` from the board (every build does this too) |
+| `build <name> [--env e]` | Builds it, with its version stamped in: says the errors, and how much RAM and flash it takes |
+| `test <name>` | Runs the tests in `test/` on this computer (the `native` environment) |
+| `check <name>` | Holds the code to the Enclose pattern, checks it is formatted, and looks it over with cppcheck |
+| `format <name>` | Formats the code as Enclose formats it (clang-format) |
+| `devices` | The boards plugged in over USB, and their ports |
+| `flash <name> --port <p>` | Builds it and writes it to the board on that port |
+| `monitor [<name>] --port <p> [--seconds 10] [--until <text>] [--reset] [--baud <b>]` | Shows what the board says on its serial port, for so long |
+| `flag <name> add\|list\|done\|remove` | A change the board needs, for the user to decide (see Flags) |
+| `release <name> <x.y.z>` | Makes a version to keep (see Versions and releases) |
+| `status <name>` | How it stands |
+
+## Beginning one
+
+1. Find the platform and its latest version: `latest platformio/espressif32`. Choose
+   the PlatformIO board id for the chip (`esp32dev`, `esp32-s3-devkitc-1`, `pico`,
+   `nucleo_f411re`, `uno`), and a framework where it needs one (`arduino`, `espidf`,
+   `zephyr`). For a chip that has none, leave the framework out.
+2. `init main --platform espressif32@8.0.0 --board esp32dev --framework arduino --pcb pcb/main.circuit.tsx --chip U1`.
+   It writes the folders, Enclose's library, the code style, `include/config.h`, and,
+   for the Arduino framework, a `src/main.cpp` with the loop to add modules to.
+3. Pin every library you add to an exact version (`lib_deps = bblanchon/ArduinoJson@7.4.3`,
+   found with `latest`), never `^`, `~` or nothing. A build says what is not pinned. A
+   release refuses it.
+
+## The board's pins
+
+The firmware takes its pins from the board, never from numbers typed by hand. Each build
+makes `include/enclose/pins.h` again from the board as it was last built
+(`pcb/build/<board>.circuit.json`). There is one `#define PIN_<SIGNAL>` for each pin of the
+chip that is wired, with a comment saying where the pin goes:
+
+```c
+#define PIN_BUTTON  PA1  // pin 17, PA1: net BUTTON, SW1.pin1
+#define PIN_LED     12   // pin 14, GPIO12: net LED, R4.pin1; a strapping pin: ...
+```
+
+- A pin is named for its net where the net has a name, and otherwise for what it goes to
+  (`PIN_SW1_PIN1`). Name the nets the firmware uses on the board (`net.BUTTON`,
+  `net.LED`, `net.MOTOR_A`). Then the code reads as what it does, and a pin moved on the
+  board moves in the code with it.
+- Use only `PIN_` names in the code: never a number. When the board changes, build the
+  board, then the firmware: a pin that is gone fails the build, as it should.
+- The comment ends with what to mind about a pin: that it is also the chip's reset or
+  programming pin, a crystal's, USB's, or a pin that decides how the chip starts. Each of
+  these is something to check (see Flags).
+- Where there is no board in Enclose yet, leave `board` out of `firmware.json` and keep
+  the pins in a header of the firmware's own. The board, once made, takes them over.
+
+## The Enclose pattern
+
+Every firmware Enclose makes is laid out the same way, whoever writes it, so that any of
+them reads like the others and can be picked up by anyone. It is three layers, the usual
+ones in embedded work:
+
+- **The logic, in `lib/<logic>/`:** what the firmware decides, in plain C++ that needs no
+  chip. State machines, parsing a message, timing, maths. A folder for each piece of
+  logic (`lib/talk/`, `lib/protocol/`), tested in `test/test_<logic>/` on this computer.
+  Nothing in `lib/` includes `Arduino.h` or a chip's header.
+- **The modules, in `src/<job>.cpp`:** what touches the hardware, one job each: the
+  button, the speaker, the LED ring, Wi-Fi. A module is a class that is an
+  `enclose::Module`. Its `begin()` starts its pins and peripheral and returns false where
+  it could not (the loop tries it again later). Its `tick(now)` does what is due and
+  returns. A module reads the hardware, hands it to the logic, and does what the logic
+  says.
+- **`src/main.cpp`** makes the modules and runs them, and nothing else (60 lines of code
+  at most).
+
+```cpp
+// src/main.cpp
+#include <Arduino.h>
+#include <enclose.h>
+
+#include "button.h"
+#include "speaker.h"
+
+Button button;
+Speaker speaker(button);
+enclose::Loop app;
+
+void setup() {
+  enclose::start();  // the serial port, and the log's first line: what the board runs
+  app.add(button);
+  app.add(speaker);
+  app.begin();       // the watchdog, and each module begun
+}
+
+void loop() {
+  app.tick();
+}
+```
+
+```cpp
+// src/button.h
+#pragma once
+#include <enclose.h>
+
+class Button : public enclose::Module {
+ public:
+  const char* name() const override { return "button"; }
+  bool begin() override;
+  void tick(enclose::Millis now) override;
+  bool pressed() const { return debounce_.pressed(); }
+
+ private:
+  Debounce debounce_;  // from lib/input/: tested without a board
+};
+```
+
+### Enclose's library
+
+`lib/enclose/` is the same in every firmware. The script writes it at each build, so it
+is always the app's own: use it, and never write your own of what it has, nor edit it.
+
+| What | For |
+|---|---|
+| `enclose::start()` | First in `setup()`: the serial port, then a line saying the firmware, its version, the board revision and why the chip started (the watchdog, a brown-out) |
+| `enclose::Loop` | Runs the modules in turn, begins again any that failed to start (waiting longer each time), says in the log when a tick is slow, and feeds the watchdog only once every module has returned |
+| `enclose::Module` | What each module is |
+| `enclose::Every` | Something done every so often: `if (reading.due(now)) read();` |
+| `enclose::Backoff` | Trying again what failed, a while longer each time: Wi-Fi, a server, a sensor |
+| `enclose::State<S>` | A state machine's state: which, since when (`in(now)`), and whether just entered |
+| `ENCLOSE_ERROR`, `_WARN`, `_INFO`, `_DEBUG` | The log, a bounded line each: `ENCLOSE_INFO("wifi", "joined %s", ssid)` |
+| `enclose::Settings<T>` | A plain struct kept across restarts, read whole or not at all, with a version |
+| `enclose::reached(now, at)` | Whether a moment has come, right across the clock wrapping |
+
+On this computer, in the tests, `enclose/host.h` sets the clock (`enclose::host::advance`)
+and reads back the log, the watchdog and what was kept.
+
+It is written for the Arduino framework (the watchdog and settings on ESP32, the watchdog
+on AVR; other chips say in the log that they have neither yet). With another framework
+(ESP-IDF, Zephyr, the Pico SDK), write the functions of `enclose/platform.h` in
+`src/platform.cpp`.
+
+### How the code is written
+
+The coding standard is the [Barr Group Embedded C Coding Standard](https://barrgroup.com/embedded-systems/books/embedded-c-coding-standard),
+applied to C++ (C++11 at least: AVR builds with it). Write it as someone who makes
+products for a living:
+
+- **Nothing waits.** No `delay()`, and no loop that waits on a sensor, a bus or Wi-Fi.
+  Keep time with `Every`, `State` and `reached`, and go on when it is so.
+- **What fails is tried again,** with `Backoff`, never waited on forever. A module that
+  cannot start returns false from `begin()`.
+- **Interrupt handlers kept short.** They set a flag, or put something in a buffer, and
+  return. What they share with the rest of the code is `volatile`, and read with
+  interrupts held off where it is more than one byte. Never log from one.
+- **Every return value checked. Every buffer bounded** (`snprintf`, never `sprintf`).
+  No allocation after start-up: modules and buffers are made once, at the top of
+  `main.cpp` or as members.
+- **No number without a name.** Pins by their `PIN_` names from `enclose/pins.h`;
+  timings, thresholds and addresses in `include/config.h` (`constexpr uint32_t
+  kHoldMs = 600;`). Secrets in `include/secrets.h`, which is left out of the history,
+  with a `secrets.example.h` beside it saying what goes in it.
+- **Names:** files in lower case with underscores (`push_button.cpp`), types in
+  `PascalCase`, functions and variables in `camelCase`, constants `kPascalCase`, macros
+  `UPPER_CASE`, members ending in `_`.
+- **The log says what happened,** with the module's name as its tag. Say what the board
+  does, not what the code is at: `[I] talk: sent 2.4 s of audio`, not `[D] in send()`.
+
+### What the script holds it to
+
+`check` fails where the code is not as the pattern has it, and a release waits until it
+passes. It finds:
+
+| Rule | What |
+|---|---|
+| `delay` | a `delay()` |
+| `unbounded` | `sprintf`, `vsprintf`, `strcpy`, `strcat` or `gets` |
+| `pin-number` | a pin by its number (`digitalWrite(12, HIGH)`) |
+| `busy-wait` | a loop that only waits (`while (!ready());`) |
+| `main` | `main.cpp` longer than 60 lines of code |
+| `untested` | a folder of `lib/` with no `test/test_<logic>/` |
+| `file-name` | a file not named in lower case with underscores |
+
+Where a line has to do one of these (a codec that needs 5 ms to wake, once, in `begin()`),
+let it off with why, in a comment on it or the line above. `check` lists each one let
+off, so it stays seen:
+
+```cpp
+// enclose: allow delay: the codec needs 5 ms to wake, once, at start-up
+delay(5);
+```
+
+`check` also fails where the code is not formatted: run `format`, which formats it with
+clang-format and Enclose's `.clang-format`. Never format it by hand or another way.
+
+### The loop of work
+
+Write a test for each piece of logic you write or change: in `test/test_<logic>/`, with
+Unity (`TEST_ASSERT_EQUAL`), linking what it tests from `lib/`. Then:
+
+1. `build` the firmware, and mend every error.
+2. `test` it, and mend every failure.
+3. `format` it, then `check` it, and mend what it finds, before you call it done.
+
+Say in the reply how much flash and RAM it takes, where that is near the chip's limit.
+
+## Writing it to a board, and hearing it
+
+- `devices` lists the boards plugged in, with each port's USB IDs and what it calls
+  itself. Find the one that is this board: the USB IDs of its chip, or of the USB to
+  serial chip on it (`pcb/` says which), and not a phone, a hub or another board. With
+  one that fits, use its port. With none, say nothing is plugged in that is this board;
+  with several, ask which.
+- A board that has never been written to is found the same way, and written to like any:
+  it is how a new board gets its firmware.
+- Write a firmware to a board (`flash`) only once the user has said yes to it, as your
+  instructions say. It builds first, so what is written is what was just built, and it
+  writes down which version went to which port.
+- `monitor --port <p> --seconds 10` shows what the board says. Use `--until "ready"` to
+  stop as soon as that is said, and `--reset` to start the board again first, so you see
+  it from the beginning (an ESP32 needs this).
+- The loop is: change, build, test, flash, then monitor and check that the board does
+  what it should. Report what the monitor showed, not what you expected it to show.
+
+## Bringing a firmware in, and porting it
+
+When the user has firmware already (a sketch, a PlatformIO project, ESP-IDF, Zephyr, the
+Pico SDK, STM32Cube), port the whole of it, in four stages. Never skip one.
+
+1. **Bring it in as it was.** Run `import <folder> main`. It copies the firmware into
+   `firmware/main/original/` as it is, and says what kind it is. Never edit `original/`:
+   it is what everything after is compared with. Where it can be built, build it as it
+   was, and keep what it said on the serial port as the reference.
+2. **Port it into the Enclose pattern, doing the same.** Make it a PlatformIO project in
+   `firmware/main/`, laid out as the pattern has it: `platformio.ini` pinned, the logic
+   taken out into `lib/`, a module in `src/` for each job, `main.cpp` making them and
+   running them, the pins from the board, numbers named in `config.h`, the log through
+   Enclose's, and every file of it formatted to Enclose's style with `format`: none of
+   the original's own layout, naming or formatting is kept. Before moving any logic,
+   write tests that pin down what it does now: its outputs, its messages and its timing
+   where that matters. This stage is done when the port builds, its tests pass, `check`
+   passes (the pattern kept, the code formatted), and it does on the board what the
+   original did (the monitor's output compared). Change nothing it does yet: a `delay()`
+   the original waited with becomes a state that waits as long.
+3. **Make it the best version of itself, one change at a time,** each with its own line
+   in the changelog, in this order:
+   1. bugs: overruns, races with interrupts, overflows, unchecked returns
+   2. robustness: a watchdog, no blocking in the loop, recovery from brown-outs and
+      from Wi-Fi or a sensor failing
+   3. dependencies: updated and pinned, known security holes closed
+   4. anything else the pattern would have, that stage 2 left as it was
+
+   Ask the user before any change they would notice: timing, a protocol, how a pin is
+   used, how much power it draws.
+4. **Check it against the board.** Compare what the firmware uses with what the board
+   gives (`pins`, and the board's file). Each problem is a flag.
+
+End with three lines and no more. Put the details in the changelog.
+
+```
+Ported: does what it did before, in the Enclose pattern ✓
+Fixed: 7 issues (3 bugs, 4 robustness)
+Needs you: 2 board changes
+```
+
+## Flags
+
+A flag is a change the board needs, raised for the user to decide. Never change the board
+for the firmware's sake without being asked. Raise a flag, and get round the problem in
+firmware meanwhile where that can be done. The user reads a flag as a card, in a glance,
+so the script keeps it short and refuses one that is not:
+
+```
+node "<kit>/firmware.mjs" flag main add \
+  --title "Move the LED off GPIO12" \
+  --why "That pin picks the boot mode: the board may not start." \
+  --severity breaks \
+  --board "move 1 trace" \
+  --pin GPIO12
+```
+
+- **title:** what to do, 6 words at most.
+- **why:** what goes wrong, one line, 100 characters at most.
+- **severity:** `breaks` (it will not work), `risky` (it may not: in the cold, on a long
+  cable, one board in ten) or `nice` (it would be better).
+- **board:** the change on the board, in a few words ("2 resistors, 4.7k", "move 1
+  trace").
+- **firmware:** the way round it in firmware, in a few words, where there is one
+  ("internal pull-ups for now"). Leave it out where there is none.
+
+What to look for:
+
+- a strapping or boot pin driven by something
+- the reset or programming pin used for something else
+- I2C with no pull-ups
+- a pin that can only read, used to drive
+- 5 V into a 3.3 V pin
+- an ADC2 pin read while Wi-Fi is on (ESP32)
+- a crystal's pins used for something else
+- a pin the firmware needs that the board does not wire
+
+The user decides each one: change the board, use the firmware fix, or leave it. Run
+`flag main list` whenever you begin work on the firmware, and carry out what was decided:
+
+- **Change the board:** change it as `pcb.md` says, build it, and move its revision on
+  (A to B) in the board's own small file, `pcb/<board>.board.json`: `"revision": "B"`.
+  The firmware takes it from there; `firmware.json` has it only for a board whose file
+  says none. Then build the firmware, which takes the new pins, and mark
+  the flag done (`flag main done <id>`).
+- **Firmware fix:** make it, test it, and mark the flag done.
+- **Leave it:** nothing more.
+
+Never decide a flag yourself (`decide` is for the user's own word, when they give it to
+you in the conversation).
+
+## Versions and releases
+
+The version is by [Semantic Versioning](https://semver.org):
+
+- **MAJOR:** a change to what the firmware promises, so that what talks to it, or the
+  board it runs on, has to change too. A protocol changed, a setting's meaning changed,
+  a board revision dropped.
+- **MINOR:** something new, with nothing that worked before broken.
+- **PATCH:** a fix, with nothing new.
+
+A firmware's first release is 1.0.0 once it does the job; before that, 0.y.z. A ported
+firmware's first release here is the next MAJOR after what it called itself before,
+where it had a version; otherwise 1.0.0.
+
+Between releases, every build is called for the release it leads to and what it was built
+from (`1.2.1-dev+3f2a9c1b`). A build of exactly what was released is called by that
+release. The version is stamped into the binary (`ENCLOSE_FIRMWARE_VERSION`), with the
+board revision and a hash of its source.
+
+As you work, write each change under `## [Unreleased]` in `CHANGELOG.md`, under Added,
+Changed, Fixed or Removed, in a line the user would understand ("Fixed: the button no
+longer misses quick presses").
+
+Release when a change worth a version is done and works on the board: something new the
+firmware does, a port brought to doing what the original did, a fix that matters, a new
+board revision it runs on. Not for each step of getting there: what is iterated on stays
+under Unreleased until it is done. The user may also ask for one. Release with
+`release main 1.2.0`, with `--compatible A,B` where it runs on more than one board
+revision, and say the new version in the reply in one line. It refuses until:
+
+- every platform and library is pinned
+- the tests have passed on the source as it is now
+- the changelog says what changed
+- `check` has passed on the source as it is now: the pattern kept, the code formatted
+- the user has decided every flag that breaks the board
+
+It then builds with the version stamped in, and writes `releases/1.2.0/`:
+
+- the files to write to a board (`.bin`, `.hex`, `.uf2`, as the chip has them)
+- the `.elf`, with its symbols, kept to read a crash by later
+- the `.map`
+- `SHA256SUMS`
+- `sbom.cdx.json`: CycloneDX, every package and library at its version
+- `manifest.json`: the version, the source hash, the board revisions it runs on, the
+  toolchain, the sizes, and the `SOURCE_DATE_EPOCH` it was built with, to build it the
+  same again
+
+It also moves Unreleased in the changelog under the version, and sets the version in
+`firmware.json`. The app tags the release in the project's history
+(`firmware/main/v1.2.0`) when it commits the turn. Never edit a release, or make one by
+hand.

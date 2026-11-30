@@ -1,0 +1,191 @@
+// A project's firmware, as the app's own process has it: found in the project's folder,
+// with what kit/firmware.mjs found out of each and the versions released (see
+// shared/firmware-format.ts). An agent builds, tests, flashes and releases it there with
+// that script: the app reads it, and writes only the user's decisions on its flags.
+import fs from "node:fs"
+import path from "node:path"
+
+import type { FirmwareSummary } from "../shared/api"
+import {
+  compareVersions,
+  decided,
+  doneSince,
+  FIRMWARE_FILES,
+  FIRMWARE_FOLDER,
+  FIRMWARE_NAME,
+  readBuild,
+  readConfig,
+  readFlags,
+  readRelease,
+  readTests,
+  type Decision,
+  type FirmwareConfig,
+  type FirmwareDone,
+} from "../shared/firmware-format"
+import { writeWhole } from "./atomic"
+
+/** The most a file of the app's in a firmware's folder is read of: none is near it. */
+const MOST_BYTES = 2 * 1024 * 1024
+
+/** A JSON file, or null where there is none, or it does not read. */
+function readJson(file: string): unknown {
+  try {
+    if (fs.statSync(file).size > MOST_BYTES) return null
+    return JSON.parse(fs.readFileSync(file, "utf8"))
+  } catch {
+    return null
+  }
+}
+
+/** The firmware in a folder's firmware/, by name: each folder there with a firmware.json. */
+export function findFirmware(root: string): string[] {
+  let names: string[]
+  try {
+    names = fs.readdirSync(path.join(root, FIRMWARE_FOLDER))
+  } catch {
+    return []
+  }
+  return names
+    .filter((name) => FIRMWARE_NAME.test(name))
+    .filter((name) =>
+      fs.existsSync(
+        path.join(root, FIRMWARE_FOLDER, name, FIRMWARE_FILES.config)
+      )
+    )
+    .sort()
+}
+
+/** The releases a firmware has, oldest first. */
+function releasesOf(dir: string) {
+  let names: string[]
+  try {
+    names = fs.readdirSync(path.join(dir, FIRMWARE_FILES.releases))
+  } catch {
+    return []
+  }
+  return names
+    .map((name) =>
+      readRelease(
+        readJson(path.join(dir, FIRMWARE_FILES.releases, name, "manifest.json"))
+      )
+    )
+    .filter((one) => one !== null)
+    .sort((a, b) => compareVersions(a.version, b.version))
+}
+
+/** A folder's firmware as the app has it, each with how it stands. */
+export function firmwareIn(root: string): FirmwareSummary[] {
+  return findFirmware(root).map((name): FirmwareSummary => {
+    const dir = path.join(root, FIRMWARE_FOLDER, name)
+    let trouble: string | null = null
+    let config: FirmwareConfig = UNREAD
+    try {
+      config = readConfig(readJson(path.join(dir, FIRMWARE_FILES.config)))
+    } catch (error) {
+      trouble = error instanceof Error ? error.message : String(error)
+    }
+    const build = readBuild(readJson(path.join(dir, FIRMWARE_FILES.build)))
+    const tests = readTests(readJson(path.join(dir, FIRMWARE_FILES.tests)))
+    const flashed = readJson(path.join(dir, FIRMWARE_FILES.flashed)) as {
+      flashes?: unknown
+    } | null
+    const last: unknown = Array.isArray(flashed?.flashes)
+      ? flashed.flashes.at(-1)
+      : null
+    const said = (last ?? {}) as Record<string, unknown>
+    return {
+      name,
+      version: config.version,
+      board: config.board,
+      imported: config.imported,
+      build,
+      tests,
+      flags: readFlags(readJson(path.join(dir, FIRMWARE_FILES.flags))),
+      releases: releasesOf(dir),
+      flashed:
+        typeof said.version === "string"
+          ? {
+              at: String(said.at ?? ""),
+              ok: said.ok !== false,
+              port: String(said.port ?? ""),
+              version: said.version,
+            }
+          : null,
+      trouble,
+    }
+  })
+}
+
+/** What a firmware is taken to be whose firmware.json does not read. */
+const UNREAD: FirmwareConfig = {
+  version: "0.0.0",
+  env: "device",
+  board: null,
+  imported: null,
+}
+
+/**
+ * Write down what the user decided of one of a firmware's flags: whether it was, or why
+ * not. What else flags.json says is kept as it is.
+ */
+export function decideFlag(
+  root: string,
+  firmware: string,
+  id: string,
+  decision: Decision,
+  now = new Date()
+): { ok: true } | { ok: false; why: string } {
+  if (!FIRMWARE_NAME.test(firmware))
+    return { ok: false, why: "There is no such firmware." }
+  const file = path.join(root, FIRMWARE_FOLDER, firmware, FIRMWARE_FILES.flags)
+  const next = decided(readJson(file), id, decision, now)
+  if (!next.ok) return next
+  writeWhole(file, `${JSON.stringify(next.written, null, 2)}\n`)
+  return { ok: true }
+}
+
+/**
+ * What kit/firmware.mjs did in a folder's firmware after a time (ms), all of it: what the
+ * app counts of a turn's work on it.
+ */
+export function firmwareDoneSince(root: string, since: number): FirmwareDone[] {
+  return findFirmware(root).flatMap((name) => {
+    const file = path.join(root, FIRMWARE_FOLDER, name, FIRMWARE_FILES.log)
+    try {
+      // (only its end: it is written to a line at a time, and only grows)
+      const size = fs.statSync(file).size
+      const from = Math.max(0, size - 256 * 1024)
+      const fd = fs.openSync(file, "r")
+      try {
+        const bytes = Buffer.alloc(size - from)
+        fs.readSync(fd, bytes, 0, bytes.length, from)
+        return doneSince(bytes.toString("utf8"), since)
+      } finally {
+        fs.closeSync(fd)
+      }
+    } catch {
+      return []
+    }
+  })
+}
+
+/**
+ * How much of a turn's work was on the firmware, counted: how many builds, and how many
+ * of them failed, test runs, flashes, releases, flags raised and firmware brought in.
+ * Null where there was none.
+ */
+export function firmwareCounted(done: FirmwareDone[]) {
+  if (done.length === 0) return null
+  const of = (action: string) => done.filter((one) => one.action === action)
+  return {
+    builds: of("build").length,
+    failed: of("build").filter((one) => !one.ok).length,
+    tests: of("test").length,
+    checks: of("check").length,
+    flashes: of("flash").length,
+    monitors: of("monitor").length,
+    releases: of("release").length,
+    flags: of("flag").length,
+    imported: of("import").length,
+  }
+}

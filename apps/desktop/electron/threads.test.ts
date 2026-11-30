@@ -26,6 +26,7 @@ import {
   versionAsked,
   versioning,
   wiring,
+  programming,
   locked,
   fitAsked,
   jobAsked,
@@ -2326,7 +2327,10 @@ describe("a change handed over to another project of the group", () => {
         [alone, grouped].map((one) =>
           one.tools().projects.map((tool) => tool.name)
         )
-      ).toEqual([["start"], ["hand_over", "start"]])
+      ).toEqual([
+        ["link", "start"],
+        ["hand_over", "link", "start"],
+      ])
       grouped.go()
       await grouped.idle()
     } finally {
@@ -2513,5 +2517,30 @@ describe("a new project the agent is asked for", () => {
     expect(notices(threads, ID, from)).toEqual([
       "The new project could not be made.",
     ])
+  })
+})
+
+describe("programming", () => {
+  it("says where firmware is worked on from, and where how is said", () => {
+    const told = programming("/app/kit/enclose.py", true).join("\n")
+    expect(told).toContain(
+      'node "/app/kit/firmware.mjs" <command> firmware/<name>'
+    )
+    expect(told).toContain('read "/app/kit/firmware.md"')
+    expect(told).toContain("never with pio or another toolchain by hand")
+  })
+
+  it("has nothing written to a board unless the user says yes", () => {
+    const asking = programming("/app/kit/enclose.py", true).join("\n")
+    const telling = programming("/app/kit/enclose.py", false).join("\n")
+    expect(asking).toContain("AskUserQuestion")
+    expect(telling).not.toContain("AskUserQuestion")
+    expect(telling).toContain("say it is ready to be written")
+  })
+
+  it("has a change the board needs raised for the user, and not made", () => {
+    const told = programming("/app/kit/enclose.py", true).join("\n")
+    expect(told).toContain("change nothing on the board for it")
+    expect(told).toContain('node "/app/kit/firmware.mjs" flag <name> add')
   })
 })
