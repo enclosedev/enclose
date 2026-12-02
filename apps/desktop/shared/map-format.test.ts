@@ -7,7 +7,6 @@ import {
   boardHeight,
   boardIdOf,
   boardSays,
-  AT_FIRMWARE_MS,
   discardsTo,
   firmwareAtWork,
   firmwareCards,
@@ -627,19 +626,16 @@ describe("firmwareCards", () => {
 })
 
 describe("firmwareAtWork", () => {
-  it("is what was worked on since the turn began, until a while after the last of it", () => {
+  it("is what was worked on since the turn began, for as long as the turn goes on", () => {
     const began = 1_000_000
     const all = [
       { ...firmware("main", "main"), touched: began + 5_000 },
       { ...firmware("old", null), touched: began - 1 },
       firmware("never", null),
     ]
-    expect(firmwareAtWork(all, began, began + 6_000)).toEqual(["main"])
-    expect(
-      firmwareAtWork(all, began, began + 5_000 + AT_FIRMWARE_MS + 1)
-    ).toEqual([])
+    expect(firmwareAtWork(all, began)).toEqual(["main"])
     // no turn under way: an agent is at none of them
-    expect(firmwareAtWork(all, null, began + 6_000)).toEqual([])
+    expect(firmwareAtWork(all, null)).toEqual([])
   })
 })
 

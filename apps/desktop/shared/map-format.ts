@@ -352,29 +352,18 @@ export function firmwareTag(
 }
 
 /**
- * How long after the last sign of it an agent is still taken to be at a firmware, ms:
- * the map is read every few seconds, and a build goes quiet for a while as it links.
- */
-export const AT_FIRMWARE_MS = 20_000
-
-/**
- * The firmware an agent at work in a project is at just now, by name: those worked on
- * (`touched`) since its turn began (`began`, ms: null where no turn is under way), until
- * a while after the last of it.
+ * The firmware an agent at work in a project is at, by name: those worked on (`touched`)
+ * since its turn began (`began`, ms: null where no turn is under way), for as long as
+ * the turn goes on. (An agent goes quiet for minutes at a time, thinking or building,
+ * and is still at it.)
  */
 export function firmwareAtWork(
   firmware: readonly MapFirmware[],
-  began: number | null,
-  now: number
+  began: number | null
 ): string[] {
   if (began === null) return []
   return firmware
-    .filter(
-      (one) =>
-        one.touched !== null &&
-        one.touched >= began &&
-        now - one.touched <= AT_FIRMWARE_MS
-    )
+    .filter((one) => one.touched !== null && one.touched >= began)
     .map((one) => one.name)
 }
 

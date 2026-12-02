@@ -42,11 +42,13 @@ import {
   usbName,
   type Connection,
 } from "@shared/devices-format"
+import { draftOf } from "@shared/firmware-format"
 import {
   boardAsks,
   boardSays,
   CARD,
   discardsTo,
+  firmwareAtWork,
   firmwareCards,
   firmwareTag,
   flashChoices,
@@ -440,9 +442,9 @@ function atWork(
     one.status !== "idle" && one.since !== null ? [one.since] : []
   )
   const began = turns.length > 0 ? Math.min(...turns) : null
+  const touched = firmwareAtWork(project.firmware, began)
   for (const firmware of project.firmware) {
-    const worked =
-      began !== null && firmware.touched !== null && firmware.touched >= began
+    const worked = touched.includes(firmware.name)
     const flashing = flashingStill(
       asked[flashKey(project.id, firmware.name)],
       conversations,
@@ -688,6 +690,7 @@ function Card({
         />
       ) : node.kind === "device" ? (
         <DeviceCard
+          firmware={firmware}
           connection={
             (firmware && plugged.get(firmwareKey(project.id, firmware.name))) ||
             UNPLUGGED
@@ -1180,7 +1183,14 @@ function Plugged({
  * serial number, the port it is on, and how it stands. For Flash to be pressed knowing
  * where it goes.
  */
-function DeviceCard({ connection }: { connection: Connection }) {
+function DeviceCard({
+  connection,
+  firmware,
+}: {
+  connection: Connection
+  /** the firmware it is beside, which what it runs is said by */
+  firmware: MapFirmware | undefined
+}) {
   const boards = seenBy(connection)
   const board = boards.at(0)
   if (!board) return null
@@ -1192,9 +1202,9 @@ function DeviceCard({ connection }: { connection: Connection }) {
     connection.state === "connected"
       ? connection.version === null
         ? "This firmware's board"
-        : connection.running
-          ? `Runs ${connection.version}`
-          : `Written with ${connection.version}`
+        : `${connection.running ? "Runs" : "Written with"} ${
+            versionSaid(connection.version, firmware).text
+          }`
       : connection.state === "checking"
         ? board.blank
           ? "Empty. Reading its chip…"
@@ -1247,12 +1257,41 @@ function DeviceCard({ connection }: { connection: Connection }) {
       </div>
       <div
         className="flex h-11 shrink-0 items-center gap-2 px-3.5 text-[13px] text-foreground/60"
-        title={said}
+        title={
+          connection.state === "connected" && connection.version !== null
+            ? versionSaid(connection.version, firmware).more
+            : said
+        }
       >
         <span className="truncate">{said}</span>
       </div>
     </>
   )
+}
+
+/**
+ * A version a board runs, as it is said beside a firmware: a release by its number
+ * ("v1.0.0"); a draft as the one the firmware's code is now ("this draft") or one from
+ * before it was changed ("an earlier draft"), which the letters at the end of a draft's
+ * full version tell (they name the code it was built from). And the whole of it, for
+ * whoever wants it.
+ */
+function versionSaid(
+  version: string,
+  firmware: MapFirmware | undefined
+): { text: string; more: string } {
+  const of = draftOf(version)
+  if (of === null)
+    return { text: `v${version}`, more: `Version ${version}, a release` }
+  const now = firmware?.now === version
+  return {
+    text: now ? "this draft" : "an earlier draft",
+    more: `A draft of ${of}, not released yet${
+      now
+        ? ": the code as it is now"
+        : ": the code has been changed since, or is another's"
+    }. In full: ${version} (the letters at the end name the code it was built from).`,
+  }
 }
 
 /**

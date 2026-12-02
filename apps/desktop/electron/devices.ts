@@ -26,8 +26,10 @@ import {
   chipOfProbe,
   readSaid,
   saidBlank,
+  usbKey,
   usbKind,
   type Asked,
+  type Chip,
   type PluggedBoard,
   type UsbPort,
 } from "../shared/devices-format"
@@ -320,6 +322,12 @@ export class Devices {
   private asking: string | null = null
   /** what stops the asking of a board for its chip, while one is asked */
   private probing: AbortController | null = null
+  /**
+   * The chips read, by the board each was read off (its own name on USB): a board's
+   * chip is the same the next time it is plugged in, and it is not restarted to be
+   * asked again.
+   */
+  private readonly chips = new Map<string, Chip>()
   /** nothing has been listed yet since watching began: what is there was there before */
   private first = true
   /** an agent was at work when last looked: boards are asked again once it is not */
@@ -465,6 +473,8 @@ export class Devices {
         this.asking = null
         if (this.boards.get(board.port) !== board) return
         board.chip = chipOfProbe(said)
+        const key = usbKey(board)
+        if (key && board.chip) this.chips.set(key, board.chip)
         board.asked = "done"
         this.report()
       })
@@ -511,7 +521,14 @@ export class Devices {
         probed: false,
         gone: null,
         blank: false,
-        chip: null,
+        chip:
+          this.chips.get(
+            usbKey({
+              vid: Number(one.vid),
+              pid: Number(one.pid),
+              serial: typeof one.serial === "string" ? one.serial : null,
+            }) ?? ""
+          ) ?? null,
       })
     }
     this.first = false

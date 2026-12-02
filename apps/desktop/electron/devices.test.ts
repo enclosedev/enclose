@@ -244,6 +244,38 @@ describe("Devices", () => {
     devices.rest()
   })
 
+  it("remembers the chip of a board it knows by its own name on USB, plugged in again", async () => {
+    const { script, devices, state } = watching()
+    const board = { ...port("/dev/new", 0x303a), serial: "AC:27:6E:D0:2B:A8" }
+    script.says({ ports: [] })
+    script.says({ ports: [board] })
+    vi.advanceTimersByTime(2500)
+    script.says({ asked: "/dev/new", said: "" })
+    state.answer[0](
+      "Chip type:          ESP32-S3\nFeatures:           Wi-Fi\nDetected flash size: 8MB\n"
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    // written to, it was off USB a good while: it is back, and says what it runs now
+    script.says({ ports: [] })
+    vi.advanceTimersByTime(6000)
+    expect(devices.list()).toEqual([])
+    script.says({ ports: [board] })
+    expect(devices.list()[0]).toMatchObject({
+      chip: { family: "esp32s3", flash: 8, psram: 0 },
+    })
+    vi.advanceTimersByTime(2500)
+    script.says({
+      asked: "/dev/new",
+      said: "enclose! talk-mic 1.0.0 A abc\r\n",
+    })
+    expect(state.probed).toHaveLength(1)
+    expect(devices.list()[0]).toMatchObject({
+      running: { name: "talk-mic" },
+      chip: { flash: 8 },
+    })
+    devices.rest()
+  })
+
   it("leaves the chip of a board alone while an agent is at work, and of one that is none of the app's", async () => {
     const { script, devices, state } = watching()
     script.says({ ports: [] })
