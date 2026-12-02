@@ -72,6 +72,8 @@ function mapped(
       name: one.name,
       version: one.version,
       released: one.releases.length > 0,
+      now: one.now,
+      releases: one.releases.map((release) => release.version).reverse(),
       board: boardIdOf(one.board?.file),
       chip: one.board?.chip ?? null,
       builtFor: one.build?.revision ?? null,

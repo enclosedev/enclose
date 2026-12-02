@@ -21,6 +21,7 @@ import {
   BluetoothIcon,
   BoxIcon,
   CableIcon,
+  ChevronDownIcon,
   CircleAlertIcon,
   CpuIcon,
   LinkIcon,
@@ -32,13 +33,18 @@ import {
 } from "lucide-react"
 
 import type { BoardSummary } from "@shared/api"
+import { versionLabel } from "@shared/firmware-format"
 import {
   boardAsks,
+  discardsTo,
   firmwareLines,
+  firmwareTag,
+  flashChoices,
   laidOut,
   routes,
   nodeId,
   type FirmwareLine,
+  type FlashChoice,
   type MapEdge,
   type MapFirmware,
   type MapLayout,
@@ -50,6 +56,13 @@ import {
 import { BoardIcon } from "@/components/icons"
 import { UnfinishedBadge } from "@/components/pcb/board-steps"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { useBoardPictures } from "@/components/pcb/pictures"
 import { flatZoom, PINCH } from "@/components/viewport/rig"
 import {
@@ -431,14 +444,17 @@ function Lane({
 function Tag({
   children,
   strong = false,
+  title,
   className,
 }: {
   children: React.ReactNode
   strong?: boolean
+  title?: string
   className?: string
 }) {
   return (
     <span
+      title={title}
       className={cn(
         "inline-flex h-5 shrink-0 items-center rounded-md px-1.5 text-[11px] font-medium tabular-nums",
         strong
@@ -632,8 +648,9 @@ function BoardCard({
 }
 
 /**
- * A firmware: its version once it has one, what is worth knowing of it (see
- * `firmwareLines`), and Flash, always.
+ * A firmware: the version its code is, a release or the draft after it, what is worth
+ * knowing of it (see `firmwareLines`), and Flash, always: of that version, or of another
+ * chosen beside it, where it has more than one. A draft is given up there too.
  */
 function FirmwareCard({
   firmware,
@@ -646,7 +663,13 @@ function FirmwareCard({
 }) {
   const now = useNow()
   const flash = useStore((state) => state.flash)
+  const discardDraft = useStore((state) => state.discardDraft)
   const flashed = firmware.flashed && Date.parse(firmware.flashed.at)
+  const tag = firmwareTag(firmware)
+  const choices = flashChoices(firmware)
+  const back = discardsTo(firmware)
+  /** whether giving the draft up was asked once: it is given up when asked again */
+  const [sure, setSure] = React.useState(false)
   const said = (line: FirmwareLine) => {
     switch (line) {
       case "trouble":
@@ -680,7 +703,7 @@ function FirmwareCard({
           firmware.flashed &&
           flashed && (
             <Said key={line} title={`Version ${firmware.flashed.version}`}>
-              On the board ·{" "}
+              {versionLabel(firmware.flashed.version)} on the board ·{" "}
               {ago(flashed, now) === "now"
                 ? "just now"
                 : `${ago(flashed, now)} ago`}
@@ -692,7 +715,7 @@ function FirmwareCard({
           firmware.flashed && (
             <Said
               key={line}
-              title={`On the board: ${firmware.flashed.version}. Built since: ${firmware.build?.version}`}
+              title={`On the board: ${firmware.flashed.version}. The draft now: ${firmware.now}`}
             >
               Newer code not on the board yet
             </Said>
@@ -710,26 +733,99 @@ function FirmwareCard({
       />
       <div className="flex max-w-full min-w-0 items-center gap-1.5 pr-4">
         <span className="truncate text-sm font-medium">{firmware.name}</span>
-        {firmware.released && <Tag strong>v{firmware.version}</Tag>}
+        {tag && (
+          <Tag
+            strong={!tag.draft}
+            title={
+              tag.draft
+                ? firmware.released
+                  ? `Changed since v${firmware.version}: not released yet`
+                  : "Not released yet"
+                : "Released"
+            }
+          >
+            {tag.text}
+          </Tag>
+        )}
       </div>
       {lines.length > 0 && (
         <div className="mt-0.5 flex min-w-0 flex-col gap-0.5 text-[11px] leading-4 text-foreground/50">
           {lines.map(said)}
         </div>
       )}
-      <div className="mt-auto pt-2">
+      <div className="mt-auto flex gap-1 pt-2">
         <Button
           size="sm"
-          className="w-full"
-          title="Have your agent write it to the board plugged in: one never written to as well"
-          onClick={() => flash(project.id, firmware.name, firmware.board)}
+          className="min-w-0 flex-1"
+          title={
+            choices[0]
+              ? `Have your agent write ${label(choices[0])} to the board plugged in: one never written to as well`
+              : "Have your agent write it to the board plugged in: one never written to as well"
+          }
+          onClick={() =>
+            flash(project.id, firmware.name, firmware.board, choices[0])
+          }
         >
           Flash
         </Button>
+        {/* another version of it, or its draft given up: only where there is either */}
+        {(choices.length > 1 || back) && (
+          <DropdownMenu onOpenChange={(open) => !open && setSure(false)}>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  size="icon-sm"
+                  aria-label="Flash another version, or discard the draft"
+                  title="Flash another version, or discard the draft"
+                />
+              }
+            >
+              <ChevronDownIcon />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-auto min-w-44">
+              {choices.map((choice) => (
+                <DropdownMenuItem
+                  key={`${choice.version}${choice.draft ? ":draft" : ""}`}
+                  onClick={() =>
+                    flash(project.id, firmware.name, firmware.board, choice)
+                  }
+                >
+                  Flash {label(choice)}
+                </DropdownMenuItem>
+              ))}
+              {back && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    variant="destructive"
+                    // asked twice: the first only says what it would do
+                    closeOnClick={sure}
+                    onClick={() =>
+                      sure
+                        ? discardDraft(
+                            project.id,
+                            firmware.name,
+                            firmware.board,
+                            back
+                          )
+                        : setSure(true)
+                    }
+                  >
+                    {sure ? `Go back to v${back}?` : "Discard draft"}
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
     </>
   )
 }
+
+/** A version that can be written to a board, as its card says it. */
+const label = (choice: FlashChoice) =>
+  choice.draft ? `v${choice.version} draft` : `v${choice.version}`
 
 function Said({
   icon,

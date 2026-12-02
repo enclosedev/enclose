@@ -10,6 +10,7 @@ import {
   firmwareCounted,
   firmwareDoneSince,
   firmwareIn,
+  sourceHash,
 } from "./firmware"
 
 let root: string
@@ -65,10 +66,14 @@ describe("firmwareIn", () => {
       flashes: [
         { at: "a", ok: true, port: "/dev/old", version: "0.9.0" },
         { at: "b", ok: true, port: "/dev/cu.usb", version: "1.0.0" },
+        // one that did not go through left the board as it was
+        { at: "c", ok: false, port: "/dev/cu.usb", version: "1.0.1-dev+abc" },
       ],
     })
+    write("firmware/main/src/main.cpp", "int main() {}\n")
     write("firmware/main/releases/1.0.0/manifest.json", {
       version: "1.0.0",
+      sourceHash: sourceHash(path.join(root, "firmware/main")),
       compatible: ["A"],
       files: [],
     })
@@ -91,6 +96,20 @@ describe("firmwareIn", () => {
       trouble: null,
     })
     expect(main.releases.map((one) => one.version)).toEqual(["0.9.0", "1.0.0"])
+    // its code is what 1.0.0 was built from; changed, it is a draft of the next
+    expect(main.now).toBe("1.0.0")
+    expect(broken.now).toBeNull()
+    write("firmware/main/src/main.cpp", "int main() { return 1; }\n")
+    const changed = firmwareIn(root)[1]
+    expect(changed.now).toBe(
+      `1.0.1-dev+${sourceHash(path.join(root, "firmware/main")).slice(0, 8)}`
+    )
+  })
+
+  it("calls a firmware never released a draft of 0.0.1", () => {
+    write("firmware/main/firmware.json", { version: "0.0.0" })
+    write("firmware/main/src/main.cpp", "int main() {}\n")
+    expect(firmwareIn(root)[0].now).toMatch(/^0\.0\.1-dev\+[0-9a-f]{8}$/)
   })
 
   it("finds none in a folder that has none", () => {
@@ -134,6 +153,7 @@ describe("firmwareDoneSince and firmwareCounted", () => {
       flashes: 1,
       monitors: 0,
       releases: 0,
+      discards: 0,
       flags: 1,
       imported: 0,
     })

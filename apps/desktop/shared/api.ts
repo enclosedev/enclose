@@ -756,6 +756,11 @@ export type FirmwareSummary = {
   name: string
   /** the version last released: 0.0.0 before the first */
   version: string
+  /**
+   * what its code is as it is now: a release's version, or a draft of the next
+   * ("1.0.1-dev+3f2a9c1b", see `codeVersion`); null where its settings do not read
+   */
+  now: string | null
   board: FirmwareConfig["board"]
   imported: FirmwareConfig["imported"]
   build: FirmwareBuild | null

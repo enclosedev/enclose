@@ -336,10 +336,17 @@ it would take on the board and how it gets round it in firmware meanwhile, and y
 decide. Nothing is written to a board you have plugged in unless you say yes, or press
 Flash on the [project map](#the-project-map).
 
-A firmware has a version of its own, apart from the project's
-[versions](#versions): the agent releases a new one when a change worth one is done and
-works (something new it does, a port finished, a fix that matters), and not for each
-step of getting there; or when you ask. Each release is tagged in the project's history.
+A firmware always has a version of its own, apart from the project's
+[versions](#versions). The agent releases the first, 0.0.1, as soon as the firmware
+builds and passes its checks (a port: once it does what it did before). A release is
+kept: the program that goes on the chip, as it was built, and the code it was built
+from. What is changed after it is the firmware's **draft**, the next version in the
+making: 1.0.1, after 1.0.0. Either can be written to a board at any time, so you can try
+a draft and go back to the release. The agent releases a draft when a change worth a
+version is done and works (something new it does, a fix that matters), and not for each
+step of getting there; or when you ask, as whatever version you say ("release it as
+1.0.0"). A draft you give up is discarded: the code goes back to what the last release
+was built from. Each release is tagged in the project's history.
 A board has a revision of its own too (A, B), which the agent moves on when the board
 changes so that its firmware has to change with it.
 
@@ -363,15 +370,20 @@ project where they already do, in the folder of the project it is at work on.
 - A board's card has its picture and its revision, and says nothing more where it is ready
   to order. Where it has changed since it was built it has **Rebuild**, and where it has
   never been built **Build**, each asking the agent; a rough board has the **Unfinished**
-  tag. A firmware's has its version once it has been released, and says only what is worth
-  knowing, in a line or two: a build that failed, any board change it waits on you to
-  decide, and how the board stands, **On the board** (and since when) or **Newer code not
-  on the board yet**, with the versions on hover. Where the board has moved on since the
-  firmware was built for it, it says so. Nothing is said of what has not happened yet: Flash is always there for
-  that.
+  tag. A firmware's has the version its code is: a release (**v1.0.0**), or, where it
+  has been changed since, the draft after it (**v1.0.1 draft**, fainter), which is all a
+  firmware not yet released has. It says only what is worth knowing, in a line or two: a
+  build that failed, any board change it waits on you to decide, and what the board
+  runs, **v1.0.0 on the board** (and since when), or **Newer code not on the board yet**
+  where the draft has changed since it was written to it. Where the board has moved on
+  since the firmware was built for it, it says so. Nothing is said of what has not
+  happened yet: Flash is always there for that.
 - **Flash** on a firmware asks the agent, in your name, to write it to the board that is
-  plugged in. It is there whether or not one is: the agent finds the board, a new one
-  never written to as well, and says so where none is plugged in.
+  plugged in: the version the card names. It is there whether or not a board is: the
+  agent finds the board, a new one never written to as well, and says so where none is
+  plugged in. Where the firmware has more than one version, the arrow beside Flash
+  writes another: the draft, or any release, as it was kept. **Discard draft** is there
+  too, asked twice before it is done: it gives the draft up for the last release.
 - A click on the model goes back to it, and one on a board opens it in PCB mode. A
   click on another project opens that project, on its map.
 - Drag, or move two fingers, to move over it; pinch or scroll a wheel to zoom. A double

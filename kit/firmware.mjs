@@ -18,14 +18,17 @@
 //     format <name>        its code formatted as Enclose formats it (clang-format)
 //     latest <owner/name>  the latest version of a platform or library, to pin it to
 //     devices              the boards plugged in, and where
-//     flash <name> --port <p>
-//                          built and written to the board on that port
+//     flash <name> --port <p> [--release <x.y.z>]
+//                          built and written to the board on that port; or a release,
+//                          as it was kept
 //     monitor --port <p> [--seconds 10] [--until <text>] [--reset] [--baud <b>]
 //                          what the board says on its serial port, for so long
 //     flag <name> add|list|done|decide ...
 //                          a change the board needs, said in a few words, for the user
 //     release <name> <x.y.z> [--compatible A,B]
-//                          a version made to keep: its files, hashes, SBOM and changelog
+//                          a version made to keep: its files, hashes, SBOM, changelog
+//                          and the code it was built from
+//     discard <name>       its draft given up: the code as its last release has it
 //     status <name>        how it stands
 //
 // It works with PlatformIO, of the version below, which it puts in a Python of its own
@@ -127,8 +130,22 @@ export function compareVersions(a, b) {
 export function buildVersion(version, hash, releases) {
   const same = releases.findLast((release) => release.sourceHash === hash)
   if (same) return same.version
+  return `${nextVersion(version)}-dev+${hash.slice(0, 8)}`
+}
+
+/** The version after one, a patch on: what a draft is taken to be on the way to. */
+export function nextVersion(version) {
   const [, major, minor, patch] = SEMVER.exec(version) ?? [, 0, 0, 0]
-  return `${major}.${minor}.${Number(patch) + 1}-dev+${hash.slice(0, 8)}`
+  return `${major}.${minor}.${Number(patch) + 1}`
+}
+
+/**
+ * The version a build is a draft of ("1.4.1", of 1.4.1-dev+3f2a9c1b): null where it is a
+ * release's. A draft is the code as it is being worked on, since the last release.
+ */
+export function draftOf(version) {
+  const found = /^(\d+\.\d+\.\d+)-dev\+[0-9a-f]+$/.exec(String(version))
+  return found ? found[1] : null
 }
 
 // ---------------------------------------------------------------------------------------
@@ -439,8 +456,7 @@ export function copyIn(
       const into = fs.realpathSync(source)
       if (top === into || top.startsWith(into + path.sep)) skipped.push(source)
       else copyIn(source, target, skipped, seen, top)
-    }
-    else if (what.isFile()) {
+    } else if (what.isFile()) {
       if (fs.statSync(source).size > MOST_COPIED) skipped.push(source)
       else fs.copyFileSync(source, target)
     }
@@ -889,9 +905,7 @@ export function patternProblems(files, tests) {
   }
   const logic = [
     ...new Set(
-      files
-        .map(({ file }) => /^lib\/([^/]+)\//.exec(file)?.[1])
-        .filter(Boolean)
+      files.map(({ file }) => /^lib\/([^/]+)\//.exec(file)?.[1]).filter(Boolean)
     ),
   ]
   for (const one of logic.sort())
@@ -931,9 +945,7 @@ const sayProblems = (problems, most = 30) =>
         (one) =>
           `  [${one.rule}] ${one.file}${one.line ? `:${one.line}` : ""}: ${one.says}`
       ),
-    ...(problems.length > most
-      ? [`  and ${problems.length - most} more`]
-      : []),
+    ...(problems.length > most ? [`  and ${problems.length - most} more`] : []),
   ].join("\n")
 
 /** Enclose's code style, for clang-format: written into each firmware at every build. */
@@ -1026,6 +1038,58 @@ export function sourceFiles(
 
 /** A firmware's tests, within its folder. */
 const testFiles = (dir) => sourceFiles(dir, ["test"])
+
+/** The user's own, out of the history: never kept with a release, nor put back by one. */
+const SECRETS = "include/secrets.h"
+/** Where a release keeps the code it was built from, in its folder. */
+const KEPT = "source"
+/** Where the last draft given up is kept, in build/, until the next is. */
+const DISCARDED = "discarded"
+
+/** The files a release keeps of its code, and a discard puts back: its source and tests. */
+const keptFiles = (dir) =>
+  [...sourceFiles(dir), ...testFiles(dir)].filter((file) => file !== SECRETS)
+
+/** A file copied to where it is to be, its folders made on the way. */
+function copyTo(from, to) {
+  fs.mkdirSync(path.dirname(to), { recursive: true })
+  fs.copyFileSync(from, to)
+}
+
+/** The folders within one that have nothing in them, taken away, deepest first. */
+function pruneEmpty(dir) {
+  let entries
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return
+  }
+  for (const entry of entries)
+    if (entry.isDirectory()) {
+      const at = path.join(dir, entry.name)
+      pruneEmpty(at)
+      if (fs.readdirSync(at).length === 0) fs.rmdirSync(at)
+    }
+}
+
+/**
+ * Give a firmware's draft up: its code put back as a release kept it (`kept`, that
+ * release's source/), and the draft kept aside in build/discarded/ until the next one is
+ * given up. The user's secrets are left as they are.
+ */
+export function discardDraft(dir, kept) {
+  const aside = path.join(dir, "build", DISCARDED)
+  fs.rmSync(aside, { recursive: true, force: true })
+  const now = [...keptFiles(dir), "CHANGELOG.md"].filter((file) =>
+    fs.existsSync(path.join(dir, file))
+  )
+  for (const file of now) copyTo(path.join(dir, file), path.join(aside, file))
+  for (const file of now) fs.rmSync(path.join(dir, file))
+  for (const file of sourceFilesAll(kept))
+    copyTo(path.join(kept, file), path.join(dir, file))
+  for (const folder of ["src", "include", "lib", "boards", "test"])
+    pruneEmpty(path.join(dir, folder))
+}
 
 /**
  * What a firmware is built from, as one hash: the same files, the same hash. With
@@ -1247,7 +1311,8 @@ async function clangFormat() {
   const command = binOf(home, "clang-format")
   const marker = path.join(home, "enclose.json")
   const said = readJson(marker) ?? {}
-  if (said.clangFormat === CLANG_FORMAT && fs.existsSync(command)) return command
+  if (said.clangFormat === CLANG_FORMAT && fs.existsSync(command))
+    return command
   console.log(`Putting clang-format ${CLANG_FORMAT} beside PlatformIO, once.`)
   const put = await run(binOf(home, "python"), [
     "-m",
@@ -1278,9 +1343,13 @@ async function unformatted(dir) {
   const command = await clangFormat()
   const out = []
   for (const file of formatted(dir)) {
-    const ran = await run(command, ["--style=file", "--dry-run", "--Werror", file], {
-      cwd: dir,
-    })
+    const ran = await run(
+      command,
+      ["--style=file", "--dry-run", "--Werror", file],
+      {
+        cwd: dir,
+      }
+    )
     if (ran.code !== 0) out.push(file)
   }
   return out
@@ -1413,7 +1482,9 @@ const CONFIG_HEADER = `// What this firmware is set to: timings, thresholds, add
 `
 
 /** main.cpp to begin an Arduino firmware with: it makes the modules and runs them. */
-const MAIN = (name) => `// ${name}: makes its modules and runs them. Nothing else goes here (kit/firmware.md).
+const MAIN = (
+  name
+) => `// ${name}: makes its modules and runs them. Nothing else goes here (kit/firmware.md).
 #include <Arduino.h>
 #include <enclose.h>
 
@@ -1523,6 +1594,43 @@ async function build(
     errors: said.errors.length + said.more,
   })
   return { result, out, epoch, ran }
+}
+
+/** Where a release's files are put to be written to a board from: PlatformIO's, by env. */
+const STAGED = path.join(".pio", "release")
+
+/**
+ * A release's files put where PlatformIO writes a board from, as they were kept: each
+ * checked against the hash its manifest has of it, so that what is written is what was
+ * released.
+ */
+export function stageRelease(dir, release, env, again = false) {
+  const from = path.join(dir, "releases", release.version)
+  const staged = path.join(dir, STAGED)
+  if (!again) {
+    fs.rmSync(staged, { recursive: true, force: true })
+    // PlatformIO empties a build folder that is not marked as this project's: the mark
+    // of the folder it builds in is the same
+    const mark = path.join(dir, ".pio", "build", "project.checksum")
+    if (fs.existsSync(mark)) copyTo(mark, path.join(staged, "project.checksum"))
+  }
+  for (const file of release.files ?? []) {
+    const at = path.join(from, file.name)
+    if (!fs.existsSync(at))
+      return {
+        ok: false,
+        why: `Release ${release.version} has lost ${file.name}: it cannot be written as it was.`,
+      }
+    if (sha256(at) !== file.sha256)
+      return {
+        ok: false,
+        why: `${file.name} of release ${release.version} is not what was released (its hash has changed): it is not written.`,
+      }
+    copyTo(at, path.join(staged, env, file.name))
+  }
+  if (!(release.files ?? []).length)
+    return { ok: false, why: `Release ${release.version} kept no files.` }
+  return { ok: true, dir: staged }
 }
 
 /** A build's outcome, in a few lines. */
@@ -1668,7 +1776,10 @@ async function main(args) {
           "",
         ].join("\n")
       )
-      if (framework === "arduino" && !fs.existsSync(path.join(dir, "src", "main.cpp")))
+      if (
+        framework === "arduino" &&
+        !fs.existsSync(path.join(dir, "src", "main.cpp"))
+      )
         writeWhole(path.join(dir, "src", "main.cpp"), MAIN(name))
       logged(dir, "init", { ok: true })
       console.log(`Made ${FOLDER}/${name}, for ${board} on ${platform}.`)
@@ -1890,7 +2001,8 @@ async function main(args) {
             .filter((one) => one.severity !== "low")
             .slice(0, 30)
             .map(
-              (one) => `  [${one.severity}] ${one.file}:${one.line}: ${one.message}`
+              (one) =>
+                `  [${one.severity}] ${one.file}:${one.line}: ${one.message}`
             ),
         ].join("\n")
       )
@@ -1906,7 +2018,9 @@ async function main(args) {
       const files = formatted(dir)
       const before = await unformatted(dir)
       for (const file of before) {
-        const ran = await run(command, ["--style=file", "-i", file], { cwd: dir })
+        const ran = await run(command, ["--style=file", "-i", file], {
+          cwd: dir,
+        })
         if (ran.code !== 0)
           stop(`clang-format could not format ${file}: ${ran.output.trim()}`)
       }
@@ -1961,27 +2075,73 @@ async function main(args) {
         stop(
           "Say which port the board is on: --port <port> (devices lists them)."
         )
-      const env = option(rest, "env") || config.env
-      // built first, as it is now, so that what is written is what is said to be
-      const { result } = await build(dir, name, root, config, { env })
-      if (!result.ok) {
-        console.log(sayBuild(result, name))
-        process.exit(1)
-      }
-      const ran = await pio(
-        dir,
-        ["run", "-e", env, "-t", "upload", "--upload-port", port],
-        "flash",
-        {
-          PLATFORMIO_BUILD_FLAGS: stamp(
-            name,
-            result.version,
-            config.board?.revision,
-            result.sourceHash,
-            false
-          ),
+      const wanted = option(rest, "release")
+      const release =
+        wanted === null
+          ? null
+          : (releasesOf(dir).find((one) => one.version === wanted) ??
+            stop(
+              `${name} has no release ${wanted || "said"}: it has ${
+                releasesOf(dir)
+                  .map((one) => one.version)
+                  .join(", ") || "none"
+              }.`
+            ))
+      const env = option(rest, "env") || release?.env || config.env
+      let ran
+      let result
+      if (release) {
+        // a release is written as it was kept: its own files, not built again
+        const staged = stageRelease(dir, release, env)
+        if (!staged.ok) stop(staged.why)
+        result = { version: release.version, sourceHash: release.sourceHash }
+        const write = () =>
+          pio(
+            dir,
+            [
+              "run",
+              "-e",
+              env,
+              "-t",
+              "nobuild",
+              "-t",
+              "upload",
+              "--upload-port",
+              port,
+            ],
+            "flash",
+            { PLATFORMIO_BUILD_DIR: staged.dir }
+          )
+        ran = await write()
+        // (emptied all the same, where the mark was not this project's as it is now: it
+        // is by now, so the files are put back and it is written)
+        if (ran.code !== 0 && /needed by target `nobuild'/.test(ran.output)) {
+          stageRelease(dir, release, env, true)
+          ran = await write()
         }
-      )
+      } else {
+        // built first, as it is now, so that what is written is what is said to be
+        const built = await build(dir, name, root, config, { env })
+        result = built.result
+        if (!result.ok) {
+          console.log(sayBuild(result, name))
+          process.exit(1)
+        }
+        ran = await pio(
+          dir,
+          ["run", "-e", env, "-t", "upload", "--upload-port", port],
+          "flash",
+          {
+            PLATFORMIO_BUILD_FLAGS: stamp(
+              name,
+              result.version,
+              config.board?.revision,
+              result.sourceHash,
+              false
+            ),
+          }
+        )
+      }
       const ok = ran.code === 0
       const record = path.join(dir, "build", "flashed.json")
       const had = readJson(record, { flashes: [] }).flashes ?? []
@@ -1998,6 +2158,7 @@ async function main(args) {
             env,
             version: result.version,
             sourceHash: result.sourceHash,
+            release: !!release,
           },
         ].slice(-50),
       })
@@ -2006,7 +2167,9 @@ async function main(args) {
         const last = plain(ran.output).trim().split("\n").slice(-8).join("\n")
         stop(`Could not write ${name} to ${port}:\n${last}`)
       }
-      console.log(`Wrote ${name} ${result.version} to the board on ${port}.`)
+      console.log(
+        `Wrote ${name} ${result.version}${release ? ", as it was released," : ""} to the board on ${port}.`
+      )
       return
     }
 
@@ -2169,10 +2332,8 @@ async function main(args) {
         stop(
           "CHANGELOG.md has nothing under ## [Unreleased]: say what changed (Added, Changed, Fixed, Removed) first."
         )
-      if (
-        envsOf(ini).includes("native") &&
-        fs.existsSync(path.join(dir, "test"))
-      ) {
+      // (with no test written there is none to run: check holds the logic to having them)
+      if (envsOf(ini).includes("native") && testFiles(dir).length) {
         const tests = readJson(path.join(dir, "build", "tests.json"))
         if (!tests?.ok || tests.sourceHash !== sourceHash(dir, true))
           stop(
@@ -2226,6 +2387,10 @@ async function main(args) {
           sha256: sha256(at),
         })
       }
+      // the code it was built from, for a draft after it to be given up for
+      for (const file of keptFiles(dir))
+        copyTo(path.join(dir, file), path.join(folder, KEPT, file))
+      writeWhole(path.join(folder, KEPT, "CHANGELOG.md"), changelog)
       const at = new Date().toISOString()
       const manifest = {
         format: FORMAT,
@@ -2261,7 +2426,42 @@ async function main(args) {
       writeJson(path.join(folder, "manifest.json"), manifest)
       logged(dir, "release", { ok: true, version })
       console.log(
-        `Released ${name} ${version}: ${files.map((one) => one.name).join(", ")}, with its manifest, SHA256SUMS and SBOM, in releases/${version}/.`
+        `Released ${name} ${version}: ${files.map((one) => one.name).join(", ")}, with its manifest, SHA256SUMS, SBOM and the code it was built from, in releases/${version}/.`
+      )
+      return
+    }
+
+    case "discard": {
+      const { dir, name } = firmwareDir(given[0])
+      const config = configOf(dir)
+      const releases = releasesOf(dir)
+      const last =
+        releases.find((one) => one.version === config.version) ??
+        releases.at(-1)
+      if (!last)
+        stop(
+          `${name} has no release to go back to: its draft is all there is of it.`
+        )
+      if (last.sourceHash === sourceHash(dir)) {
+        console.log(
+          `${name} has no draft: its code is ${last.version}'s as it is.`
+        )
+        return
+      }
+      const kept = path.join(dir, "releases", last.version, KEPT)
+      if (!fs.existsSync(kept))
+        stop(
+          `${last.version} was released before a release kept its code: there is nothing to put ${name} back to.`
+        )
+      const draft = nextVersion(last.version)
+      discardDraft(dir, kept)
+      const same = sourceHash(dir) === last.sourceHash
+      logged(dir, "discard", { ok: true, version: last.version })
+      console.log(
+        [
+          `Gave up the draft of ${name} (${draft}): its code is ${last.version}'s again${same ? "" : `, but for ${SECRETS}, which is left as it is`}.`,
+          `The draft is kept in build/${DISCARDED}/ until the next one is given up.`,
+        ].join("\n")
       )
       return
     }
@@ -2278,6 +2478,11 @@ async function main(args) {
       console.log(
         [
           `${name}: released ${config.version === "0.0.0" ? "never" : config.version}${releases.length ? ` (${releases.length} releases)` : ""}; now ${buildVersion(config.version, hash, releases)}.`,
+          draftOf(buildVersion(config.version, hash, releases))
+            ? releases.length
+              ? `Its code is a draft of ${nextVersion(config.version)}, changed since ${config.version}: release it to keep it, or discard it to go back.`
+              : `Its code is a draft of ${nextVersion(config.version)}: not released yet.`
+            : `Its code is ${buildVersion(config.version, hash, releases)}'s, as released: no draft.`,
           config.board
             ? `Board: ${config.board.file}, ${config.board.chip}, revision ${config.board.revision ?? "?"}.`
             : "No board linked.",
@@ -2307,7 +2512,7 @@ async function main(args) {
 
     default:
       stop(
-        "node firmware.mjs init | import | pins | build | test | check | format | latest | devices | flash | monitor | flag | release | status: kit/firmware.md says how each is used."
+        "node firmware.mjs init | import | pins | build | test | check | format | latest | devices | flash | monitor | flag | release | discard | status: kit/firmware.md says how each is used."
       )
   }
 }

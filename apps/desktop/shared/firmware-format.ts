@@ -352,6 +352,42 @@ export function compareVersions(a: string, b: string): number {
   return (x[4] ?? "").localeCompare(y[4] ?? "", "en", { numeric: true })
 }
 
+/** The version after one, a patch on: what a draft is taken to be on the way to. */
+export function nextVersion(version: string): string {
+  const [, major, minor, patch] = SEMVER.exec(version) ?? [null, 0, 0, 0]
+  return `${major}.${minor}.${Number(patch) + 1}`
+}
+
+/**
+ * What a firmware's code is called as it is (as kit/firmware.mjs calls a build of it):
+ * by the release it was made into, where it is as that was built from; and otherwise a
+ * draft of the version after the last release, with what it is of
+ * ("1.4.1-dev+3f2a9c1b").
+ */
+export function codeVersion(
+  version: string,
+  hash: string,
+  releases: FirmwareRelease[]
+): string {
+  const same = releases.findLast((release) => release.sourceHash === hash)
+  if (same) return same.version
+  return `${nextVersion(version)}-dev+${hash.slice(0, 8)}`
+}
+
+/**
+ * The version a build is a draft of ("1.4.1", of 1.4.1-dev+3f2a9c1b): null where it is a
+ * release's. A draft is the code as it is being worked on, since the last release.
+ */
+export function draftOf(version: string): string | null {
+  return /^(\d+\.\d+\.\d+)-dev\+[0-9a-f]+$/.exec(version)?.[1] ?? null
+}
+
+/** A version as a card says it: "v1.4.0", and "v1.4.1 draft" of a draft. */
+export const versionLabel = (version: string) => {
+  const draft = draftOf(version)
+  return draft ? `v${draft} draft` : `v${version}`
+}
+
 /** What a firmware's release is tagged as, in the project's history. */
 export const releaseTag = (firmware: string, version: string) =>
   `${FIRMWARE_FOLDER}/${firmware}/v${version}`

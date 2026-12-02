@@ -2,11 +2,13 @@
 // with what kit/firmware.mjs found out of each and the versions released (see
 // shared/firmware-format.ts). An agent builds, tests, flashes and releases it there with
 // that script: the app reads it, and writes only the user's decisions on its flags.
+import { createHash } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 
 import type { FirmwareSummary } from "../shared/api"
 import {
+  codeVersion,
   compareVersions,
   decided,
   doneSince,
@@ -73,6 +75,69 @@ function releasesOf(dir: string) {
     .sort((a, b) => compareVersions(a.version, b.version))
 }
 
+/**
+ * The files a firmware is built from, within its folder, with when each was written and
+ * how big it is: as kit/firmware.mjs lists them (`sourceFiles`), which the two must agree
+ * on for the app to tell a draft from a release.
+ */
+function sourceFiles(dir: string): { file: string; stamp: string }[] {
+  const files: { file: string; stamp: string }[] = []
+  const add = (file: string) => {
+    try {
+      const stat = fs.statSync(path.join(dir, file))
+      if (stat.isFile())
+        files.push({ file, stamp: `${stat.mtimeMs}:${stat.size}` })
+    } catch {
+      // (gone since it was listed)
+    }
+  }
+  const walk = (at: string) => {
+    let entries: fs.Dirent[]
+    try {
+      entries = fs.readdirSync(path.join(dir, at), { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith(".")) continue
+      const relative = `${at}/${entry.name}`
+      if (entry.isDirectory()) walk(relative)
+      else if (entry.isFile()) add(relative)
+    }
+  }
+  for (const folder of ["src", "include", "lib", "boards"]) walk(folder)
+  for (const file of ["platformio.ini", "partitions.csv", "sdkconfig.defaults"])
+    add(file)
+  return files.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0))
+}
+
+/** The hash last made of each firmware's source, and what it was made of. */
+const hashed = new Map<string, { of: string; hash: string }>()
+
+/**
+ * What a firmware is built from, as one hash: the same as kit/firmware.mjs makes of it
+ * (`sourceHash`). Made again only when a file of it was written since.
+ */
+export function sourceHash(dir: string): string {
+  const files = sourceFiles(dir)
+  const of = files.map((one) => `${one.file}:${one.stamp}`).join("\n")
+  const had = hashed.get(dir)
+  if (had?.of === of) return had.hash
+  const hash = createHash("sha256")
+  for (const { file } of files) {
+    hash.update(`${file}\0`)
+    try {
+      hash.update(fs.readFileSync(path.join(dir, file)))
+    } catch {
+      // (gone since it was listed)
+    }
+    hash.update("\0")
+  }
+  const made = hash.digest("hex")
+  hashed.set(dir, { of, hash: made })
+  return made
+}
+
 /** A folder's firmware as the app has it, each with how it stands. */
 export function firmwareIn(root: string): FirmwareSummary[] {
   return findFirmware(root).map((name): FirmwareSummary => {
@@ -89,19 +154,26 @@ export function firmwareIn(root: string): FirmwareSummary[] {
     const flashed = readJson(path.join(dir, FIRMWARE_FILES.flashed)) as {
       flashes?: unknown
     } | null
+    // (the last that went through: one that failed left the board as it was)
     const last: unknown = Array.isArray(flashed?.flashes)
-      ? flashed.flashes.at(-1)
+      ? flashed.flashes.findLast(
+          (one) => (one as { ok?: unknown } | null)?.ok !== false
+        )
       : null
     const said = (last ?? {}) as Record<string, unknown>
+    const releases = releasesOf(dir)
     return {
       name,
       version: config.version,
+      now: trouble
+        ? null
+        : codeVersion(config.version, sourceHash(dir), releases),
       board: config.board,
       imported: config.imported,
       build,
       tests,
       flags: readFlags(readJson(path.join(dir, FIRMWARE_FILES.flags))),
-      releases: releasesOf(dir),
+      releases,
       flashed:
         typeof said.version === "string"
           ? {
@@ -171,7 +243,8 @@ export function firmwareDoneSince(root: string, since: number): FirmwareDone[] {
 
 /**
  * How much of a turn's work was on the firmware, counted: how many builds, and how many
- * of them failed, test runs, flashes, releases, flags raised and firmware brought in.
+ * of them failed, test runs, flashes, releases, drafts given up, flags raised and firmware
+ * brought in.
  * Null where there was none.
  */
 export function firmwareCounted(done: FirmwareDone[]) {
@@ -185,6 +258,7 @@ export function firmwareCounted(done: FirmwareDone[]) {
     flashes: of("flash").length,
     monitors: of("monitor").length,
     releases: of("release").length,
+    discards: of("discard").length,
     flags: of("flag").length,
     imported: of("import").length,
   }

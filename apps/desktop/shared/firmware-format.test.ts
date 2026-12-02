@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  codeVersion,
   compareVersions,
+  draftOf,
+  nextVersion,
+  versionLabel,
   decided,
   doneSince,
   readBuild,
@@ -189,5 +193,30 @@ describe("compareVersions", () => {
     expect(compareVersions("1.2.0-rc.1", "1.2.0")).toBeLessThan(0)
     expect(compareVersions("1.10.0", "1.9.0")).toBeGreaterThan(0)
     expect(compareVersions("1.2.0", "1.2.0")).toBe(0)
+  })
+})
+
+describe("a draft", () => {
+  it("is the code since the last release, called for the version after it", () => {
+    const releases = [
+      {
+        version: "1.4.0",
+        at: "",
+        sourceHash: "aaaa",
+        compatible: [],
+        files: [],
+      },
+    ]
+    expect(nextVersion("1.4.0")).toBe("1.4.1")
+    expect(codeVersion("1.4.0", "aaaa", releases)).toBe("1.4.0")
+    expect(codeVersion("1.4.0", "3f2a9c1b77", releases)).toBe(
+      "1.4.1-dev+3f2a9c1b"
+    )
+    expect(codeVersion("0.0.0", "beef0000aa", [])).toBe("0.0.1-dev+beef0000")
+    expect(draftOf("1.4.1-dev+3f2a9c1b")).toBe("1.4.1")
+    expect(draftOf("1.4.1")).toBeNull()
+    expect(draftOf("2.0.0-rc.1")).toBeNull()
+    expect(versionLabel("1.4.1-dev+3f2a9c1b")).toBe("v1.4.1 draft")
+    expect(versionLabel("1.4.0")).toBe("v1.4.0")
   })
 })

@@ -9,6 +9,7 @@
 // version: Speaker's Version 6 says how it connects to the mic, and its Version 5 may say
 // otherwise.
 import type { BoardSummary } from "./api"
+import { draftOf, versionLabel } from "./firmware-format"
 
 /** Where a project says how its boards connect, and how it connects to the other projects of its group. */
 export const LINKS_FILE = "enclose.links.json"
@@ -121,6 +122,13 @@ export type MapFirmware = {
   chip: string | null
   /** the board's revision it was last built for, where the board has one */
   builtFor: string | null
+  /**
+   * what its code is as it is now: a release's version, or a draft of the next
+   * ("1.0.1-dev+3f2a9c1b"); null where that is not known
+   */
+  now: string | null
+  /** the versions released, newest first */
+  releases: string[]
   /** its last build: whether it worked, and what it was called */
   build: { ok: boolean; version: string } | null
   /** what was last written to a board, and when (ISO) */
@@ -242,17 +250,12 @@ export function boardAsks(board: BoardSummary): "rebuild" | "build" | null {
  * What a firmware's card says, line by line, under its name: only what is worth knowing.
  * First how it stands: its settings do not read, it was built for a revision of its board
  * before this one, or its last build failed. Then a change to its board for the user to
- * decide, or how the board stands: running the code as it is, or behind it (built since,
- * and not written to a board). The versions themselves are in the line's tooltip.
+ * decide, or what the board runs: a version, by its name, or a draft from before the
+ * draft was changed (newer code, not on the board yet).
  * Nothing of what has not happened yet: Flash is always there for that.
  */
 export type FirmwareLine =
-  | "trouble"
-  | "behind"
-  | "failed"
-  | "undecided"
-  | "flashed"
-  | "newer"
+  "trouble" | "behind" | "failed" | "undecided" | "flashed" | "newer"
 
 export function firmwareLines(
   firmware: MapFirmware,
@@ -269,10 +272,14 @@ export function firmwareLines(
       : firmware.build && !firmware.build.ok
         ? "failed"
         : null
+  // (a release on the board is said as it is, whatever the code has come to since: only
+  // a draft goes out of date, when the draft is changed after it was written)
   const newer =
-    !!firmware.build?.ok &&
     !!firmware.flashed &&
-    firmware.build.version !== firmware.flashed.version
+    !!firmware.now &&
+    draftOf(firmware.now) !== null &&
+    draftOf(firmware.flashed.version) !== null &&
+    firmware.flashed.version !== firmware.now
   const second: FirmwareLine | null =
     firmware.undecided > 0
       ? "undecided"
@@ -283,6 +290,48 @@ export function firmwareLines(
         : null
   return [first, second].filter((one): one is FirmwareLine => one !== null)
 }
+
+/**
+ * The version a firmware's card names it by: what its code is now, a release ("v1.0.0")
+ * or the draft after it ("v1.0.1 draft"), which is all a firmware never released has.
+ * Null where nothing is known of it.
+ */
+export function firmwareTag(
+  firmware: MapFirmware
+): { text: string; draft: boolean } | null {
+  if (firmware.now)
+    return {
+      text: versionLabel(firmware.now),
+      draft: draftOf(firmware.now) !== null,
+    }
+  return firmware.released
+    ? { text: versionLabel(firmware.version), draft: false }
+    : null
+}
+
+/** One version of a firmware that can be written to a board. */
+export type FlashChoice = { version: string; draft: boolean }
+
+/**
+ * What of a firmware can be written to a board, the first what Flash writes unless
+ * another is chosen: its draft, where it has one, then its releases, newest first.
+ */
+export function flashChoices(firmware: MapFirmware): FlashChoice[] {
+  const draft = firmware.now ? draftOf(firmware.now) : null
+  return [
+    ...(draft ? [{ version: draft, draft: true }] : []),
+    ...firmware.releases.map((version) => ({ version, draft: false })),
+  ]
+}
+
+/**
+ * The release a firmware's draft would be given up for: its last, where it has a draft
+ * and a release to go back to; null otherwise.
+ */
+export const discardsTo = (firmware: MapFirmware): string | null =>
+  firmware.now && draftOf(firmware.now) !== null && firmware.released
+    ? firmware.version
+    : null
 
 /**
  * How tall a firmware's card is: its name over what it says, a line of 16 each (and 2

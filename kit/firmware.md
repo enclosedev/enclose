@@ -43,7 +43,7 @@ firmware/main/
     enclose/             Enclose's library: the script writes it, never edit it
   test/test_<logic>/     the tests of lib/<logic>/, run on this computer
   original/              a firmware brought in, as it was: never edit it
-  releases/1.2.0/        a version made to keep: never edit it
+  releases/1.2.0/        a version made to keep, with the code it was built from: never edit it
   build/                 what the script found out, for the app: never edit it
   .pio/                  PlatformIO's own: left out of the history and of backups
 ```
@@ -99,10 +99,12 @@ What it prints is short, to be read. The whole of what PlatformIO said is in
 | `check <name>` | Holds the code to the Enclose pattern, checks it is formatted, and looks it over with cppcheck |
 | `format <name>` | Formats the code as Enclose formats it (clang-format) |
 | `devices` | The boards plugged in over USB, and their ports |
-| `flash <name> --port <p>` | Builds it and writes it to the board on that port |
+| `flash <name> --port <p>` | Builds it as it is now (its draft, where it has one) and writes it to the board on that port |
+| `flash <name> --port <p> --release <x.y.z>` | Writes a release to the board as it was kept: its own files, nothing built |
 | `monitor [<name>] --port <p> [--seconds 10] [--until <text>] [--reset] [--baud <b>]` | Shows what the board says on its serial port, for so long |
 | `flag <name> add\|list\|done\|remove` | A change the board needs, for the user to decide (see Flags) |
 | `release <name> <x.y.z>` | Makes a version to keep (see Versions and releases) |
+| `discard <name>` | Gives its draft up: the code put back as the last release has it (see Drafts) |
 | `status <name>` | How it stands |
 
 ## Beginning one
@@ -117,6 +119,8 @@ What it prints is short, to be read. The whole of what PlatformIO said is in
 3. Pin every library you add to an exact version (`lib_deps = bblanchon/ArduinoJson@7.4.3`,
    found with `latest`), never `^`, `~` or nothing. A build says what is not pinned. A
    release refuses it.
+4. As soon as it builds, its tests pass and `check` passes, release it as 0.0.1 (see
+   Versions and releases), without being asked: a firmware always has a version.
 
 ## The board's pins
 
@@ -303,6 +307,11 @@ Say in the reply how much flash and RAM it takes, where that is near the chip's 
 - Write a firmware to a board (`flash`) only once the user has said yes to it, as your
   instructions say. It builds first, so what is written is what was just built, and it
   writes down which version went to which port.
+- Write the version the user asked for. Their draft, or the firmware with no more said:
+  `flash main --port <p>`, which writes the code as it is now. A release ("flash version
+  1.0.0", "go back to the released one"): `flash main --port <p> --release 1.0.0`, which
+  writes that release's own files, checked against its hashes, and builds nothing. The
+  code in the folder is left as it is either way.
 - `monitor --port <p> --seconds 10` shows what the board says. Use `--until "ready"` to
   stop as soon as that is said, and `--reset` to start the board again first, so you see
   it from the beginning (an ESP32 needs this).
@@ -328,7 +337,8 @@ Pico SDK, STM32Cube), port the whole of it, in four stages. Never skip one.
    where that matters. This stage is done when the port builds, its tests pass, `check`
    passes (the pattern kept, the code formatted), and it does on the board what the
    original did (the monitor's output compared). Change nothing it does yet: a `delay()`
-   the original waited with becomes a state that waits as long.
+   the original waited with becomes a state that waits as long. Release it then, as
+   0.0.1, whatever version it called itself before: it is Enclose's now, and begins here.
 3. **Make it the best version of itself, one change at a time,** each with its own line
    in the changelog, in this order:
    1. bugs: overruns, races with interrupts, overflows, unchecked returns
@@ -338,15 +348,16 @@ Pico SDK, STM32Cube), port the whole of it, in four stages. Never skip one.
    4. anything else the pattern would have, that stage 2 left as it was
 
    Ask the user before any change they would notice: timing, a protocol, how a pin is
-   used, how much power it draws.
+   used, how much power it draws. These are the draft after 0.0.1: release them together
+   as the next version once they are done and work.
 4. **Check it against the board.** Compare what the firmware uses with what the board
    gives (`pins`, and the board's file). Each problem is a flag.
 
 End with three lines and no more. Put the details in the changelog.
 
 ```
-Ported: does what it did before, in the Enclose pattern ✓
-Fixed: 7 issues (3 bugs, 4 robustness)
+Ported: does what it did before, in the Enclose pattern ✓ (v0.0.1)
+Fixed: 7 issues (3 bugs, 4 robustness) (v0.1.0)
 Needs you: 2 board changes
 ```
 
@@ -410,9 +421,12 @@ The version is by [Semantic Versioning](https://semver.org):
 - **MINOR:** something new, with nothing that worked before broken.
 - **PATCH:** a fix, with nothing new.
 
-A firmware's first release is 1.0.0 once it does the job; before that, 0.y.z. A ported
-firmware's first release here is the next MAJOR after what it called itself before,
-where it had a version; otherwise 1.0.0.
+A firmware always has a version. Its first release is 0.0.1, made as soon as it builds,
+its tests pass and `check` passes, without being asked; a ported firmware's is 0.0.1 too,
+once it does what it did, whatever it called itself before. It stays 0.y.z while it is
+being made, and is 1.0.0 once it does the whole job. Where the user names a version
+("call it 1.0.0"), release that: the number is theirs to choose, so long as it is after
+the last.
 
 Between releases, every build is called for the release it leads to and what it was built
 from (`1.2.1-dev+3f2a9c1b`). A build of exactly what was released is called by that
@@ -438,7 +452,10 @@ revision, and say the new version in the reply in one line. It refuses until:
 
 It then builds with the version stamped in, and writes `releases/1.2.0/`:
 
-- the files to write to a board (`.bin`, `.hex`, `.uf2`, as the chip has them)
+- the files to write to a board (`.bin`, `.hex`, `.uf2`, as the chip has them), which
+  `flash --release` writes as they are
+- `source/`: the code it was built from, its tests and its changelog, which `discard`
+  puts back (never `include/secrets.h`, which is the user's own)
 - the `.elf`, with its symbols, kept to read a crash by later
 - the `.map`
 - `SHA256SUMS`
@@ -451,3 +468,21 @@ It also moves Unreleased in the changelog under the version, and sets the versio
 `firmware.json`. The app tags the release in the project's history
 (`firmware/main/v1.2.0`) when it commits the turn. Never edit a release, or make one by
 hand.
+
+### Drafts
+
+What is changed after a release is the firmware's draft: the next version in the making.
+The user sees it on the project map as "v1.2.1 draft", beside Flash, and the release
+before it stays as it was kept. `status` says whether there is one.
+
+- The draft is called for the version a patch on (1.2.1, after 1.2.0) until it is
+  released, and may be released as any version after the last: 1.3.0, 2.0.0.
+- Both can be written to a board at any time: the draft with `flash`, a release with
+  `flash --release`. So the user can try a draft on the board, and go back to the release.
+- A draft ends in one of two ways. It is released, when it is done and works. Or it is
+  given up: `discard main` puts the code, the tests and the changelog back as the last
+  release has them, and keeps the draft in `build/discarded/` until the next one is given
+  up. `include/secrets.h` is left as it is.
+- Give a draft up only where the user asks for it, as your instructions say: never to get
+  out of a difficulty yourself. Say in the reply which version the code is again.
+- A firmware never released has only a draft, of 0.0.1, and nothing to go back to.

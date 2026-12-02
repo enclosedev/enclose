@@ -1,10 +1,18 @@
+import { createHash } from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
-import { FLAG_LIMITS, SEVERITIES } from "../shared/firmware-format"
+import {
+  codeVersion,
+  draftOf,
+  FLAG_LIMITS,
+  nextVersion,
+  SEVERITIES,
+} from "../shared/firmware-format"
+import { sourceHash } from "./firmware"
 
 // the kit's own script: plain JavaScript, so imported by its path
 type Ini = Map<string, Map<string, string[]>>
@@ -34,6 +42,17 @@ type Kit = {
     hash: string,
     releases: { version: string; sourceHash: string }[]
   ) => string
+  nextVersion: (version: string) => string
+  draftOf: (version: string) => string | null
+  discardDraft: (dir: string, kept: string) => void
+  stageRelease: (
+    dir: string,
+    release: {
+      version: string
+      files: { name: string; sha256: string }[]
+    },
+    env: string
+  ) => { ok: true; dir: string } | { ok: false; why: string }
   parseIni: (text: string) => Ini
   envsOf: (ini: Ini) => string[]
   valueOf: (ini: Ini, env: string, key: string) => string[]
@@ -94,7 +113,12 @@ type Kit = {
     files: { file: string; text: string }[],
     tests: string[]
   ) => {
-    problems: { rule: string; file: string; line: number | null; says: string }[]
+    problems: {
+      rule: string
+      file: string
+      line: number | null
+      says: string
+    }[]
     allowed: { rule: string; file: string; line: number; why: string }[]
   }
   MAIN_LINES: number
@@ -621,6 +645,127 @@ describe("sourceHash", () => {
   })
 })
 
+describe("a draft", () => {
+  it("is the version after the last release, as the kit and the app both call it", () => {
+    expect(kit.nextVersion("1.4.0")).toBe("1.4.1")
+    expect(kit.nextVersion("0.0.0")).toBe("0.0.1")
+    expect(kit.draftOf("1.4.1-dev+3f2a9c1b")).toBe("1.4.1")
+    expect(kit.draftOf("1.4.1")).toBeNull()
+    expect(kit.draftOf("2.0.0-rc.1")).toBeNull()
+    for (const version of ["0.0.0", "1.4.0", "2.0.0-rc.1"])
+      expect(nextVersion(version)).toBe(kit.nextVersion(version))
+    for (const version of ["1.4.1-dev+3f2a9c1b", "1.4.1", "2.0.0-rc.1"])
+      expect(draftOf(version)).toBe(kit.draftOf(version))
+    const releases = [
+      {
+        version: "1.4.0",
+        sourceHash: "aaaa",
+        at: "",
+        compatible: [],
+        files: [],
+      },
+    ]
+    for (const hash of ["aaaa", "3f2a9c1b77"])
+      expect(codeVersion("1.4.0", hash, releases)).toBe(
+        kit.buildVersion("1.4.0", hash, releases)
+      )
+  })
+
+  it("is told from a release by the same hash of the code, in the app as in the kit", () => {
+    write("platformio.ini", "[env:device]\n")
+    write("src/main.cpp", "int main() {}\n")
+    write("src/.hidden", "not it")
+    write("include/config.h", "#pragma once\n")
+    write("lib/steps/src/steps.c", "// steps")
+    write("boards/mine.json", "{}")
+    write("partitions.csv", "nvs,data\n")
+    write("test/test_steps/test_main.c", "")
+    expect(sourceHash(dir)).toBe(kit.sourceHash(dir))
+    write("src/main.cpp", "int main() { return 1; }\n")
+    expect(sourceHash(dir)).toBe(kit.sourceHash(dir))
+  })
+
+  it("is given up for the code its release kept, and kept aside itself", () => {
+    write("platformio.ini", "[env:device]\n")
+    write("src/main.cpp", "int main() {}\n")
+    write("lib/steps/steps.h", "// steps")
+    write("test/test_steps/test_main.cpp", "// tests")
+    write("CHANGELOG.md", "# Changelog\n\n## [1.0.0]\n")
+    const released = kit.sourceHash(dir)
+    // as a release keeps it
+    const kept = path.join(dir, "releases/1.0.0/source")
+    for (const file of [
+      "platformio.ini",
+      "src/main.cpp",
+      "lib/steps/steps.h",
+      "test/test_steps/test_main.cpp",
+      "CHANGELOG.md",
+    ]) {
+      fs.mkdirSync(path.dirname(path.join(kept, file)), { recursive: true })
+      fs.copyFileSync(path.join(dir, file), path.join(kept, file))
+    }
+    // the draft: a file changed, one added in a folder of its own, one taken away
+    write("src/main.cpp", "int main() { return 1; }\n")
+    write("lib/tried/tried.h", "// tried")
+    fs.rmSync(path.join(dir, "lib/steps/steps.h"))
+    write("include/secrets.h", '#define WIFI "mine"\n')
+    write("CHANGELOG.md", "# Changelog\n\n- Tried.\n")
+    write("build/build.json", "{}")
+
+    kit.discardDraft(dir, kept)
+    const read = (file: string) => fs.readFileSync(path.join(dir, file), "utf8")
+    expect(read("src/main.cpp")).toBe("int main() {}\n")
+    expect(read("lib/steps/steps.h")).toBe("// steps")
+    expect(read("CHANGELOG.md")).toBe("# Changelog\n\n## [1.0.0]\n")
+    expect(fs.existsSync(path.join(dir, "lib/tried"))).toBe(false)
+    // the user's own is neither kept by a release nor taken away for one
+    expect(read("include/secrets.h")).toBe('#define WIFI "mine"\n')
+    expect(read("build/build.json")).toBe("{}")
+    fs.rmSync(path.join(dir, "include/secrets.h"))
+    expect(kit.sourceHash(dir)).toBe(released)
+    // the draft, kept until the next is given up
+    expect(read("build/discarded/src/main.cpp")).toBe(
+      "int main() { return 1; }\n"
+    )
+    expect(read("build/discarded/lib/tried/tried.h")).toBe("// tried")
+    expect(read("build/discarded/CHANGELOG.md")).toContain("Tried")
+    expect(fs.existsSync(path.join(dir, "build/discarded/include"))).toBe(false)
+  })
+})
+
+describe("a release written to a board", () => {
+  it("is its own files as they were kept, and nothing that has changed since", () => {
+    write("releases/1.0.0/firmware.bin", "the program")
+    write(".pio/build/project.checksum", "mark")
+    const sha256 = createHash("sha256").update("the program").digest("hex")
+    const release = {
+      version: "1.0.0",
+      files: [{ name: "firmware.bin", sha256 }],
+    }
+    const staged = kit.stageRelease(dir, release, "device")
+    expect(staged).toEqual({ ok: true, dir: path.join(dir, ".pio/release") })
+    const at = path.join(dir, ".pio/release")
+    expect(fs.readFileSync(path.join(at, "device/firmware.bin"), "utf8")).toBe(
+      "the program"
+    )
+    // marked as the project's, so that PlatformIO leaves it as it is
+    expect(fs.readFileSync(path.join(at, "project.checksum"), "utf8")).toBe(
+      "mark"
+    )
+
+    // changed since it was released: not written
+    write("releases/1.0.0/firmware.bin", "another program")
+    expect(kit.stageRelease(dir, release, "device").ok).toBe(false)
+    expect(fs.existsSync(path.join(at, "device/firmware.bin"))).toBe(false)
+    // lost, or a release that kept nothing
+    fs.rmSync(path.join(dir, "releases/1.0.0/firmware.bin"))
+    expect(kit.stageRelease(dir, release, "device").ok).toBe(false)
+    expect(
+      kit.stageRelease(dir, { version: "1.0.0", files: [] }, "device").ok
+    ).toBe(false)
+  })
+})
+
 describe("boardRevision", () => {
   it("is the board's own, as its small file in pcb/ says, and nothing where it says none", () => {
     write("pcb/main.board.json", JSON.stringify({ revision: "B" }))
@@ -648,7 +793,9 @@ describe("the Enclose pattern", () => {
   })
 
   it("reads code, not what comments and strings say", () => {
-    const code = kit.codeOf('a(); // delay(5)\nlog("sprintf(x)"); /* gets(\n */ b();')
+    const code = kit.codeOf(
+      'a(); // delay(5)\nlog("sprintf(x)"); /* gets(\n */ b();'
+    )
     expect(code).not.toMatch(/delay|sprintf|gets/)
     expect(code.split("\n")).toHaveLength(3)
     expect(rules('// delay(100) was here\nputs("delay(1)");')).toEqual([])
@@ -659,8 +806,8 @@ describe("the Enclose pattern", () => {
       rules(
         [
           "delay(500);",
-          "sprintf(line, \"%d\", n);",
-          "snprintf(line, sizeof line, \"%d\", n);",
+          'sprintf(line, "%d", n);',
+          'snprintf(line, sizeof line, "%d", n);',
           "digitalWrite(12, HIGH);",
           "digitalWrite(PIN_LED, HIGH);",
           "while (WiFi.status() != WL_CONNECTED) {}",
@@ -669,26 +816,44 @@ describe("the Enclose pattern", () => {
           "while (Serial.available()) read();",
         ].join("\n")
       )
-    ).toEqual(["delay:1", "unbounded:2", "pin-number:4", "busy-wait:6", "busy-wait:7"])
+    ).toEqual([
+      "delay:1",
+      "unbounded:2",
+      "pin-number:4",
+      "busy-wait:6",
+      "busy-wait:7",
+    ])
   })
 
   it("lets a line off a rule only with why", () => {
     expect(
-      rules("// enclose: allow delay: the codec needs 5 ms to wake, once\ndelay(5);")
+      rules(
+        "// enclose: allow delay: the codec needs 5 ms to wake, once\ndelay(5);"
+      )
     ).toEqual([])
     const { allowed } = kit.patternProblems(
-      [{ file: "src/codec.cpp", text: "delay(5); // enclose: allow delay - wakes the codec" }],
+      [
+        {
+          file: "src/codec.cpp",
+          text: "delay(5); // enclose: allow delay - wakes the codec",
+        },
+      ],
       []
     )
     expect(allowed).toEqual([
       { rule: "delay", file: "src/codec.cpp", line: 1, why: "wakes the codec" },
     ])
     expect(rules("delay(5); // enclose: allow delay")).toEqual(["delay:1"])
-    expect(rules("delay(5); // enclose: allow pin-number: not this one")).toEqual(["delay:1"])
+    expect(
+      rules("delay(5); // enclose: allow pin-number: not this one")
+    ).toEqual(["delay:1"])
   })
 
   it("keeps main to making the modules, logic tested, and names in lower case", () => {
-    const long = Array.from({ length: kit.MAIN_LINES + 1 }, (_, i) => `int a${i};`).join("\n")
+    const long = Array.from(
+      { length: kit.MAIN_LINES + 1 },
+      (_, i) => `int a${i};`
+    ).join("\n")
     expect(rules(long, "src/main.cpp")).toEqual(["main:-"])
     expect(rules(long, "src/talk.cpp")).toEqual([])
     expect(rules("int x;", "lib/talk/talk.cpp")).toEqual(["untested:-"])

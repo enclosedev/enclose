@@ -44,6 +44,7 @@ import {
 import { MAC } from "@/lib/platform"
 import { PALETTE, type PaletteName } from "@shared/palette"
 import type { PartColour } from "@shared/colours-format"
+import type { FlashChoice } from "@shared/map-format"
 import type { PartMaterial } from "@shared/materials"
 import { MOST_AT_ONCE, PICTURE_TYPES, withoutMark } from "@shared/pictures"
 
@@ -308,8 +309,18 @@ export const BUILD_BOARD =
  * What the Flash button on the project map asks, in the user's name: which is their yes
  * to it, as the agent is told.
  */
-export const flashing = (firmware: string) =>
-  `Flash the ${firmware} firmware onto the board that is plugged in.`
+export const flashing = (firmware: string, which?: FlashChoice) =>
+  !which
+    ? `Flash the ${firmware} firmware onto the board that is plugged in.`
+    : which.draft
+      ? `Flash the draft of the ${firmware} firmware (v${which.version}) onto the board that is plugged in.`
+      : `Flash version ${which.version} of the ${firmware} firmware, as it was released, onto the board that is plugged in.`
+/**
+ * What giving a firmware's draft up on the project map asks, in the user's name: its code
+ * put back as its last release has it.
+ */
+export const discarding = (firmware: string, back: string) =>
+  `Discard the draft of the ${firmware} firmware: put its code back as version ${back} has it.`
 
 /**
  * What is asked of the agent when a project's model is to be drawn in the app's colours
@@ -1077,7 +1088,22 @@ type State = {
    * `flashing`): asked in the conversation its panel shows, the way a message would be.
    * Another project of the group is opened for it, on its map.
    */
-  flash(projectId: string, firmware: string, board: string | null): void
+  flash(
+    projectId: string,
+    firmware: string,
+    board: string | null,
+    which?: FlashChoice
+  ): void
+  /**
+   * Have the agent give a firmware's draft up, for the code its last release (`back`) was
+   * built from (see `discarding`): asked as `flash` is.
+   */
+  discardDraft(
+    projectId: string,
+    firmware: string,
+    board: string | null,
+    back: string
+  ): void
   /**
    * Have the agent bring a project's model to the app's colours as they are now (see
    * `RECOLOUR`): the project is opened, and it is asked in the conversation its panel
@@ -2459,12 +2485,20 @@ export const useStore = create<State>()((set, get) => ({
     ask(projectId, RECOLOUR)
   },
 
-  flash(projectId, firmware, board) {
+  flash(projectId, firmware, board, which) {
     if (get().activeId !== projectId) {
       get().activate(projectId)
       get().setView({ map: true })
     }
-    ask(projectId, flashing(firmware), board)
+    ask(projectId, flashing(firmware, which), board)
+  },
+
+  discardDraft(projectId, firmware, board, back) {
+    if (get().activeId !== projectId) {
+      get().activate(projectId)
+      get().setView({ map: true })
+    }
+    ask(projectId, discarding(firmware, back), board)
   },
 
   keepMesh(projectId) {

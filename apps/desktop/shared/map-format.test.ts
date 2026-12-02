@@ -4,8 +4,11 @@ import type { BoardSummary } from "./api"
 import {
   boardAsks,
   boardIdOf,
+  discardsTo,
   firmwareHeight,
   firmwareLines,
+  firmwareTag,
+  flashChoices,
   CARD,
   LINE,
   LANE,
@@ -131,6 +134,8 @@ const firmware = (name: string, on: string | null): MapFirmware => ({
   name,
   version: "1.0.0",
   released: true,
+  now: "1.0.0",
+  releases: ["1.0.0"],
   board: on,
   chip: "U1",
   builtFor: null,
@@ -405,27 +410,55 @@ describe("firmwareLines", () => {
   it("says only what is worth knowing, and the card is as tall as that", () => {
     const none = firmware("main", "main")
     expect(firmwareLines(none, board("main"))).toEqual([])
-    const ported = {
+    // a draft, with the release on the board: said as it is, not as behind
+    const drafted = {
       ...none,
+      version: "1.2.0",
+      now: "1.2.1-dev+abc",
       build: { ok: true, version: "1.2.1-dev+abc" },
       flashed: { version: "1.2.0", at: "2026-11-28T10:00:00Z" },
     }
-    expect(firmwareLines(ported, board("main"))).toEqual(["newer"])
+    expect(firmwareLines(drafted, board("main"))).toEqual(["flashed"])
+    // the draft on the board, as it is now
     expect(
       firmwareLines(
-        { ...ported, flashed: { ...ported.flashed, version: "1.2.1-dev+abc" } },
+        {
+          ...drafted,
+          flashed: { ...drafted.flashed, version: "1.2.1-dev+abc" },
+        },
+        board("main")
+      )
+    ).toEqual(["flashed"])
+    // the draft on the board, and changed since
+    expect(
+      firmwareLines(
+        {
+          ...drafted,
+          flashed: { ...drafted.flashed, version: "1.2.1-dev+aaa" },
+        },
+        board("main")
+      )
+    ).toEqual(["newer"])
+    // a draft on the board, given up or released since: said as it is
+    expect(
+      firmwareLines(
+        {
+          ...drafted,
+          now: "1.2.0",
+          flashed: { ...drafted.flashed, version: "1.2.1-dev+aaa" },
+        },
         board("main")
       )
     ).toEqual(["flashed"])
     expect(
       firmwareLines(
-        { ...ported, build: { ok: false, version: "1.2.1-dev+abd" } },
+        { ...drafted, build: { ok: false, version: "1.2.1-dev+abd" } },
         board("main")
       )
     ).toEqual(["failed", "flashed"])
     expect(
       firmwareLines(
-        { ...ported, builtFor: "A", undecided: 2 },
+        { ...drafted, builtFor: "A", undecided: 2 },
         { ...board("main"), revision: "B" }
       )
     ).toEqual(["behind", "undecided"])
@@ -434,5 +467,50 @@ describe("firmwareLines", () => {
       102,
       CARD.height.firmware,
     ])
+  })
+})
+
+describe("a firmware's versions", () => {
+  const released = {
+    ...firmware("main", "main"),
+    version: "1.1.0",
+    now: "1.1.0",
+    releases: ["1.1.0", "1.0.0", "0.0.1"],
+  }
+  const drafted = { ...released, now: "1.1.1-dev+3f2a9c1b" }
+  const fresh = {
+    ...released,
+    version: "0.0.0",
+    released: false,
+    now: "0.0.1-dev+3f2a9c1b",
+    releases: [],
+  }
+
+  it("are named by what the code is: a release, or the draft after it", () => {
+    expect(firmwareTag(released)).toEqual({ text: "v1.1.0", draft: false })
+    expect(firmwareTag(drafted)).toEqual({ text: "v1.1.1 draft", draft: true })
+    // never released: a draft of the first
+    expect(firmwareTag(fresh)).toEqual({ text: "v0.0.1 draft", draft: true })
+    // unknown: the last release, or nothing
+    expect(firmwareTag({ ...released, now: null })?.text).toBe("v1.1.0")
+    expect(firmwareTag({ ...fresh, now: null })).toBeNull()
+  })
+
+  it("can each be written to a board: the draft first, then the releases, newest first", () => {
+    expect(flashChoices(released)).toEqual([
+      { version: "1.1.0", draft: false },
+      { version: "1.0.0", draft: false },
+      { version: "0.0.1", draft: false },
+    ])
+    expect(flashChoices(drafted)[0]).toEqual({ version: "1.1.1", draft: true })
+    expect(flashChoices(drafted)).toHaveLength(4)
+    expect(flashChoices(fresh)).toEqual([{ version: "0.0.1", draft: true }])
+    expect(flashChoices({ ...fresh, now: null })).toEqual([])
+  })
+
+  it("have a draft given up only for a release to go back to", () => {
+    expect(discardsTo(drafted)).toBe("1.1.0")
+    expect(discardsTo(released)).toBeNull()
+    expect(discardsTo(fresh)).toBeNull()
   })
 })
