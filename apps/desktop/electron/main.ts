@@ -52,6 +52,7 @@ import {
   type ViewportRequest,
   type ViewportResponse,
 } from "../shared/api"
+import type { PluggedBoard } from "../shared/devices-format"
 import type { ProjectMap } from "../shared/map-format"
 import { BOARD_FOLDER, builtOf } from "../shared/board-format"
 import { DECISIONS, type Decision } from "../shared/firmware-format"
@@ -84,7 +85,9 @@ import {
   firmwareCounted,
   firmwareDoneSince,
   firmwareIn,
+  writtenKinds,
 } from "./firmware"
+import { Devices } from "./devices"
 import { mapOf } from "./map"
 import { jlcpcbParts } from "./jlcpcb"
 import { Drafts } from "./drafts"
@@ -1743,6 +1746,25 @@ function wire() {
       settings.get().versions ? (one) => versions.on(one) : null
     )
   )
+  // The boards plugged in, watched while the project map shows them. One is asked what
+  // it runs only while no agent is at work: one may be writing to it.
+  const devices = new Devices({
+    may: () => threads.standing() === "",
+    known: () =>
+      new Set(
+        list()
+          .filter((project) => !project.missing)
+          .flatMap((project) => writtenKinds(project.path))
+      ),
+    tell: (boards) => {
+      // (no window to tell: nothing to watch for)
+      if (!win || win.isDestroyed()) devices.rest()
+      else send(CHANNEL.devicesChanged, boards)
+    },
+  })
+  ipcMain.handle(CHANNEL.devicesWatch, (): PluggedBoard[] => devices.watch())
+  ipcMain.handle(CHANNEL.devicesRest, () => devices.rest())
+  app.on("will-quit", () => devices.rest())
   ipcMain.handle(CHANNEL.boardsRead, (_, id: string): BoardSummary[] => {
     const project = projects.get(String(id))
     return project ? boardsIn(project.path) : []

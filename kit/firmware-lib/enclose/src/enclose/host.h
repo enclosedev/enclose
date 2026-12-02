@@ -18,6 +18,8 @@ namespace host {
 void reset();
 void setMillis(Millis now);
 void advance(Millis by);
+/** What comes in on the serial port, as if it were typed there. */
+void type(const char* text);
 /** The last line of the log, and how many there have been. */
 const char* lastLine();
 size_t lines();

@@ -186,15 +186,21 @@ function Going({ since }: { since: number }) {
  */
 function Written({
   conversation,
+  meanwhile = null,
   children,
 }: {
   conversation: ConversationSummary | null
+  /**
+   * A conversation under the card that is being worked on, where the card's own has no
+   * news: the card says so, and for how long, as it would of its own.
+   */
+  meanwhile?: ConversationSummary | null
   children: React.ReactNode
 }) {
-  const news = newsOf(
-    conversation,
-    useStore((state) => state.finished)
-  )
+  const finished = useStore((state) => state.finished)
+  const own = newsOf(conversation, finished)
+  const news = own ?? newsOf(meanwhile, finished)
+  const told = own ? conversation : meanwhile
   return (
     <>
       <span
@@ -216,13 +222,11 @@ function Written({
           )}
         >
           {NEWS[news].label}
-          {news === "working" && conversation?.since != null && (
+          {news === "working" && told?.since != null && (
             // (as if begun later, by as long as the user was away from it)
-            <Going since={conversation.since + conversation.away} />
+            <Going since={told.since + told.away} />
           )}
-          {news === "board" && conversation?.job && (
-            <Going since={conversation.job.since} />
-          )}
+          {news === "board" && told?.job && <Going since={told.job.since} />}
         </span>
       )}
     </>
@@ -238,11 +242,14 @@ function Written({
 function Under({
   count,
   news,
+  said = false,
   onSpread,
 }: {
   count: number
   /** what there is to say of one of them, if there is anything */
   news: News | null
+  /** the card over it says that already: this says only where */
+  said?: boolean
   onSpread: () => void
 }) {
   const label = count === 1 ? "1 earlier version" : `${count} earlier versions`
@@ -285,7 +292,7 @@ function Under({
                     : NEWS[news].className
                 )}
               >
-                {NEWS[news].under}
+                {said ? "In an earlier chat" : NEWS[news].under}
               </span>
               <ChevronDownIcon className="size-3 shrink-0 text-muted-foreground" />
             </>
@@ -437,6 +444,14 @@ function ProjectCard({ project, now }: { project: Project; now: number }) {
   const newsUnder =
     newsOf(under.find((c) => c.status !== "idle") ?? null, finished) ??
     newsOf(under.find((c) => finished.includes(c.id)) ?? null, finished)
+  // One of them being worked on is said on the card too, with how long it has been, as
+  // the card's own would be: the edge under it then says only where.
+  const meanwhile =
+    (newsOf(cover, finished) === null &&
+      under.find((c) =>
+        ["working", "board"].includes(newsOf(c, finished) ?? "")
+      )) ||
+    null
   const openUnder = under.some((c) => c.id === open?.id)
   const lit = active && !(spread && openUnder)
   const branches = useControlHeld()
@@ -469,7 +484,7 @@ function ProjectCard({ project, now }: { project: Project; now: number }) {
             onClick={() => openConversation(project.id, cover?.id ?? null)}
             className={cn(CARD, lit ? LIT : UNLIT)}
           />
-          <Written conversation={cover}>
+          <Written conversation={cover} meanwhile={meanwhile}>
             <span className="flex items-baseline justify-between gap-2">
               {/* (it keeps its room while it is written over: the card stays as tall) */}
               <span
@@ -518,7 +533,7 @@ function ProjectCard({ project, now }: { project: Project; now: number }) {
             ref={naming}
             project={project}
             // (short of what the card says of its conversation, across its far end)
-            short={newsOf(cover, finished) !== null}
+            short={newsOf(cover, finished) !== null || meanwhile !== null}
             onDone={() => setRenaming(false)}
           />
         ) : onBoard ? null : (
@@ -537,6 +552,10 @@ function ProjectCard({ project, now }: { project: Project; now: number }) {
           <Under
             count={under.length}
             news={newsUnder}
+            said={
+              meanwhile !== null &&
+              (newsUnder === "working" || newsUnder === "board")
+            }
             onSpread={() => setSpread(true)}
           />
         )}

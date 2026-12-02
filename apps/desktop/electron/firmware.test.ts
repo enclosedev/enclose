@@ -11,6 +11,7 @@ import {
   firmwareDoneSince,
   firmwareIn,
   sourceHash,
+  writtenKinds,
 } from "./firmware"
 
 let root: string
@@ -65,7 +66,13 @@ describe("firmwareIn", () => {
     write("firmware/main/build/flashed.json", {
       flashes: [
         { at: "a", ok: true, port: "/dev/old", version: "0.9.0" },
-        { at: "b", ok: true, port: "/dev/cu.usb", version: "1.0.0" },
+        {
+          at: "b",
+          ok: true,
+          port: "/dev/cu.usb",
+          hwid: "USB VID:PID=303A:1001 SER=F412FA6F3C2C LOCATION=1-1",
+          version: "1.0.0",
+        },
         // one that did not go through left the board as it was
         { at: "c", ok: false, port: "/dev/cu.usb", version: "1.0.1-dev+abc" },
       ],
@@ -94,9 +101,15 @@ describe("firmwareIn", () => {
       flags: [{ id: "add-i2c-pull-ups", decision: null }],
       flashed: { port: "/dev/cu.usb", version: "1.0.0" },
       // each that went through, oldest first
+      // (with the board it was, where its USB serial number tells it from another)
       flashes: [
-        { at: "a", version: "0.9.0" },
-        { at: "b", version: "1.0.0" },
+        { at: "a", version: "0.9.0", port: "/dev/old", usb: null },
+        {
+          at: "b",
+          version: "1.0.0",
+          port: "/dev/cu.usb",
+          usb: "303a:1001:f412fa6f3c2c",
+        },
       ],
       trouble: null,
     })
@@ -111,6 +124,8 @@ describe("firmwareIn", () => {
       )
     )
     expect(broken.touched).toBeNull()
+    // the kinds of board it was written to: what one plugged in may be asked for
+    expect(writtenKinds(root)).toEqual(["303a:1001"])
     expect(main.releases.map((one) => one.version)).toEqual(["0.9.0", "1.0.0"])
     // its code is what 1.0.0 was built from; changed, it is a draft of the next
     expect(main.now).toBe("1.0.0")

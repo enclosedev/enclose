@@ -373,7 +373,38 @@ project where they already do, in the folder of the project it is at work on.
   and says nothing more where it is ready to order. Where it has changed since it was
   built it has **Rebuild**, and where it has never been built **Build**, each asking the
   agent; a rough board has the **Unfinished** tag.
-- A firmware's card has its **Version**, the release (**1.0.0**), and under it when
+- A board plugged into this computer over USB shows on the map within a second or two,
+  for as long as the map is open. A firmware's card has its **Status** first:
+  **Connected** where the board plugged in is its own, and its board's card has a
+  **Connected** tag in the corner. The app knows a board by asking it: a firmware made
+  with Enclose says what it runs (hold the pointer on Connected to read the version),
+  and one that does not answer is known by its USB serial number, where the agent wrote
+  to it before, or by having stayed plugged in since. A new board with nothing on it
+  shows as **New board** on each firmware it could be for, and any other board the app
+  does not know as **Unknown board**: Flash writes to either all the same. **Not
+  connected** says none is plugged in, and **Another board** that the one plugged in
+  has another chip than this firmware's board is designed with (hold the pointer on it
+  to read which).
+- A board that does not say what it runs is told from another by its chip. The app
+  reads which ESP32 it is and how much flash and PSRAM it has, and compares that with
+  the part the board's design names for the firmware's chip (an
+  `ESP32-S3-MINI-1-N4R2` has 4 MB of flash and 2 MB of PSRAM). So a new board shows
+  only beside the firmware whose board it fits. Where the design is not built yet, or
+  two designs use the same part, it still shows beside each.
+- The board plugged in has a card of its own, **Device**, beside the firmware and
+  joined to its Status row: its chip and the memory it has, where that was read, or
+  else what it is by its USB (an ESP32 on its own USB, or only the chip that gives the
+  board its port), its serial number, the port it is on, and how it stands (what it
+  runs, that it is empty, that its chip matches). It is what Flash on that firmware writes
+  to. A board the app does not know is shown beside each firmware it could be for.
+- Asking a board opens its serial port, which restarts some boards. So the app asks
+  only a board you plug in while the map is open, one of a kind the agent has written
+  to before, or an ESP32 on its own USB, and never while an agent is at work, which may
+  be writing to it. Reading a board's chip restarts it too, into its bootloader and out
+  again, so it is done once for each time a board is plugged in, by the same rule.
+  Nothing is seen of boards until an agent has built a firmware on this computer once:
+  what lists them comes with that.
+- Under it a firmware's card has its **Version**, the release (**1.0.0**), and when
   that was **Last flashed** (**v0.9.0 · 2d ago** where it was an earlier release). Where
   its code has been changed since the release, the draft has a card of its own beside
   it, joined to it and headed **Firmware draft**: the version in the making (**1.0.1
@@ -389,10 +420,13 @@ project where they already do, in the folder of the project it is at work on.
   there whether or not a board is: the agent finds the board, a new one never written
   to as well, and says so where none is plugged in. The arrow beside a release's Flash
   writes an earlier release. The bin beside a draft's Flash discards the draft, asked
-  again before it is done: the code goes back to the last release.
+  again before it is done: the code goes back to the last release. A Flash that was
+  pressed waits, turning, until the agent's turn is over.
 - While the agent is at work, a light goes across the card of what it is at: a board it
-  is building or has just written, a firmware it has just changed, built or flashed
-  (the draft's card, where there is one), and otherwise the model.
+  is building or has just written, a firmware it has changed, built or flashed in that
+  turn, or was asked to with Flash (the draft's card, where there is one), and
+  otherwise the model. A firmware's card keeps its light until the turn is over, and a
+  light goes along the line from it to the board plugged in meanwhile.
 - A click on the model goes back to it, and one on a board opens it in PCB mode. A
   click on another project opens that project, on its map.
 - Drag, or move two fingers, to move over it; pinch or scroll a wheel to zoom. A double
@@ -482,7 +516,8 @@ is at work on it, and otherwise what was last said, which of a reply is the shor
 A message too long for that is summed up in a few words by the quickest of Claude Code's
 models, which is given the message and nothing else; with Claude switched off, the card
 shows as much of the message as fits. If the agent is at work in a conversation under
-the card, the edge of the card says so.
+the card, the card says **Working** and for how long, as it would of its own, and the
+edge under it says it is in an earlier chat.
 
 While the agent is at work, the card says **Working** and for how long. Where it has
 stopped to ask you something, or for a yes, a wait of more than five minutes for your
@@ -641,12 +676,12 @@ offers; "Default" leaves the model, and how hard it thinks, as the agent is set.
 The agent starts out on Auto: it does what is routine and asks about the rest. Full
 access, where it never asks leave, is yours to give it; once chosen, a choice is kept.
 
-| Access            | What the agent does                                              |
-| ----------------- | ---------------------------------------------------------------- |
-| Full access       | Never asks                                                       |
-| Auto              | Does what is routine and asks about the rest                     |
-| Auto-accept edits | Edits the project's files freely and asks before anything else   |
-| Supervised        | Asks before it changes a file or runs anything                   |
+| Access            | What the agent does                                            |
+| ----------------- | -------------------------------------------------------------- |
+| Full access       | Never asks                                                     |
+| Auto              | Does what is routine and asks about the rest                   |
+| Auto-accept edits | Edits the project's files freely and asks before anything else |
+| Supervised        | Asks before it changes a file or runs anything                 |
 
 With Auto-accept edits, an edit outside the project's folder is still asked about: for
 Grok and opencode the app looks at every file an edit changes, and a link in the folder

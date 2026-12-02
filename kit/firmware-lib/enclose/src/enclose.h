@@ -13,4 +13,4 @@
 #include "enclose/start.h"
 #include "enclose/state.h"
 
-#define ENCLOSE_LIBRARY_VERSION "1.0.0"
+#define ENCLOSE_LIBRARY_VERSION "1.1.0"

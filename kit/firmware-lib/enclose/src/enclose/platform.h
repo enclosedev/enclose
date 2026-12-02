@@ -10,6 +10,19 @@
 
 #include "enclose/clock.h"
 
+// Whether the loop listens on the serial port, to say what the board runs when asked
+// (see start.h): it does where the library has the port (the Arduino framework, and this
+// computer). With another framework, write platform::read() and build with
+// -DENCLOSE_ANSWERS=1.
+#ifndef ENCLOSE_ANSWERS
+#if defined(ARDUINO) || \
+    (!defined(ESP_PLATFORM) && (defined(__unix__) || defined(__APPLE__) || defined(_WIN32)))
+#define ENCLOSE_ANSWERS 1
+#else
+#define ENCLOSE_ANSWERS 0
+#endif
+#endif
+
 namespace enclose {
 namespace platform {
 
@@ -19,6 +32,8 @@ Millis millis();
 void begin(uint32_t baud);
 /** A line of the log, without its line end. */
 void write(const char* line);
+/** The next byte that came in on the serial port: -1 where there is none. */
+int read();
 /** Restart the chip unless fed within `timeout`. */
 void watchdogBegin(Millis timeout);
 void watchdogFeed();

@@ -35,6 +35,10 @@ void write(const char* line) {
   Serial.println(line);
 }
 
+int read() {
+  return Serial.available() > 0 ? Serial.read() : -1;
+}
+
 #if defined(ESP32)
 
 void watchdogBegin(Millis timeout) {

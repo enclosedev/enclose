@@ -480,6 +480,41 @@
   }
 }
 
+/* Along the line from a firmware's card to the board plugged in, on the project map,
+   while an agent is at work on that firmware: a light that goes from the one to the
+   other, over and over, brighter at its head, as if what is made there were on its way
+   (components/map/map-mode.tsx). */
+@keyframes flowing {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(170%);
+  }
+}
+.flowing {
+  overflow: hidden;
+}
+.flowing::after {
+  content: "";
+  position: absolute;
+  inset: 0 40% 0 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklch, var(--foreground) 90%, transparent) 85%,
+    transparent
+  );
+  animation: flowing 1.1s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .flowing::after {
+    animation: none;
+    opacity: 0;
+  }
+}
+
 /* A picture on the inspiration board as the board opens: hidden until its turn, then
    there at once, growing to its size, each a moment after the one before it
    (components/inspiration/inspiration-mode.tsx). */

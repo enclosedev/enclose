@@ -43,4 +43,32 @@ void start(uint32_t baud) {
   if (!platform::hasSettings()) ENCLOSE_WARN("enclose", "settings are not kept on this chip yet");
 }
 
+void hello() {
+  // (written whatever the log's level is: it is not of the log)
+  static const char said[] = "enclose! " ENCLOSE_FIRMWARE_NAME " " ENCLOSE_FIRMWARE_VERSION
+                             " " ENCLOSE_BOARD_REVISION " " ENCLOSE_SOURCE_HASH;
+  platform::write(said);
+}
+
+void heard(char byte) {
+  static const char asked[] = "enclose?";
+  static uint8_t matched = 0;
+  if (byte != asked[matched]) matched = 0;
+  if (byte != asked[matched]) return;
+  if (asked[++matched] != '\0') return;
+  matched = 0;
+  hello();
+}
+
+void listen() {
+#if ENCLOSE_ANSWERS
+  // (a few at a time: what comes in fast is not to keep the modules waiting)
+  for (uint8_t taken = 0; taken < 32; ++taken) {
+    const int byte = platform::read();
+    if (byte < 0) return;
+    heard(static_cast<char>(byte));
+  }
+#endif
+}
+
 }  // namespace enclose

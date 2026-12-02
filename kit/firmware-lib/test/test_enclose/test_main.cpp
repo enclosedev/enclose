@@ -154,6 +154,20 @@ static void loop_says_a_slow_tick() {
                            enclose::host::lastLine());
 }
 
+static void loop_says_what_the_board_runs_when_asked() {
+  enclose::Loop app(50, 4000);
+  app.begin();
+  const size_t before = enclose::host::lines();
+  // (not at what only begins as the question does, nor until all of it has come)
+  enclose::host::type("enclose\nencl");
+  app.tick();
+  TEST_ASSERT_EQUAL_size_t(before, enclose::host::lines());
+  enclose::host::type("ose?\n");
+  app.tick();
+  TEST_ASSERT_EQUAL_size_t(before + 1, enclose::host::lines());
+  TEST_ASSERT_EQUAL_INT(0, strncmp("enclose! ", enclose::host::lastLine(), 9));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(every_is_due_at_once_then_each_period);
@@ -165,5 +179,6 @@ int main() {
   RUN_TEST(settings_read_whole_or_the_defaults);
   RUN_TEST(loop_runs_modules_retries_and_feeds_the_watchdog);
   RUN_TEST(loop_says_a_slow_tick);
+  RUN_TEST(loop_says_what_the_board_runs_when_asked);
   return UNITY_END();
 }

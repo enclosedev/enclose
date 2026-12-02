@@ -9,6 +9,12 @@
 // version: Speaker's Version 6 says how it connects to the mic, and its Version 5 may say
 // otherwise.
 import type { BoardSummary } from "./api"
+import {
+  chipSaid,
+  firmwareKey,
+  seenBy,
+  type Connection,
+} from "./devices-format"
 import { draftOf } from "./firmware-format"
 
 /** Where a project says how its boards connect, and how it connects to the other projects of its group. */
@@ -120,6 +126,8 @@ export type MapFirmware = {
   board: string | null
   /** the chip on it, by its name there (U1) */
   chip: string | null
+  /** and by its part number, as the board's design names it, once that is built */
+  part: string | null
   /** the board's revision it was last built for, where the board has one */
   builtFor: string | null
   /**
@@ -139,6 +147,12 @@ export type MapFirmware = {
   flashedDraft: { version: string; at: string } | null
   /** when it was last worked on (ms): its code written, or the app's script at it */
   touched: number | null
+  /**
+   * each time it was written to a board, oldest first: the port the board was on, what
+   * it is known by on USB where it can be told from another like it (see `usbKey` in
+   * shared/devices-format.ts), what was written and when (ISO)
+   */
+  boards: { usb: string | null; port: string; at: string; version: string }[]
   /** the flags of the board that are yet to be decided */
   undecided: number
   trouble: string | null
@@ -173,9 +187,11 @@ export function boardIdOf(file: unknown): string | null {
 /**
  * The kinds of card on the map. A firmware's is its release, as it was kept; its draft,
  * what has been changed since, is a card of its own beside it (and the only one, of a
- * firmware not released yet).
+ * firmware not released yet). And beside a firmware's cards, the board plugged into this
+ * computer that it would be written to, where one is (`device`): its own, or one the app
+ * does not know.
  */
-export type MapNodeKind = "model" | "board" | "firmware" | "draft"
+export type MapNodeKind = "model" | "board" | "firmware" | "draft" | "device"
 
 /** A card as it is laid out on the map, where it stands, in the map's own pixels. */
 export type MapNode = {
@@ -190,14 +206,15 @@ export type MapNode = {
 
 /**
  * A line between two cards: a board in a model, a firmware on a board, a firmware's
- * draft after its release, or two things connected, with what joins them and how: two
+ * draft after its release, a firmware and the board plugged in (from the row of its card
+ * that says so), or two things connected, with what joins them and how: two
  * projects, or two boards of one (`within`).
  */
 export type MapEdge = {
   id: string
   from: string
   to: string
-  kind: "inside" | "runs" | "draft" | "link"
+  kind: "inside" | "runs" | "draft" | "link" | "plugged"
   via: Via | null
   why: string | null
   within: boolean
@@ -213,16 +230,21 @@ export type MapLayout = {
 /**
  * How big the cards are, and how far apart. Each has a strip at its head that says what
  * kind it is (`head`). A model's and a board's have a picture over a name; a firmware's
- * has two rows (its version, 54, and when it was last written to a board, 44) over Flash
- * (36, with 12 over and under it).
+ * has three rows (whether its board is plugged in, 44, its version, 54, and when it was
+ * last written to a board, 44) over Flash (36, with 12 over and under it).
  */
 export const CARD = {
   width: 228,
   head: 38,
-  height: { model: 300, board: 300, firmware: 196, draft: 196 } as Record<
-    MapNodeKind,
-    number
-  >,
+  height: {
+    model: 300,
+    board: 300,
+    firmware: 240,
+    draft: 240,
+    // (what it is, its serial number, its port, and a line of how it stands: 44 each;
+    // and what its chip has, where that was read off it: see `deviceHeight`)
+    device: 214,
+  } as Record<MapNodeKind, number>,
   /** across, from one column's cards to the next's */
   across: 96,
   /** down, from one card to the one under it */
@@ -239,6 +261,8 @@ export const CARD = {
   asking: 48,
   /** or where it says how it stands under its name: unfinished, being built (20, 6 over) */
   saying: 20,
+  /** how far down a firmware's card the middle of its first row is: whether it is plugged in */
+  status: 60,
 } as const
 
 export const nodeId = (project: string, kind: MapNodeKind, name = "") =>
@@ -379,6 +403,15 @@ export const discardsTo = (firmware: MapFirmware): string | null =>
     : null
 
 /**
+ * How tall the card of the board plugged in is: taller by a row where its chip was read,
+ * for what that has.
+ */
+export function deviceHeight(connection: Connection | undefined): number {
+  const chip = connection ? seenBy(connection).at(0)?.chip : null
+  return CARD.height.device + (chip && chipSaid(chip).has !== null ? 44 : 0)
+}
+
+/**
  * How tall a firmware's card is: taller by what it says (a line of 20 each, 4 between,
  * and 12 over and under them).
  */
@@ -440,7 +473,10 @@ function ordered(projects: MapProject[]): MapProject[] {
  * model's card, saying so. Projects connect card to card: board to board, where the link
  * names them, and otherwise model to model.
  */
-export function laidOut(map: ProjectMap): MapLayout {
+export function laidOut(
+  map: ProjectMap,
+  plugged?: ReadonlyMap<string, Connection>
+): MapLayout {
   const nodes: MapNode[] = []
   const edges: MapEdge[] = []
   const column = (at: number) => at * (CARD.width + CARD.across)
@@ -471,13 +507,30 @@ export function laidOut(map: ProjectMap): MapLayout {
         ? 1
         : 0
   }
-  /** How tall a firmware's cards are, side by side; and cards one under another, together. */
-  const tall = (firmware: MapFirmware, board: BoardSummary | null) =>
-    Math.max(
-      ...firmwareCards(firmware, board).map((card) =>
-        firmwareHeight(card.lines.length)
-      )
+  /** The board plugged in that a firmware has a card of beside its own, where it has. */
+  const device = (project: MapProject, firmware: MapFirmware) => {
+    const connection = plugged?.get(firmwareKey(project.id, firmware.name))
+    return connection && seenBy(connection).length > 0 ? connection : null
+  }
+  /**
+   * How tall a firmware's cards are, side by side: with room under the last of them for
+   * the card of the board plugged in, which stands level with it, where that is the
+   * taller. And cards one under another, together.
+   */
+  const tall = (
+    project: MapProject,
+    firmware: MapFirmware,
+    board: BoardSummary | null
+  ) => {
+    const heights = firmwareCards(firmware, board).map((card) =>
+      firmwareHeight(card.lines.length)
     )
+    const beside = device(project, firmware)
+    return Math.max(
+      ...heights,
+      beside ? 2 * deviceHeight(beside) - (heights.at(-1) ?? 0) : 0
+    )
+  }
   const stacked = (heights: number[]) =>
     heights.reduce((sum, one) => sum + one + CARD.down, 0) - CARD.down
   let top = 0
@@ -515,7 +568,7 @@ export function laidOut(map: ProjectMap): MapLayout {
       at: number,
       y: number
     ) => {
-      const room = tall(one, board)
+      const room = tall(project, one, board)
       let before = on
       firmwareCards(one, board).forEach((card, index) => {
         const height = firmwareHeight(card.lines.length)
@@ -537,6 +590,26 @@ export function laidOut(map: ProjectMap): MapLayout {
         })
         before = node
       })
+      // and beside the last of them, the board plugged in that it would be written to
+      const connection = device(project, one)
+      if (connection) {
+        const card = place(
+          "device",
+          one.name,
+          at + firmwareCards(one, board).length,
+          before.y,
+          deviceHeight(connection)
+        )
+        edges.push({
+          id: `${before.id}>${card.id}`,
+          from: before.id,
+          to: card.id,
+          kind: "plugged",
+          via: "usb",
+          why: null,
+          within: false,
+        })
+      }
       return room
     }
     // the boards in a column, each as tall as it and the firmware beside it
@@ -559,7 +632,7 @@ export function laidOut(map: ProjectMap): MapLayout {
       const running = project.firmware.filter((one) => one.board === board.id)
       const height = Math.max(
         boardHeight(board),
-        stacked(running.map((one) => tall(one, board)))
+        stacked(running.map((one) => tall(project, one, board)))
       )
       const row = { board, running, y, height }
       y += height
@@ -569,7 +642,7 @@ export function laidOut(map: ProjectMap): MapLayout {
       (one) => !project.boards.some((board) => board.id === one.board)
     )
     const looseAt = rows.length > 0 ? y + CARD.down : y
-    const looseHeight = stacked(loose.map((one) => tall(one, null)))
+    const looseHeight = stacked(loose.map((one) => tall(project, one, null)))
     const bottom = Math.max(
       start + CARD.height.model,
       loose.length > 0 ? looseAt + looseHeight : y
@@ -603,7 +676,7 @@ export function laidOut(map: ProjectMap): MapLayout {
         row.y +
         Math.round(
           (row.height -
-            stacked(row.running.map((one) => tall(one, row.board)))) /
+            stacked(row.running.map((one) => tall(project, one, row.board)))) /
             2
         )
       row.running.forEach((one) => {
@@ -687,7 +760,8 @@ export function routes(layout: MapLayout): Route[] {
       ? node.y + node.height / 2
       : node.x + node.width / 2
   const ports = new Map<string, { key: string; toward: number }[]>()
-  for (const { edge, from, to, sides } of laid)
+  for (const { edge, from, to, sides } of laid) {
+    if (edge.kind === "plugged") continue
     for (const [node, side, other] of [
       [from, sides[0], to],
       [to, sides[1], from],
@@ -700,6 +774,7 @@ export function routes(layout: MapLayout): Route[] {
       })
       ports.set(port, list)
     }
+  }
   for (const list of ports.values()) {
     list.sort((p, q) => p.toward - q.toward)
     list.forEach((one, index) =>
@@ -707,6 +782,12 @@ export function routes(layout: MapLayout): Route[] {
     )
   }
   const end = (edge: MapEdge, node: MapNode, side: Side): [number, number] => {
+    // (to a board plugged in: straight across from the row that says so, on both cards)
+    if (edge.kind === "plugged")
+      return [
+        side === "right" ? node.x + node.width : node.x,
+        node.y + CARD.status,
+      ]
     const off = at.get(`${edge.id}\n${node.id}`) ?? 0
     if (side === "right")
       return [node.x + node.width, node.y + node.height / 2 + off]

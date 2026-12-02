@@ -35,11 +35,18 @@ import {
 
 import type { BoardSummary, ConversationSummary } from "@shared/api"
 import {
+  connections,
+  firmwareKey,
+  chipSaid,
+  seenBy,
+  usbName,
+  type Connection,
+} from "@shared/devices-format"
+import {
   boardAsks,
   boardSays,
   CARD,
   discardsTo,
-  firmwareAtWork,
   firmwareCards,
   firmwareTag,
   flashChoices,
@@ -74,6 +81,14 @@ import {
   type Camera,
   type Edges,
 } from "@/components/inspiration/layout"
+import { Spinner } from "@/components/ui/spinner"
+import { usePlugged } from "@/lib/devices"
+import {
+  flashingStill,
+  flashKey,
+  useFlashing,
+  type Flashing,
+} from "@/lib/flashing"
 import { useMap } from "@/lib/map"
 import { usePreferences } from "@/lib/preferences"
 import { scrollSource } from "@/lib/scroll"
@@ -162,7 +177,12 @@ function Title({ group }: { group: string | null }) {
 }
 
 function Drawn({ projectId, map }: { projectId: string; map: ProjectMap }) {
-  const layout = React.useMemo(() => laidOut(map), [map])
+  // the boards plugged in, watched while there is firmware for one to be the board of
+  const boards = usePlugged(
+    map.projects.some((project) => project.firmware.length > 0)
+  )
+  const plugged = React.useMemo(() => connections(map, boards), [map, boards])
+  const layout = React.useMemo(() => laidOut(map, plugged), [map, plugged])
   const stage = React.useRef<HTMLDivElement>(null)
   const world = React.useRef<HTMLDivElement>(null)
   const view = React.useRef({ width: 0, height: 0 })
@@ -231,6 +251,14 @@ function Drawn({ projectId, map }: { projectId: string; map: ProjectMap }) {
   React.useLayoutEffect(() => {
     wholeNow.current = whole
   }, [whole])
+  // a board plugged in has a card of its own, off to the right: all of it is shown, for
+  // the card to be seen as it comes
+  const devices = layout.nodes.filter((node) => node.kind === "device").length
+  const shown = React.useRef(devices)
+  React.useEffect(() => {
+    if (devices > shown.current) glide(wholeNow.current())
+    shown.current = devices
+  }, [devices, glide])
 
   React.useLayoutEffect(() => {
     const on = stage.current
@@ -371,10 +399,7 @@ function Drawn({ projectId, map }: { projectId: string; map: ProjectMap }) {
       }}
     >
       <div ref={world} className="absolute top-0 left-0 origin-top-left">
-        {map.projects.map((project) => (
-          <Cards key={project.id} project={project} layout={layout} />
-        ))}
-        <Lines layout={layout} />
+        <World map={map} layout={layout} plugged={plugged} />
       </div>
       {map.projects.length === 1 &&
         map.projects[0].boards.length === 0 &&
@@ -393,13 +418,15 @@ const NONE: ConversationSummary[] = []
 /**
  * The cards of a project an agent is at work on just now, by their ids. A board it is
  * building, making in detail, or has written or built in the turn under way; a firmware
- * worked on in that turn (the card of its code as it is: its draft's, where it has one);
- * and otherwise the model, for as long as a turn is under way: what it is about, where it
- * is about neither.
+ * worked on in that turn, or asked to be written to a board with its Flash, for as long
+ * as the turn goes on (the card of its code as it is: its draft's, where it has one); and
+ * otherwise the model, for as long as a turn is under way: what it is about, where it is
+ * about neither.
  */
 function atWork(
   project: MapProject,
   conversations: readonly ConversationSummary[],
+  asked: Readonly<Record<string, Flashing>>,
   now: number
 ): Set<string> {
   const ids = new Set<string>()
@@ -413,38 +440,106 @@ function atWork(
     one.status !== "idle" && one.since !== null ? [one.since] : []
   )
   const began = turns.length > 0 ? Math.min(...turns) : null
-  for (const name of firmwareAtWork(project.firmware, began, now)) {
-    const firmware = project.firmware.find((one) => one.name === name)
-    if (!firmware) continue
+  for (const firmware of project.firmware) {
+    const worked =
+      began !== null && firmware.touched !== null && firmware.touched >= began
+    const flashing = flashingStill(
+      asked[flashKey(project.id, firmware.name)],
+      conversations,
+      now
+    )
+    if (!worked && !flashing) continue
     const board =
       project.boards.find((one) => one.id === firmware.board) ?? null
     const card = firmwareCards(firmware, board).at(-1)
-    if (card) ids.add(nodeId(project.id, card.kind, name))
+    if (card) ids.add(nodeId(project.id, card.kind, firmware.name))
   }
   if (began !== null && ids.size === 0) ids.add(nodeId(project.id, "model"))
   return ids
+}
+
+/**
+ * All that is on the map: the cards of each project and the lines between them, with
+ * the cards an agent is at work on just now known to both (a card has a light go across
+ * it, and the line from a firmware to the board plugged in has one go along it).
+ */
+function World({
+  map,
+  layout,
+  plugged,
+}: {
+  map: ProjectMap
+  layout: MapLayout
+  plugged: Map<string, Connection>
+}) {
+  const listed = useStore((state) => state.projects)
+  const asked = useFlashing((state) => state.asked)
+  const end = useFlashing((state) => state.end)
+  const talks = (project: MapProject) =>
+    listed.find((one) => one.id === project.id)?.conversations ?? NONE
+  // (looked at again every second while anything is going on: what an agent was at
+  // stops being so a while after the last sign of it)
+  const busy =
+    Object.keys(asked).length > 0 ||
+    map.projects.some(
+      (project) =>
+        talks(project).some(
+          (one) => one.status !== "idle" || one.job !== null
+        ) || project.boards.some((board) => board.building !== null)
+    )
+  const now = useNow(busy ? 1000 : 60_000)
+  const working = new Set(
+    map.projects.flatMap((project) => [
+      ...atWork(project, talks(project), asked, now),
+    ])
+  )
+  // what a Flash asked for is forgotten once the turn it began is over
+  React.useEffect(() => {
+    for (const project of map.projects)
+      for (const firmware of project.firmware) {
+        const key = flashKey(project.id, firmware.name)
+        const conversations =
+          listed.find((one) => one.id === project.id)?.conversations ?? NONE
+        if (asked[key] && !flashingStill(asked[key], conversations, now))
+          end(key)
+      }
+  }, [map, listed, asked, now, end])
+  return (
+    <>
+      {map.projects.map((project) => (
+        <Cards
+          key={project.id}
+          project={project}
+          layout={layout}
+          plugged={plugged}
+          working={working}
+          flashing={(firmware) => {
+            const one = asked[flashKey(project.id, firmware)]
+            return flashingStill(one, talks(project), now) ? one : undefined
+          }}
+        />
+      ))}
+      <Lines layout={layout} working={working} />
+    </>
+  )
 }
 
 /** One project's cards: its model, its boards and their firmware. */
 function Cards({
   project,
   layout,
+  plugged,
+  working,
+  flashing,
 }: {
   project: MapProject
   layout: MapLayout
+  plugged: Map<string, Connection>
+  working: Set<string>
+  /** what a firmware's Flash asked for, while that is still being done */
+  flashing: (firmware: string) => Flashing | undefined
 }) {
   const pictures = useBoardPictures(project.id, project.boards)
-  const conversations = useStore(
-    (state) =>
-      state.projects.find((one) => one.id === project.id)?.conversations ?? NONE
-  )
-  // (looked at again every second while anything is going on in it: what an agent was
-  // at stops being so a while after the last sign of it)
-  const busy =
-    conversations.some((one) => one.status !== "idle" || one.job !== null) ||
-    project.boards.some((board) => board.building !== null)
-  const now = useNow(busy ? 1000 : 60_000)
-  const working = atWork(project, conversations, now)
   return layout.nodes
     .filter((node) => node.project === project.id)
     .map((node) => (
@@ -454,6 +549,8 @@ function Cards({
         project={project}
         pictures={pictures}
         working={working.has(node.id)}
+        plugged={plugged}
+        flashing={flashing}
       />
     ))
 }
@@ -464,6 +561,7 @@ const KIND: Record<MapNodeKind, { label: string; icon: React.ReactNode }> = {
   board: { label: "Board", icon: <BoardIcon /> },
   firmware: { label: "Firmware", icon: <CpuIcon /> },
   draft: { label: "Firmware draft", icon: <CpuIcon /> },
+  device: { label: "Device", icon: null },
 }
 /**
  * A card's head, the same on every kind: a strip of grey a little off the card's own
@@ -497,9 +595,17 @@ function Tag({
   )
 }
 
+/**
+ * A row of a card that says one thing of it: what it is on the left (`NAMED`, quieter),
+ * and how it stands on the right. Small, for what is said to fit the card.
+ */
+const ROW =
+  "flex shrink-0 items-center justify-between gap-2 border-foreground/10 px-3.5 text-[13px] dark:border-[#232323]"
+const NAMED = "shrink-0 text-foreground/55"
+
 /** What a card asks the agent with, in the user's name: a button the width of the card. */
 const ASK =
-  "inline-flex h-9 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-foreground/10 bg-foreground/5 text-sm font-medium outline-none transition-colors select-none hover:bg-foreground/10 focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:border-[#2b2b2b] dark:bg-[#1e1e1e] dark:hover:bg-[#2a2a2a] [&_svg]:size-4 [&_svg]:shrink-0"
+  "inline-flex h-9 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-foreground/10 bg-foreground/5 text-[13px] font-medium outline-none transition-colors select-none hover:bg-foreground/10 focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:border-[#2b2b2b] dark:bg-[#1e1e1e] dark:hover:bg-[#2a2a2a] [&_svg]:size-4 [&_svg]:shrink-0"
 
 /**
  * One card: the model, a board, or a firmware (its release, or its draft), with what
@@ -511,11 +617,15 @@ function Card({
   project,
   pictures,
   working,
+  plugged,
+  flashing,
 }: {
   node: MapNode
   project: MapProject
   pictures: Record<string, string>
   working: boolean
+  plugged: Map<string, Connection>
+  flashing: (firmware: string) => Flashing | undefined
 }) {
   const name = node.id.slice(nodeId(project.id, node.kind).length)
   const board =
@@ -523,13 +633,14 @@ function Card({
       ? project.boards.find((one) => one.id === name)
       : undefined
   const runs = node.kind === "firmware" || node.kind === "draft"
-  const firmware = runs
-    ? project.firmware.find((one) => one.name === name)
-    : undefined
+  const firmware =
+    runs || node.kind === "device"
+      ? project.firmware.find((one) => one.name === name)
+      : undefined
   const on = firmware
     ? (project.boards.find((one) => one.id === firmware.board) ?? null)
     : null
-  const opens = !project.here || !runs
+  const opens = !project.here || !(runs || node.kind === "device")
   const kind = KIND[node.kind]
   return (
     <div
@@ -568,6 +679,19 @@ function Card({
           board={board}
           picture={pictures[board.id]}
           project={project}
+          connected={project.firmware.some(
+            (one) =>
+              one.board === board.id &&
+              plugged.get(firmwareKey(project.id, one.name))?.state ===
+                "connected"
+          )}
+        />
+      ) : node.kind === "device" ? (
+        <DeviceCard
+          connection={
+            (firmware && plugged.get(firmwareKey(project.id, firmware.name))) ||
+            UNPLUGGED
+          }
         />
       ) : firmware ? (
         <FirmwareCard
@@ -575,6 +699,19 @@ function Card({
           project={project}
           board={on}
           draft={node.kind === "draft"}
+          // (the button that was pressed waits: this card's, or the only one there is
+          // now, where the firmware's cards have changed since)
+          flashing={(() => {
+            const asked = flashing(firmware.name)
+            return (
+              !!asked &&
+              (asked.draft === (node.kind === "draft") ||
+                firmwareCards(firmware, on).length === 1)
+            )
+          })()}
+          connection={
+            plugged.get(firmwareKey(project.id, firmware.name)) ?? UNPLUGGED
+          }
           lines={
             firmwareCards(firmware, on).find((one) => one.kind === node.kind)
               ?.lines ?? []
@@ -608,7 +745,9 @@ function Pictured({
 }) {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col items-center px-3.5">
-      {tag && <div className="absolute top-5 right-[18px]">{tag}</div>}
+      {tag && (
+        <div className="absolute top-5 right-[18px] flex gap-1.5">{tag}</div>
+      )}
       {/* all of it, not cropped: as the view opens on a model, as a board is listed */}
       <div className="flex h-[218px] w-full shrink-0 items-center justify-center pt-9">
         {picture ? (
@@ -663,10 +802,13 @@ function BoardCard({
   board,
   picture,
   project,
+  connected,
 }: {
   board: BoardSummary
   picture: string | undefined
   project: MapProject
+  /** it is plugged into this computer: the board of a firmware that runs on it is */
+  connected: boolean
 }) {
   const { rebuildBoard, buildBoard, activate, setView } = useStore.getState()
   /** Ask about the board where it is: in its own project, on its map, where that is another. */
@@ -681,7 +823,19 @@ function BoardCard({
   const says = boardSays(board)
   return (
     <Pictured
-      tag={board.revision && <Tag>Rev {board.revision}</Tag>}
+      tag={
+        (connected || board.revision) && (
+          <>
+            {connected && (
+              <Tag title="Plugged into this computer">
+                <Lit />
+                Connected
+              </Tag>
+            )}
+            {board.revision && <Tag>Rev {board.revision}</Tag>}
+          </>
+        )
+      }
       picture={picture}
       blank={<BoardIcon />}
       name={board.name}
@@ -732,16 +886,26 @@ function FirmwareCard({
   project,
   board,
   draft,
+  flashing,
   lines,
+  connection,
 }: {
   firmware: MapFirmware
   project: MapProject
   board: BoardSummary | null
   draft: boolean
+  /** its Flash was pressed, and the agent is not done with that yet */
+  flashing: boolean
   lines: FirmwareLine[]
+  connection: Connection
 }) {
   const now = useNow()
-  const flash = useStore((state) => state.flash)
+  const send = useStore((state) => state.flash)
+  const begin = useFlashing((state) => state.begin)
+  const flash = (choice?: FlashChoice) => {
+    begin(flashKey(project.id, firmware.name), draft)
+    send(project.id, firmware.name, firmware.board, choice)
+  }
   const discardDraft = useStore((state) => state.discardDraft)
   const tag = firmwareTag(firmware)
   // what this card is of: the draft, or the release (the last, under a draft)
@@ -773,8 +937,12 @@ function FirmwareCard({
   }
   return (
     <>
-      <div className="flex h-[54px] shrink-0 items-center justify-between gap-2 border-b border-foreground/10 px-3.5 text-sm dark:border-[#232323]">
-        <span>Version</span>
+      <div className={cn(ROW, "h-11 border-b")}>
+        <span className={NAMED}>Status</span>
+        <Plugged connection={connection} part={firmware.part} />
+      </div>
+      <div className={cn(ROW, "h-[54px] border-b")}>
+        <span className={NAMED}>Version</span>
         {version && (
           <Tag
             title={
@@ -790,8 +958,8 @@ function FirmwareCard({
           </Tag>
         )}
       </div>
-      <div className="flex h-11 shrink-0 items-center justify-between gap-2 px-3.5 text-sm">
-        <span className="shrink-0">Last flashed</span>
+      <div className={cn(ROW, "h-11")}>
+        <span className={NAMED}>Last flashed</span>
         <LastFlashed
           flashed={draft ? firmware.flashedDraft : firmware.flashedRelease}
           // (a release's card says which release, where it was an earlier one)
@@ -801,7 +969,7 @@ function FirmwareCard({
         />
       </div>
       {lines.length > 0 && (
-        <div className="flex shrink-0 flex-col gap-1 border-t border-foreground/10 px-3.5 py-3 text-sm dark:border-[#232323]">
+        <div className="flex shrink-0 flex-col gap-1 border-t border-foreground/10 px-3.5 py-3 text-[13px] dark:border-[#232323]">
           {lines.map((line) => (
             <span
               key={line}
@@ -823,18 +991,38 @@ function FirmwareCard({
       <div className="mt-auto flex gap-1.5 border-t border-foreground/10 px-3.5 py-3 dark:border-[#232323]">
         <button
           type="button"
-          className={cn(ASK, "flex-1")}
+          className={cn(
+            ASK,
+            "flex-1",
+            flashing &&
+              "cursor-default hover:bg-foreground/5 dark:hover:bg-[#1e1e1e]"
+          )}
+          aria-busy={flashing}
+          aria-disabled={flashing}
           title={
-            choices[0]
-              ? `Have your agent write ${label(choices[0])} to the board plugged in: one never written to as well`
-              : "Have your agent write it to the board plugged in: one never written to as well"
+            flashing
+              ? "Your agent is at it: see the conversation"
+              : choices[0]
+                ? `Have your agent write ${label(choices[0])} to the board plugged in: one never written to as well`
+                : "Have your agent write it to the board plugged in: one never written to as well"
           }
-          onClick={() =>
-            flash(project.id, firmware.name, firmware.board, choices[0])
-          }
+          onClick={() => {
+            if (!flashing) flash(choices[0])
+          }}
         >
-          {lines.includes("failed") ? "Flash again" : "Flash"}
-          <ArrowUpRightIcon />
+          {flashing ? (
+            <>
+              <Spinner className="text-foreground/60" />
+              <span className="text-foreground/60">
+                {lines.includes("failed") ? "Flash again" : "Flash"}
+              </span>
+            </>
+          ) : (
+            <>
+              {lines.includes("failed") ? "Flash again" : "Flash"}
+              <ArrowUpRightIcon />
+            </>
+          )}
         </button>
         {/* an earlier release of it, where it has any */}
         {choices.length > 1 && (
@@ -855,9 +1043,7 @@ function FirmwareCard({
               {choices.map((choice) => (
                 <DropdownMenuItem
                   key={choice.version}
-                  onClick={() =>
-                    flash(project.id, firmware.name, firmware.board, choice)
-                  }
+                  onClick={() => flash(choice)}
                 >
                   Flash {label(choice)}
                 </DropdownMenuItem>
@@ -892,6 +1078,178 @@ function FirmwareCard({
             </DropdownMenuContent>
           </DropdownMenu>
         )}
+      </div>
+    </>
+  )
+}
+
+/** What a firmware's card has where none of its boards is plugged in. */
+const UNPLUGGED: Connection = { state: "none" }
+
+/** The dot that says a board is plugged in. */
+const Lit = () => (
+  <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
+)
+
+/**
+ * How a firmware stands with the boards plugged into this computer: its board is one of
+ * them, one is being asked what it runs, there is a board the app does not know (which
+ * Flash would write to), or there is none.
+ */
+function Plugged({
+  connection,
+  part,
+}: {
+  connection: Connection
+  /** the chip its board is designed with, by its part number, where that is known */
+  part: string | null
+}) {
+  // (a board plugged in whose chip was read, and is the one its board is designed with)
+  const fits =
+    connection.state === "unknown" && connection.fits && part
+      ? ` Its chip is the one this firmware's board is designed with (${part}).`
+      : ""
+  if (connection.state === "connected")
+    return (
+      <span
+        className="flex min-w-0 items-center gap-1.5"
+        title={
+          connection.version === null
+            ? `Its board is plugged in, on ${connection.board.port}`
+            : connection.running
+              ? `Its board is plugged in, on ${connection.board.port}: it says it runs ${connection.version}`
+              : `Its board is plugged in, on ${connection.board.port}: it was last written with ${connection.version}`
+        }
+      >
+        <Lit />
+        <span className="truncate">Connected</span>
+      </span>
+    )
+  if (connection.state === "checking")
+    return <span className="text-foreground/45">Checking…</span>
+  // a new board, never written to: it said so itself
+  if (
+    connection.state === "unknown" &&
+    connection.boards.every((one) => one.blank)
+  )
+    return (
+      <span
+        className="flex min-w-0 items-center gap-1.5"
+        title={`A new board is plugged in, with nothing on it yet (${connection.boards
+          .map((one) => one.port)
+          .join(", ")}).${fits} Flash writes this firmware to it.`}
+      >
+        <Lit />
+        <span className="truncate">New board</span>
+      </span>
+    )
+  if (connection.state === "unknown")
+    return (
+      <span
+        className="truncate text-foreground/60"
+        title={`Plugged in, and not a board Enclose knows: ${connection.boards
+          .map((one) =>
+            one.product ? `${one.product} (${one.port})` : one.port
+          )
+          .join(", ")}.${fits} Flash writes this firmware to it.`}
+      >
+        Unknown board
+      </span>
+    )
+  // a board is plugged in, and is not this firmware's: its chip is another
+  const other = connection.differs?.at(0)
+  if (other?.chip) {
+    const { name, has } = chipSaid(other.chip)
+    return (
+      <span
+        className="truncate text-foreground/45"
+        title={`The board plugged in (${other.port}) has another chip than this firmware's board is designed with: ${name}${
+          has ? ` (${has})` : ""
+        }${part ? `, not ${part}` : ""}.`}
+      >
+        Another board
+      </span>
+    )
+  }
+  return <span className="text-foreground/45">Not connected</span>
+}
+
+/**
+ * The board plugged into this computer that a firmware would be written to, beside the
+ * firmware's card and joined to the row of it that says so: what it is, by its USB, its
+ * serial number, the port it is on, and how it stands. For Flash to be pressed knowing
+ * where it goes.
+ */
+function DeviceCard({ connection }: { connection: Connection }) {
+  const boards = seenBy(connection)
+  const board = boards.at(0)
+  if (!board) return null
+  const more = boards.length - 1
+  const chip = board.chip ? chipSaid(board.chip) : null
+  const fits = connection.state === "unknown" && connection.fits
+  const row = cn(ROW, "h-11 gap-3 border-b")
+  const said =
+    connection.state === "connected"
+      ? connection.version === null
+        ? "This firmware's board"
+        : connection.running
+          ? `Runs ${connection.version}`
+          : `Written with ${connection.version}`
+      : connection.state === "checking"
+        ? board.blank
+          ? "Empty. Reading its chip…"
+          : "Asking what it runs…"
+        : more > 0
+          ? `And ${more} more: Flash asks which`
+          : board.blank
+            ? fits
+              ? "Empty. Chip matches"
+              : "Empty. Nothing on it yet"
+            : fits
+              ? "Chip matches"
+              : "Not written by Enclose"
+  return (
+    <>
+      <div
+        className={row}
+        title={`${board.product ?? "USB serial device"} (USB ${board.vid
+          .toString(16)
+          .padStart(4, "0")}:${board.pid.toString(16).padStart(4, "0")})`}
+      >
+        <span className={NAMED}>{chip ? "Chip" : "USB"}</span>
+        <span className="truncate">{chip?.name ?? usbName(board)}</span>
+      </div>
+      {chip?.has && (
+        <div
+          className={row}
+          title={`What its chip has: ${chip.has
+            .replace(/^(\d+ MB)/, "$1 of flash")
+            .replace(/ MB PSRAM/, " MB of PSRAM")}`}
+        >
+          <span className={NAMED}>Memory</span>
+          <span className="truncate tabular-nums">{chip.has}</span>
+        </div>
+      )}
+      <div className={row} title={board.serial ?? undefined}>
+        <span className={NAMED}>Serial</span>
+        <span
+          className={cn(
+            "truncate tabular-nums",
+            !board.serial && "text-foreground/45"
+          )}
+        >
+          {board.serial ?? "None"}
+        </span>
+      </div>
+      <div className={row} title={board.port}>
+        <span className={NAMED}>Port</span>
+        <span className="truncate">{board.port.replace(/^\/dev\//, "")}</span>
+      </div>
+      <div
+        className="flex h-11 shrink-0 items-center gap-2 px-3.5 text-[13px] text-foreground/60"
+        title={said}
+      >
+        <span className="truncate">{said}</span>
       </div>
     </>
   )
@@ -943,9 +1301,16 @@ const DOT = 2
 
 /**
  * The lines between the cards, under them, each with a dot at either end; and on each
- * link, the symbol for how its two things connect (see `routes`).
+ * link between two projects, the symbol for how its two things connect (see `routes`).
  */
-function Lines({ layout }: { layout: MapLayout }) {
+function Lines({
+  layout,
+  working,
+}: {
+  layout: MapLayout
+  /** the cards an agent is at work on just now, by their ids */
+  working: Set<string>
+}) {
   const drawn = routes(layout)
   return (
     <>
@@ -955,10 +1320,10 @@ function Lines({ layout }: { layout: MapLayout }) {
         height={layout.box.height}
       >
         {drawn.map(({ edge, d, ends }) => {
-          const colour =
-            edge.kind === "link"
-              ? "stroke-foreground/45 fill-foreground/45"
-              : "stroke-foreground/12 fill-foreground/12"
+          const joins = edge.kind === "link" || edge.kind === "plugged"
+          const colour = joins
+            ? "stroke-foreground/45 fill-foreground/45"
+            : "stroke-foreground/12 fill-foreground/12"
           return (
             <g key={edge.id} className={colour}>
               <path
@@ -968,7 +1333,7 @@ function Lines({ layout }: { layout: MapLayout }) {
                 // what connects two things is in dots, however they connect (the symbol
                 // on it says how); what a project has in it, whole and fainter (a dash
                 // of nothing, its round ends a dot)
-                strokeDasharray={edge.kind === "link" ? "0 3" : undefined}
+                strokeDasharray={joins ? "0 3" : undefined}
                 strokeLinecap="round"
               />
               {ends.map(([x, y], at) => (
@@ -978,8 +1343,22 @@ function Lines({ layout }: { layout: MapLayout }) {
           )
         })}
       </svg>
+      {/* from a firmware an agent is at work on to the board plugged in, a light goes
+          along the line, over and over (`.flowing`): what is made there is on its way */}
+      {drawn.map(
+        ({ edge, ends: [[x1, y], [x2]] }) =>
+          edge.kind === "plugged" &&
+          working.has(edge.from) && (
+            <div
+              key={edge.id}
+              className="flowing pointer-events-none absolute -z-10 h-0.5 rounded-full"
+              style={{ left: x1, top: y - 1, width: x2 - x1 }}
+            />
+          )
+      )}
       {drawn.map(
         ({ edge, mid }) =>
+          // (a board plugged in is joined by the line alone: it says how itself)
           edge.kind === "link" && <Joint key={edge.id} edge={edge} at={mid} />
       )}
     </>

@@ -24,6 +24,7 @@ import {
   type FirmwareConfig,
   type FirmwareDone,
 } from "../shared/firmware-format"
+import { usbOfHwid } from "../shared/devices-format"
 import { writeWhole } from "./atomic"
 
 /** The most a file of the app's in a firmware's folder is read of: none is near it. */
@@ -175,6 +176,25 @@ export function sourceHash(dir: string): string {
   return made
 }
 
+/**
+ * The kinds of board the app's script has written to in a folder's firmware, each by who
+ * made its USB port and what it is ("303a:1001"): what a board plugged in may be asked
+ * what it runs for (see electron/devices.ts).
+ */
+export function writtenKinds(root: string): string[] {
+  return findFirmware(root).flatMap((name) => {
+    const flashed = readJson(
+      path.join(root, FIRMWARE_FOLDER, name, FIRMWARE_FILES.flashed)
+    ) as { flashes?: unknown } | null
+    return (Array.isArray(flashed?.flashes) ? flashed.flashes : []).flatMap(
+      (one: unknown) => {
+        const kind = usbOfHwid((one as { hwid?: unknown } | null)?.hwid)?.kind
+        return kind ? [kind] : []
+      }
+    )
+  })
+}
+
 /** A folder's firmware as the app has it, each with how it stands. */
 export function firmwareIn(root: string): FirmwareSummary[] {
   return findFirmware(root).map((name): FirmwareSummary => {
@@ -204,6 +224,7 @@ export function firmwareIn(root: string): FirmwareSummary[] {
         at: String(one.at ?? ""),
         port: String(one.port ?? ""),
         version: one.version as string,
+        usb: usbOfHwid(one.hwid)?.key ?? null,
       }))
     const last = flashes.at(-1)
     const releases = releasesOf(dir)
@@ -219,8 +240,15 @@ export function firmwareIn(root: string): FirmwareSummary[] {
       tests,
       flags: readFlags(readJson(path.join(dir, FIRMWARE_FILES.flags))),
       releases,
-      flashed: last ? { ...last, ok: true } : null,
-      flashes: flashes.map(({ at, version }) => ({ at, version })),
+      flashed: last
+        ? { at: last.at, port: last.port, version: last.version, ok: true }
+        : null,
+      flashes: flashes.map(({ at, version, port, usb }) => ({
+        at,
+        version,
+        port,
+        usb,
+      })),
       touched: touched(dir),
       trouble,
     }

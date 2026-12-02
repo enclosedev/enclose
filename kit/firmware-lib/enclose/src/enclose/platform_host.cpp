@@ -20,6 +20,7 @@ size_t lines_ = 0;
 uint32_t feeds_ = 0;
 Millis watchdog_ = 0;
 std::map<std::string, std::string> kept_;
+std::string typed_;
 
 }  // namespace
 
@@ -34,6 +35,13 @@ void write(const char* line) {
   last_ = line;
   ++lines_;
   if (getenv("ENCLOSE_QUIET") == nullptr) printf("%s\n", line);
+}
+
+int read() {
+  if (typed_.empty()) return -1;
+  const int byte = static_cast<unsigned char>(typed_.front());
+  typed_.erase(0, 1);
+  return byte;
 }
 
 void watchdogBegin(Millis timeout) {
@@ -77,6 +85,11 @@ void reset() {
   feeds_ = 0;
   watchdog_ = 0;
   kept_.clear();
+  typed_.clear();
+}
+
+void type(const char* text) {
+  typed_ += text;
 }
 
 void setMillis(Millis now) {

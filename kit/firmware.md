@@ -214,7 +214,7 @@ is always the app's own: use it, and never write your own of what it has, nor ed
 | What | For |
 |---|---|
 | `enclose::start()` | First in `setup()`: the serial port, then a line saying the firmware, its version, the board revision and why the chip started (the watchdog, a brown-out) |
-| `enclose::Loop` | Runs the modules in turn, begins again any that failed to start (waiting longer each time), says in the log when a tick is slow, and feeds the watchdog only once every module has returned |
+| `enclose::Loop` | Runs the modules in turn, begins again any that failed to start (waiting longer each time), says in the log when a tick is slow, and feeds the watchdog only once every module has returned. It also answers the app: asked `enclose?` on the serial port, the board says what it runs (`enclose! <name> <version> <board revision> <source>`), which is how the project map knows a board that is plugged in |
 | `enclose::Module` | What each module is |
 | `enclose::Every` | Something done every so often: `if (reading.due(now)) read();` |
 | `enclose::Backoff` | Trying again what failed, a while longer each time: Wi-Fi, a server, a sensor |
@@ -222,6 +222,11 @@ is always the app's own: use it, and never write your own of what it has, nor ed
 | `ENCLOSE_ERROR`, `_WARN`, `_INFO`, `_DEBUG` | The log, a bounded line each: `ENCLOSE_INFO("wifi", "joined %s", ssid)` |
 | `enclose::Settings<T>` | A plain struct kept across restarts, read whole or not at all, with a version |
 | `enclose::reached(now, at)` | Whether a moment has come, right across the clock wrapping |
+
+The serial port is the log's, and the loop reads it for that one question. A firmware
+that takes input on the serial port itself (commands, a protocol) is built with
+`-DENCLOSE_ANSWERS=0` in `build_flags`, and gives each byte it reads to
+`enclose::heard(byte)`, so that the board still answers.
 
 On this computer, in the tests, `enclose/host.h` sets the clock (`enclose::host::advance`)
 and reads back the log, the watchdog and what was kept.

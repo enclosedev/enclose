@@ -3,6 +3,7 @@
 
 import type { Building, StepsGone } from "./board-format"
 import type { PartColours, PartMaterials } from "./colours-format"
+import type { PluggedBoard } from "./devices-format"
 import type {
   Decision,
   FirmwareBuild,
@@ -770,8 +771,13 @@ export type FirmwareSummary = {
   releases: FirmwareRelease[]
   /** what was last written to a board, where anything was */
   flashed: { at: string; ok: boolean; port: string; version: string } | null
-  /** each time it was written to a board and went through, oldest first: the last few */
-  flashes: { at: string; version: string }[]
+  /**
+   * each time it was written to a board and went through, oldest first: the last few.
+   * With the port the board was on, and the board it was, where that can be told from
+   * another like it by its USB serial number (see `usbKey` in shared/devices-format.ts):
+   * null where it cannot.
+   */
+  flashes: { at: string; version: string; port: string; usb: string | null }[]
   /**
    * when it was last worked on (ms): a file of its code or its tests written, or the
    * app's script at it (what it logs as it builds); null where there is nothing of it
@@ -1243,6 +1249,19 @@ export type CadApi = {
       decision: Decision
     ): Promise<{ ok: true } | { ok: false; why: string }>
   }
+  devices: {
+    /**
+     * Begin watching the boards plugged into this computer, for as long as the project
+     * map shows them: resolves to those there now (see shared/devices-format.ts). None
+     * until PlatformIO is on the computer, which an agent puts there when it first
+     * builds a firmware: it is what lists them.
+     */
+    watch(): Promise<PluggedBoard[]>
+    /** Stop watching them. */
+    rest(): Promise<void>
+    /** Told as one is plugged in or pulled out, or says what it runs. */
+    onChange(listener: (boards: PluggedBoard[]) => void): () => void
+  }
   map: {
     /**
      * The map of a project's group (see shared/map-format.ts): it and the other projects
@@ -1633,6 +1652,9 @@ export const CHANNEL = {
   firmwareRead: "firmware:read",
   firmwareDecide: "firmware:decide",
   mapRead: "map:read",
+  devicesWatch: "devices:watch",
+  devicesRest: "devices:rest",
+  devicesChanged: "devices:changed",
   assemblyRead: "assembly:read",
   assemblyMake: "assembly:make",
   assemblyOpen: "assembly:open",

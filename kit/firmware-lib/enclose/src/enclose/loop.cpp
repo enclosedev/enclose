@@ -2,6 +2,7 @@
 
 #include "enclose/log.h"
 #include "enclose/platform.h"
+#include "enclose/start.h"
 
 namespace enclose {
 
@@ -45,6 +46,8 @@ void Loop::tick() {
       ENCLOSE_WARN("loop", "%s took %lu ms: a tick should do what is due and return",
                    slot.module->name(), static_cast<unsigned long>(took));
   }
+  // (and says what the board runs, where it was asked on the serial port)
+  listen();
   platform::watchdogFeed();
 }
 

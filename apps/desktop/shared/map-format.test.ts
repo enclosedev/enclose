@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { BoardSummary } from "./api"
+import { firmwareKey, type Connection } from "./devices-format"
 import {
   boardAsks,
   boardHeight,
@@ -142,12 +143,14 @@ const firmware = (name: string, on: string | null): MapFirmware => ({
   releases: ["1.0.0"],
   board: on,
   chip: "U1",
+  part: null,
   builtFor: null,
   build: null,
   flashed: null,
   flashedRelease: null,
   flashedDraft: null,
   touched: null,
+  boards: [],
   undecided: 0,
   trouble: null,
 })
@@ -250,6 +253,93 @@ describe("laidOut", () => {
         nodeId("speaker", "draft", "tool"),
       ],
     ])
+  })
+
+  it("stands the board plugged in beside a firmware's last card, joined straight to the row that says so", () => {
+    const drafted = { ...firmware("main", "main"), now: "1.0.1-dev+abc" }
+    const map = {
+      group: null,
+      projects: [
+        project("speaker", {
+          here: true,
+          boards: [board("main")],
+          firmware: [drafted, firmware("tool", null)],
+        }),
+      ],
+    }
+    const seen = {
+      port: "/dev/cu.usbmodem1101",
+      vid: 0x303a,
+      pid: 0x1001,
+      serial: "AC:27:6E:D0:2B:A8",
+      product: null,
+      blank: true,
+      chip: null,
+    }
+    const layout = laidOut(
+      map,
+      new Map<string, Connection>([
+        [
+          firmwareKey("speaker", "main"),
+          { state: "unknown", boards: [seen], fits: false },
+        ],
+        [firmwareKey("speaker", "tool"), { state: "none" }],
+      ])
+    )
+    const at = (id: string) => layout.nodes.find((node) => node.id === id)!
+    const draft = at(nodeId("speaker", "draft", "main"))
+    const device = at(nodeId("speaker", "device", "main"))
+    expect(device.x).toBe(draft.x + CARD.width + CARD.across)
+    expect(device.y).toBe(draft.y)
+    expect(device.x + device.width).toBe(layout.box.width)
+    // none beside a firmware no board is plugged in for
+    expect(layout.nodes.map((node) => node.id)).not.toContain(
+      nodeId("speaker", "device", "tool")
+    )
+    const line = routes(layout).find((one) => one.edge.kind === "plugged")!
+    expect(line.edge).toMatchObject({
+      from: draft.id,
+      to: device.id,
+      via: "usb",
+    })
+    expect(line.ends).toEqual([
+      [draft.x + draft.width, draft.y + CARD.status],
+      [device.x, draft.y + CARD.status],
+    ])
+    // and the line its draft is joined to its release by stays by the middle of each
+    const joined = routes(layout).find((one) => one.edge.kind === "draft")!
+    expect(joined.ends[1]).toEqual([draft.x, draft.y + draft.height / 2])
+    // with nothing known of what is plugged in, the map is as it was
+    expect(laidOut(map).nodes).toHaveLength(layout.nodes.length - 1)
+    // a board whose chip was read says what it has, in a row more: its card is taller,
+    // still level with the draft's, and what is under it stands clear of it
+    const read = laidOut(
+      map,
+      new Map<string, Connection>([
+        [
+          firmwareKey("speaker", "main"),
+          {
+            state: "unknown",
+            boards: [
+              { ...seen, chip: { family: "esp32s3", flash: 4, psram: 2 } },
+            ],
+            fits: true,
+          },
+        ],
+      ])
+    )
+    const of = (id: string) => read.nodes.find((node) => node.id === id)!
+    const taller = of(nodeId("speaker", "device", "main"))
+    expect(taller.height).toBe(device.height + 44)
+    expect(taller.y).toBe(of(nodeId("speaker", "draft", "main")).y)
+    for (const node of read.nodes)
+      if (node.id !== taller.id && node.x === taller.x)
+        expect(
+          node.y >= taller.y + taller.height || node.y + node.height <= taller.y
+        ).toBe(true)
+    expect(of(nodeId("speaker", "firmware", "tool")).y).toBeGreaterThanOrEqual(
+      taller.y + taller.height
+    )
   })
 
   it("puts the project it is opened in first, the ones it connects to next, and joins them once", () => {

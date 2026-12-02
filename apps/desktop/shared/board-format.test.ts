@@ -8,6 +8,7 @@ import {
   readBoard,
   sizeOf,
   stepsTook,
+  partsOf,
   unsourcedOf,
   wentBack,
 } from "./board-format"
@@ -74,6 +75,25 @@ describe("sizeOf", () => {
   it("is nothing, where there is no board", () => {
     expect(sizeOf([{ type: "pcb_trace" }])).toBeNull()
     expect(sizeOf({})).toBeNull()
+  })
+})
+
+describe("partsOf", () => {
+  it("says what each part of a built board is, by its maker's number for it", () => {
+    expect(
+      partsOf([
+        {
+          type: "source_component",
+          name: "U1",
+          manufacturer_part_number: "ESP32-S3-MINI-1-N4R2",
+        },
+        { type: "source_component", name: "R1" },
+        { type: "source_component", name: "C1", manufacturer_part_number: " " },
+        { type: "pcb_component", name: "U2", manufacturer_part_number: "X" },
+        null,
+      ])
+    ).toEqual({ U1: "ESP32-S3-MINI-1-N4R2" })
+    expect(partsOf({})).toEqual({})
   })
 })
 

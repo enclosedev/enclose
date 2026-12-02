@@ -17,7 +17,8 @@ import {
   type ProjectMap,
 } from "../shared/map-format"
 import { writeWhole } from "./atomic"
-import { boardsIn } from "./boards"
+import { partOfChip } from "../shared/devices-format"
+import { boardsIn, partsBuilt } from "./boards"
 import { firmwareIn } from "./firmware"
 
 /** The most of a small file of the app's in a folder that is read: none is near it. */
@@ -70,14 +71,19 @@ function mapped(
   const firmware = firmwareIn(project.path).map((one) => {
     const flashed = one.flashed
     const draft = one.now ? draftOf(one.now) : null
+    const board = boardIdOf(one.board?.file)
     return {
       name: one.name,
       version: one.version,
       released: one.releases.length > 0,
       now: one.now,
       releases: one.releases.map((release) => release.version).reverse(),
-      board: boardIdOf(one.board?.file),
+      board,
       chip: one.board?.chip ?? null,
+      part: partOfChip(
+        board ? partsBuilt(project.path, board) : {},
+        one.board?.chip ?? null
+      ),
       builtFor: one.build?.revision ?? null,
       build: one.build && { ok: one.build.ok, version: one.build.version },
       flashed: flashed && { version: flashed.version, at: flashed.at },
@@ -89,6 +95,12 @@ function mapped(
           one.flashes.findLast((flash) => draftOf(flash.version) === draft)) ||
         null,
       touched: one.touched,
+      boards: one.flashes.map(({ usb, port, at, version }) => ({
+        usb,
+        port,
+        at,
+        version,
+      })),
       undecided: one.flags.filter((flag) => flag.decision === null).length,
       trouble: one.trouble,
     }

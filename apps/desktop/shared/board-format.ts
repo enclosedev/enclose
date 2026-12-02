@@ -281,6 +281,25 @@ const MODELS = [
 ]
 
 /**
+ * What each part of a built board is, by its maker's number for it, under the name it
+ * has there ({ U1: "ESP32-S3-MINI-1-N4R2" }): the parts that have one.
+ */
+export function partsOf(circuit: unknown): Record<string, string> {
+  if (!Array.isArray(circuit)) return {}
+  const parts: Record<string, string> = {}
+  for (const one of circuit.filter(isObject)) {
+    if (one.type !== "source_component" || typeof one.name !== "string")
+      continue
+    const part =
+      typeof one.manufacturer_part_number === "string"
+        ? one.manufacturer_part_number.trim()
+        : ""
+    if (part) parts[one.name] = part
+  }
+  return parts
+}
+
+/**
  * The parts on a board, by name (U1, L1), that the BOM in its Gerbers' zip lists with no
  * JLCPCB part number: which JLCPCB cannot assemble from that BOM. tscircuit gives one
  * by itself to many resistors and capacitors, and to the rest only where the board says

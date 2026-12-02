@@ -99,6 +99,11 @@ const api: CadApi = {
   map: {
     read: (projectId) => ipcRenderer.invoke(CHANNEL.mapRead, projectId),
   },
+  devices: {
+    watch: () => ipcRenderer.invoke(CHANNEL.devicesWatch),
+    rest: () => ipcRenderer.invoke(CHANNEL.devicesRest),
+    onChange: (listener) => on(CHANNEL.devicesChanged, listener),
+  },
   assembly: {
     read: (projectId) => ipcRenderer.invoke(CHANNEL.assemblyRead, projectId),
     make: (projectId, conversationId, of, manner) =>

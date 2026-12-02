@@ -38,7 +38,10 @@ class Loop {
   /** Start the watchdog, and begin each module: one that fails is tried again later. */
   void begin();
 
-  /** Tick each module once, begin again any that has not started, and feed the watchdog. */
+  /**
+   * Tick each module once, begin again any that has not started, answer where the board
+   * was asked what it runs (see start.h), and feed the watchdog.
+   */
   void tick();
 
   /** How many modules are running, of those added. */
