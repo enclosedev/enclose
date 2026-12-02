@@ -9,7 +9,7 @@
 // version: Speaker's Version 6 says how it connects to the mic, and its Version 5 may say
 // otherwise.
 import type { BoardSummary } from "./api"
-import { draftOf, versionLabel } from "./firmware-format"
+import { draftOf } from "./firmware-format"
 
 /** Where a project says how its boards connect, and how it connects to the other projects of its group. */
 export const LINKS_FILE = "enclose.links.json"
@@ -192,46 +192,43 @@ export type MapEdge = {
   within: boolean
 }
 
-/** The frame round one project's cards, with its name at the top. */
-export type MapLane = {
-  project: string
-  x: number
-  y: number
-  width: number
-  height: number
-}
-
 export type MapLayout = {
   nodes: MapNode[]
   edges: MapEdge[]
-  lanes: MapLane[]
   /** all of it, to be fitted into the view */
   box: { x: number; y: number; width: number; height: number }
 }
 
-/** How big the cards are, and how far apart. */
+/**
+ * How big the cards are, and how far apart. Each has a strip at its head that says what
+ * kind it is (`head`). A model's and a board's have a picture over a name; a firmware's
+ * has two rows (its version, 54, and when it was last written to a board, 44) over Flash
+ * (36, with 12 over and under it).
+ */
 export const CARD = {
-  width: 232,
-  height: { model: 84, board: 84, firmware: 120 } as Record<
+  width: 228,
+  head: 38,
+  height: { model: 300, board: 300, firmware: 196 } as Record<
     MapNodeKind,
     number
   >,
   /** across, from one column's cards to the next's */
   across: 96,
   /** down, from one card to the one under it */
-  down: 20,
+  down: 24,
   /** and from a board to the one under it it is joined to, for the line between them */
   joined: 72,
-  /** what a board's card has more, where it has a button under it (32, and 8 over it) */
-  asking: 40,
+  /** from one project's cards to the next's under them, for a line between to turn in */
+  apart: 96,
+  /**
+   * what a board's card has more than one with its name alone (which has 24 under the
+   * name), where it has a button under it: a line across the card 12 under the name,
+   * then the button (36) with 12 over it and 12 under
+   */
+  asking: 48,
+  /** or where it says how it stands under its name: unfinished, being built (20, 6 over) */
+  saying: 20,
 } as const
-/**
- * The frame round a project's cards: its edges, as far in all round, and its name over
- * it, outside it, a line of 20 and 8 over the frame (`name`), in the room between frames
- * (`apart`). Its corners are as round as a card's and its edge together (8 + 12), to go
- * round as one.
- */
-export const LANE = { pad: 12, head: 12, name: 28, apart: 120 } as const
 
 export const nodeId = (project: string, kind: MapNodeKind, name = "") =>
   kind === "model" ? `${project}:model` : `${project}:${kind}:${name}`
@@ -247,15 +244,14 @@ export function boardAsks(board: BoardSummary): "rebuild" | "build" | null {
 }
 
 /**
- * What a firmware's card says, line by line, under its name: only what is worth knowing.
- * First how it stands: its settings do not read, it was built for a revision of its board
- * before this one, or its last build failed. Then a change to its board for the user to
- * decide, or what the board runs: a version, by its name, or a draft from before the
- * draft was changed (newer code, not on the board yet).
- * Nothing of what has not happened yet: Flash is always there for that.
+ * What a firmware's card says, line by line, under its version and when it was last
+ * written to a board: only what is worth knowing. First how it stands: its settings do
+ * not read, it was built for a revision of its board before this one, or its last build
+ * failed. Then a change to its board for the user to decide, or that the board runs a
+ * draft from before the draft was changed (newer code, not on the board yet).
  */
 export type FirmwareLine =
-  "trouble" | "behind" | "failed" | "undecided" | "flashed" | "newer"
+  "trouble" | "behind" | "failed" | "undecided" | "newer"
 
 export function firmwareLines(
   firmware: MapFirmware,
@@ -281,32 +277,23 @@ export function firmwareLines(
     draftOf(firmware.flashed.version) !== null &&
     firmware.flashed.version !== firmware.now
   const second: FirmwareLine | null =
-    firmware.undecided > 0
-      ? "undecided"
-      : firmware.flashed
-        ? newer
-          ? "newer"
-          : "flashed"
-        : null
+    firmware.undecided > 0 ? "undecided" : newer ? "newer" : null
   return [first, second].filter((one): one is FirmwareLine => one !== null)
 }
 
 /**
- * The version a firmware's card names it by: what its code is now, a release ("v1.0.0")
- * or the draft after it ("v1.0.1 draft"), which is all a firmware never released has.
+ * The version a firmware's card names it by: what its code is now, a release ("1.0.0")
+ * or the draft after it (1.0.1, a draft), which is all a firmware never released has.
  * Null where nothing is known of it.
  */
 export function firmwareTag(
   firmware: MapFirmware
-): { text: string; draft: boolean } | null {
-  if (firmware.now)
-    return {
-      text: versionLabel(firmware.now),
-      draft: draftOf(firmware.now) !== null,
-    }
-  return firmware.released
-    ? { text: versionLabel(firmware.version), draft: false }
-    : null
+): { version: string; draft: boolean } | null {
+  if (firmware.now) {
+    const draft = draftOf(firmware.now)
+    return { version: draft ?? firmware.now, draft: draft !== null }
+  }
+  return firmware.released ? { version: firmware.version, draft: false } : null
 }
 
 /** One version of a firmware that can be written to a board. */
@@ -334,23 +321,34 @@ export const discardsTo = (firmware: MapFirmware): string | null =>
     : null
 
 /**
- * How tall a firmware's card is: its name over what it says, a line of 16 each (and 2
- * over the first, 2 between), and Flash under them (8 over it). With nothing to say, it is
- * as tall as a board's.
+ * How tall a firmware's card is: taller by what it says (a line of 20 each, 4 between,
+ * and 12 over and under them).
  */
 export const firmwareHeight = (lines: number) =>
-  CARD.height.firmware -
-  (2 - lines) * 16 -
-  (lines === 0 ? 4 : lines === 1 ? 2 : 0)
+  CARD.height.firmware + (lines > 0 ? 24 + lines * 20 + (lines - 1) * 4 : 0)
 
-/** How tall a board's card is: taller where it has a button under it. */
+/**
+ * What a board's card says under its name: that it is only roughed out, or being built;
+ * nothing where it is neither.
+ */
+export function boardSays(
+  board: BoardSummary
+): "unfinished" | "building" | null {
+  return !board.finished ? "unfinished" : board.building ? "building" : null
+}
+
+/**
+ * How tall a board's card is: taller where it has a button under its name, or says how
+ * it stands there.
+ */
 export const boardHeight = (board: BoardSummary) =>
-  CARD.height.board + (boardAsks(board) ? CARD.asking : 0)
+  CARD.height.board +
+  (boardAsks(board) ? CARD.asking : boardSays(board) ? CARD.saying : 0)
 
 /**
  * The projects in the order they are laid out, top to bottom: those the one the map is
  * opened in connects to on either side of it, the first under it, the next over it, and
- * so on, for each line to go straight to the frame beside it, through none between; and
+ * so on, for each line to go straight to the project beside it, through none between; and
  * under them the rest, as listed.
  */
 function ordered(projects: MapProject[]): MapProject[] {
@@ -378,17 +376,16 @@ function ordered(projects: MapProject[]): MapProject[] {
 }
 
 /**
- * Where everything goes. Each project is a frame of its own, one under another: its
- * model on the left, its boards in a column beside it, and each firmware beside the board
- * it runs on (one with no board, under them). A project with nothing yet has its model's
- * card, saying so. Projects connect card to card: board to board, where the link names
- * them, and otherwise model to model.
+ * Where everything goes. Each project's cards are together, one project under another:
+ * its model on the left, its boards in a column beside it, and each firmware beside the
+ * board it runs on (one with no board, under them). A project with nothing yet has its
+ * model's card, saying so. Projects connect card to card: board to board, where the link
+ * names them, and otherwise model to model.
  */
 export function laidOut(map: ProjectMap): MapLayout {
   const nodes: MapNode[] = []
   const edges: MapEdge[] = []
-  const lanes: MapLane[] = []
-  const column = (at: number) => LANE.pad + at * (CARD.width + CARD.across)
+  const column = (at: number) => at * (CARD.width + CARD.across)
   const order = ordered(map.projects)
   const lane = new Map(order.map((project, at) => [project.id, at]))
   /**
@@ -416,13 +413,12 @@ export function laidOut(map: ProjectMap): MapLayout {
         ? 1
         : 0
   }
-  // (the first frame's name over it is in the map too)
   /** How tall a firmware's card is, on its board; and cards one under another, together. */
   const tall = (firmware: MapFirmware, board: BoardSummary | null) =>
     firmwareHeight(firmwareLines(firmware, board).length)
   const stacked = (heights: number[]) =>
     heights.reduce((sum, one) => sum + one + CARD.down, 0) - CARD.down
-  let top = LANE.name
+  let top = 0
   for (const project of order) {
     const inLane: MapNode[] = []
     const place = (
@@ -444,7 +440,7 @@ export function laidOut(map: ProjectMap): MapLayout {
       inLane.push(node)
       return node
     }
-    const start = top + LANE.head
+    const start = top
     // the boards in a column, each as tall as it and the firmware beside it
     let y = start
     const boards = project.boards
@@ -504,7 +500,14 @@ export function laidOut(map: ProjectMap): MapLayout {
         why: null,
         within: false,
       })
-      let below = row.y
+      // (its firmware by the middle of it, for the line between to go straight)
+      let below =
+        row.y +
+        Math.round(
+          (row.height -
+            stacked(row.running.map((one) => tall(one, row.board)))) /
+            2
+        )
       row.running.forEach((one) => {
         const height = tall(one, row.board)
         const firmware = place("firmware", one.name, 2, below, height)
@@ -542,16 +545,8 @@ export function laidOut(map: ProjectMap): MapLayout {
         within: false,
       })
     })
-    const right = Math.max(...inLane.map((node) => node.x + node.width))
-    lanes.push({
-      project: project.id,
-      x: 0,
-      y: top,
-      width: right + LANE.pad,
-      height: bottom - top + LANE.pad,
-    })
     nodes.push(...inLane)
-    top = bottom + LANE.pad + LANE.apart
+    top = bottom + CARD.apart
   }
   // the projects connected, each pair once: as the one nearer the top says, where both do
   const there = new Set(nodes.map((node) => node.id))
@@ -578,9 +573,9 @@ export function laidOut(map: ProjectMap): MapLayout {
         within: project.id === link.to,
       })
     }
-  const width = Math.max(0, ...lanes.map((lane) => lane.x + lane.width))
-  const height = Math.max(0, ...lanes.map((lane) => lane.y + lane.height))
-  return { nodes, edges, lanes, box: { x: 0, y: 0, width, height } }
+  const width = Math.max(0, ...nodes.map((node) => node.x + node.width))
+  const height = Math.max(0, ...nodes.map((node) => node.y + node.height))
+  return { nodes, edges, box: { x: 0, y: 0, width, height } }
 }
 
 /** How lines are drawn: how far apart two leave one side of a card, and how round they turn. */
@@ -599,13 +594,11 @@ export type Route = {
  * leaving or coming into its card at a place of its own on that side, side by side in
  * the order of where they go, where a card has more than one there. What a project has in
  * it goes across, from the right of one card to the left of the next; a link goes down,
- * from the foot of the card over to the top of the one under, turning in the room
- * between them (between two projects' frames, in the middle of the room over the lower
- * one's name), and its symbol is in the middle of that turn.
+ * from the foot of the card over to the top of the one under, turning in the middle of
+ * the room between them, and its symbol is in the middle of that turn.
  */
 export function routes(layout: MapLayout): Route[] {
   const nodes = new Map(layout.nodes.map((node) => [node.id, node]))
-  const lanes = new Map(layout.lanes.map((lane) => [lane.project, lane]))
   type Side = "right" | "left" | "bottom" | "top"
   const laid = layout.edges.flatMap((edge) => {
     const a = nodes.get(edge.from)
@@ -672,11 +665,7 @@ export function routes(layout: MapLayout): Route[] {
         mid: [turn, (y0 + y1) / 2],
       }
     }
-    const [upper, lower] = [lanes.get(from.project), lanes.get(to.project)]
-    const turn =
-      upper && lower && upper !== lower
-        ? (upper.y + upper.height + lower.y - LANE.name) / 2
-        : (y0 + y1) / 2
+    const turn = (y0 + y1) / 2
     const r = Math.min(LINE.bend, Math.abs(x1 - x0) / 2, turn - y0, y1 - turn)
     const s = Math.sign(x1 - x0)
     const d =

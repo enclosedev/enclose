@@ -357,27 +357,29 @@ reads before it works on firmware.
 
 The map (Shift+M, or the button under the Inspiration Board's) shows the thing at its
 highest level, in the view's place: the project's model, the circuit boards that go in it,
-and the firmware that runs on each, as cards joined by lines. Where the project is one of
-a [group](projects.md#groups), the other projects are there too, each in a frame of its
-own with the version of it its folder holds (V6 for Version 6), and two that connect (the
-mic's board to the speaker's) are joined, with a few words of how. So are two boards of
+and the firmware that runs on each, as cards joined by lines. Each card says at its head
+what kind it is: Model, Board or Firmware. Where the project is
+one of a [group](projects.md#groups), the other projects' cards are there too, under its
+own, and two that connect (the mic's board to the speaker's) are joined, with a few words
+of how. So are two boards of
 one project that are wired together. In the middle of each such line is a symbol for what
 joins them: a wire, Bluetooth, Wi-Fi, another radio, USB, or one thing fitted to the
 other; all of them are drawn in dots. Hold the pointer on the symbol to read how. The
 agent writes these down when things come to connect, or the first time it works in a
 project where they already do, in the folder of the project it is at work on.
 
-- A board's card has its picture and its revision, and says nothing more where it is ready
-  to order. Where it has changed since it was built it has **Rebuild**, and where it has
-  never been built **Build**, each asking the agent; a rough board has the **Unfinished**
-  tag. A firmware's has the version its code is: a release (**v1.0.0**), or, where it
-  has been changed since, the draft after it (**v1.0.1 draft**, fainter), which is all a
-  firmware not yet released has. It says only what is worth knowing, in a line or two: a
-  build that failed, any board change it waits on you to decide, and what the board
-  runs, **v1.0.0 on the board** (and since when), or **Newer code not on the board yet**
-  where the draft has changed since it was written to it. Where the board has moved on
-  since the firmware was built for it, it says so. Nothing is said of what has not
-  happened yet: Flash is always there for that.
+- A model's card has its picture and its name, and the version of the project its
+  folder holds (V6 for Version 6). A board's has its picture, its name and its revision,
+  and says nothing more where it is ready to order. Where it has changed since it was
+  built it has **Rebuild**, and where it has never been built **Build**, each asking the
+  agent; a rough board has the **Unfinished** tag.
+- A firmware's card has its **Version**, the one its code is: a release (**1.0.0**), or,
+  where it has been changed since, the draft after it (**1.0.1 draft**), which is all a
+  firmware not yet released has. Under it is when it was **Last flashed**, with the
+  version on the board where that is another (**v1.0.0 · 2d ago**). Then only what is
+  worth knowing, a line each: a build that failed, any board change it waits on you to
+  decide, that the board has moved on since the firmware was built for it, or **Newer
+  code not on the board** where the draft has changed since it was written to it.
 - **Flash** on a firmware asks the agent, in your name, to write it to the board that is
   plugged in: the version the card names. It is there whether or not a board is: the
   agent finds the board, a new one never written to as well, and says so where none is

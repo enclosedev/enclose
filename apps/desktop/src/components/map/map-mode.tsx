@@ -1,9 +1,9 @@
 // The project map: the thing at its highest level, as cards joined by lines (see
-// shared/map-format.ts). Each project of the group is a frame of its own, with its name
-// and the version of it its folder holds: in it the model, the circuit boards that go in
-// the model, and the firmware that runs on each board, with the firmware's own version.
-// Projects that connect, such as a speaker and the mic that plugs into it, are joined
-// board to board, with a few words of how.
+// shared/map-format.ts), on plain ground. Each card says at its head what kind it is, on
+// a strip of grey: a project's model, with the version of the project its folder
+// holds; the circuit boards that go in the model; and the firmware that runs on each
+// board, with the firmware's own version. Projects that connect, such as a speaker and
+// the mic that plugs into it, are joined board to board, with a few words of how.
 //
 // It has the view's place, as the inspiration board does, and moves as that does: fingers
 // across a trackpad or a drag move over it, a pinch or a wheel zooms on the place under
@@ -19,6 +19,7 @@ import * as React from "react"
 import { cn } from "cn"
 import {
   BluetoothIcon,
+  ArrowUpRightIcon,
   BoxIcon,
   CableIcon,
   ChevronDownIcon,
@@ -27,15 +28,16 @@ import {
   LinkIcon,
   PuzzleIcon,
   RadioIcon,
-  TriangleAlertIcon,
   UsbIcon,
   WifiIcon,
 } from "lucide-react"
 
 import type { BoardSummary } from "@shared/api"
-import { versionLabel } from "@shared/firmware-format"
+import { draftOf } from "@shared/firmware-format"
 import {
   boardAsks,
+  boardSays,
+  CARD,
   discardsTo,
   firmwareLines,
   firmwareTag,
@@ -49,13 +51,13 @@ import {
   type MapFirmware,
   type MapLayout,
   type MapNode,
+  type MapNodeKind,
   type MapProject,
   type ProjectMap,
   type Via,
 } from "@shared/map-format"
 import { BoardIcon } from "@/components/icons"
 import { UnfinishedBadge } from "@/components/pcb/board-steps"
-import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -80,9 +82,8 @@ import { useModelPicture } from "./model-picture"
 
 /** What floats over the map, kept clear: its title, the buttons down the right. */
 const EDGES: Edges = { top: 64, right: 72, bottom: 72, left: 24 }
-/** The ground the map is drawn on: what a link's symbol between projects stands on too. */
-const GROUND =
-  "bg-white dark:bg-[color-mix(in_srgb,var(--user-message),black_35%)]"
+/** The ground the map is drawn on, plain: what a link's symbol stands on too. */
+const GROUND = "bg-[#f3f3f3] dark:bg-[#0e0e0e]"
 /** How often it is read again while it is up, ms. */
 const READ_EVERY_MS = 4000
 /** How far a press has to go, in pixels, before it is a drag and no longer a click. */
@@ -332,16 +333,16 @@ function Drawn({ projectId, map }: { projectId: string; map: ProjectMap }) {
     if (!press || press.moved || event.button !== 0) return
     // what is under the pointer: the press held it, so the event says the map was let go
     const under = document.elementFromPoint(event.clientX, event.clientY)
-    const card = under?.closest<HTMLElement>("[data-node], [data-lane]")
-    if (card) open(card.dataset.node ?? null, card.dataset.lane ?? null)
+    const card = under?.closest<HTMLElement>("[data-node]")
+    if (card) open(card.dataset.node ?? null)
   }
 
   const setView = useStore((state) => state.setView)
   const activate = useStore((state) => state.activate)
   /** Go to what was clicked: the model, a board in PCB mode, or another project's map. */
-  const open = (node: string | null, lane: string | null) => {
+  const open = (node: string | null) => {
     const laid = layout.nodes.find((one) => one.id === node)
-    const project = laid?.project ?? lane
+    const project = laid?.project
     if (!project) return
     if (project !== projectId) {
       activate(project)
@@ -354,11 +355,10 @@ function Drawn({ projectId, map }: { projectId: string; map: ProjectMap }) {
       setView({ board: laid.id.slice(nodeId(project, "board").length) })
   }
 
-  const projects = new Map(map.projects.map((one) => [one.id, one]))
   return (
     <div
       ref={stage}
-      className="absolute inset-0 touch-none bg-[radial-gradient(circle,color-mix(in_srgb,var(--foreground)_10%,transparent)_0.5px,transparent_0.9px)] bg-size-[16px_16px] select-none"
+      className="absolute inset-0 touch-none select-none"
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
@@ -370,19 +370,9 @@ function Drawn({ projectId, map }: { projectId: string; map: ProjectMap }) {
       }}
     >
       <div ref={world} className="absolute top-0 left-0 origin-top-left">
-        {layout.lanes.map((lane) => {
-          const project = projects.get(lane.project)
-          return (
-            project && (
-              <Lane
-                key={lane.project}
-                lane={lane}
-                project={project}
-                layout={layout}
-              />
-            )
-          )
-        })}
+        {map.projects.map((project) => (
+          <Cards key={project.id} project={project} layout={layout} />
+        ))}
         <Lines layout={layout} />
       </div>
       {map.projects.length === 1 &&
@@ -396,59 +386,44 @@ function Drawn({ projectId, map }: { projectId: string; map: ProjectMap }) {
   )
 }
 
-/** A project's frame: its name and version over its cards, and the cards. */
-function Lane({
-  lane,
+/** One project's cards: its model, its boards and their firmware. */
+function Cards({
   project,
   layout,
 }: {
-  lane: MapLayout["lanes"][number]
   project: MapProject
   layout: MapLayout
 }) {
   const pictures = useBoardPictures(project.id, project.boards)
-  const nodes = layout.nodes.filter((node) => node.project === project.id)
-  return (
-    <>
-      <div
-        data-lane={project.here ? undefined : project.id}
-        className={cn(
-          // frosted, as the sidebar's cards are, over the ground's dots: and under the
-          // lines between the cards (-z-10), for them not to be frosted with it
-          "glass absolute -z-20 rounded-[20px] border bg-sidebar-accent/45",
-          project.here
-            ? "border-foreground/8"
-            : "cursor-pointer border-dashed border-foreground/8 hover:border-foreground/20"
-        )}
-        style={{
-          left: lane.x,
-          top: lane.y,
-          width: lane.width,
-          height: lane.height,
-        }}
-      >
-        {/* its name over it, outside it, and its version at the other end */}
-        <div className="absolute inset-x-1 bottom-full mb-2 flex h-5 items-center justify-between gap-2 text-sm">
-          <span className="truncate font-medium">{project.name}</span>
-          {project.version && <Tag>{project.version}</Tag>}
-        </div>
-      </div>
-      {nodes.map((node) => (
-        <Card key={node.id} node={node} project={project} pictures={pictures} />
-      ))}
-    </>
-  )
+  return layout.nodes
+    .filter((node) => node.project === project.id)
+    .map((node) => (
+      <Card key={node.id} node={node} project={project} pictures={pictures} />
+    ))
 }
 
-/** A small tag beside a name: a version, a revision. */
+/** What each kind of card is called at its head, and its symbol there. */
+const KIND: Record<MapNodeKind, { label: string; icon: React.ReactNode }> = {
+  model: { label: "Model", icon: <BoxIcon /> },
+  board: { label: "Board", icon: <BoardIcon /> },
+  firmware: { label: "Firmware", icon: <CpuIcon /> },
+}
+/**
+ * A card's head, the same on every kind: a strip of grey a little off the card's own
+ * colour (`--head`: near black in the dark, near white in the light), under words and a
+ * symbol that stand out on it (`--head-words`). While the pointer is on the card, the
+ * strip is a little further off: lighter in the dark, darker in the light.
+ */
+const HEAD =
+  "[--head:#f0f0f0] [--head-words:black] hover:[--head:#e2e2e2] dark:[--head:#171717] dark:[--head-words:white] dark:hover:[--head:#272727]"
+
+/** A pill in a card: a version, a revision. */
 function Tag({
   children,
-  strong = false,
   title,
   className,
 }: {
   children: React.ReactNode
-  strong?: boolean
   title?: string
   className?: string
 }) {
@@ -456,10 +431,7 @@ function Tag({
     <span
       title={title}
       className={cn(
-        "inline-flex h-5 shrink-0 items-center rounded-md px-1.5 text-[11px] font-medium tabular-nums",
-        strong
-          ? "bg-foreground text-background"
-          : "bg-foreground/8 text-foreground/70",
+        "inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-foreground/8 px-2.5 text-xs font-medium tabular-nums dark:bg-[#232323]",
         className
       )}
     >
@@ -468,7 +440,11 @@ function Tag({
   )
 }
 
-/** One card: the model, a board, or a firmware. */
+/** What a card asks the agent with, in the user's name: a button the width of the card. */
+const ASK =
+  "inline-flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-full border border-foreground/10 bg-foreground/5 text-sm font-medium outline-none transition-colors select-none hover:bg-foreground/10 focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:border-[#2b2b2b] dark:bg-[#1e1e1e] dark:hover:bg-[#2a2a2a] [&_svg]:size-4 [&_svg]:shrink-0"
+
+/** One card: the model, a board, or a firmware, with what kind it is at its head. */
 function Card({
   node,
   project,
@@ -488,12 +464,15 @@ function Card({
       ? project.firmware.find((one) => one.name === name)
       : undefined
   const opens = !project.here || node.kind !== "firmware"
+  const kind = KIND[node.kind]
   return (
     <div
       data-node={node.id}
       className={cn(
-        "absolute flex flex-col overflow-hidden rounded-lg bg-background p-3 shadow-sm ring-1 ring-foreground/10 dark:bg-[color-mix(in_srgb,var(--sidebar),var(--foreground)_2.6%)]",
-        opens && "cursor-pointer hover:ring-foreground/30"
+        "absolute flex flex-col overflow-hidden rounded-[10px] bg-white text-foreground shadow-sm ring-1 ring-foreground/10 dark:bg-black dark:ring-transparent",
+        opens &&
+          "cursor-pointer hover:ring-foreground/20 dark:hover:ring-foreground/10",
+        HEAD
       )}
       style={{
         left: node.x,
@@ -502,6 +481,19 @@ function Card({
         height: node.height,
       }}
     >
+      {/* what kind it is: a firmware's own name, where the pointer is on it */}
+      <div
+        title={firmware?.name}
+        className="flex shrink-0 items-center justify-between px-3.5 text-xs font-medium transition-colors duration-150 motion-reduce:transition-none [&_svg]:size-3.5"
+        style={{
+          height: CARD.head,
+          color: "var(--head-words)",
+          background: "var(--head)",
+        }}
+      >
+        {kind.label}
+        {kind.icon}
+      </div>
       {node.kind === "model" ? (
         <ModelCard project={project} />
       ) : board ? (
@@ -523,47 +515,75 @@ function Card({
   )
 }
 
-/** What kind of card it is, over what it is called. */
-/** The model: its name, and in the corner the symbol for what it is. */
+/**
+ * What a model's card and a board's have under their head: a tag in the corner, a
+ * picture, and under it the name, in the same place on every card. What a card has more
+ * goes under the name, and the card is as much taller.
+ */
+function Pictured({
+  tag,
+  picture,
+  blank,
+  name,
+  faint = false,
+  children,
+}: {
+  tag?: React.ReactNode
+  picture: string | undefined
+  /** what stands in for the picture, where there is none yet */
+  blank: React.ReactNode
+  name: string
+  faint?: boolean
+  children?: React.ReactNode
+}) {
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col items-center px-3.5">
+      {tag && <div className="absolute top-5 right-[18px]">{tag}</div>}
+      {/* all of it, not cropped: as the view opens on a model, as a board is listed */}
+      <div className="flex h-[218px] w-full shrink-0 items-center justify-center pt-9">
+        {picture ? (
+          <img
+            src={picture}
+            alt=""
+            draggable={false}
+            className="h-[170px] w-full object-contain"
+          />
+        ) : (
+          <span className="text-foreground/30 [&_svg]:size-7">{blank}</span>
+        )}
+      </div>
+      <span
+        className={cn(
+          "h-5 max-w-full truncate text-sm leading-5 font-medium",
+          faint && "text-foreground/45"
+        )}
+      >
+        {name}
+      </span>
+      {children}
+    </div>
+  )
+}
+
+/** The model: the version of the project its folder holds, its picture, and its name. */
 function ModelCard({ project }: { project: MapProject }) {
   const listed = useStore((state) =>
     state.projects.find((one) => one.id === project.id)
   )
   const picture = useModelPicture(listed)
   return (
-    <div className="flex min-w-0 items-center gap-3">
-      {/* all of it, as the view opens on it, drawn again as it changes */}
-      <div className="relative size-15 shrink-0 overflow-hidden rounded-sm">
-        {picture ? (
-          <img
-            src={picture}
-            alt=""
-            draggable={false}
-            className="absolute inset-1 size-[calc(100%-0.5rem)] object-contain"
-          />
-        ) : (
-          <BoxIcon className="absolute top-1/2 left-1/2 size-5 -translate-1/2 text-foreground/40" />
-        )}
-      </div>
-      {/* what it is, in the card's corner, as on a board's */}
-      <BoxIcon
-        aria-label="Model"
-        className="absolute top-3 right-3 size-3.5 text-foreground/50"
-      />
-      <span
-        className={cn(
-          "truncate pr-4 text-sm font-medium",
-          !project.model && "text-foreground/45"
-        )}
-      >
-        {project.model ?? "No model yet"}
-      </span>
-    </div>
+    <Pictured
+      tag={project.version && <Tag>{project.version}</Tag>}
+      picture={picture ?? undefined}
+      blank={<BoxIcon />}
+      name={project.model ?? "No model yet"}
+      faint={!project.model}
+    />
   )
 }
 
 /**
- * A board: its picture, its name and revision, and what is to be done about it, if
+ * A board: its revision, its picture and its name, and what is to be done about it, if
  * anything. A board built as it is says nothing more: it is ready. One changed since it
  * was built has Rebuild, and one never built has Build, each asking the agent in your
  * name; while it builds it says how far it has got. One only roughed out so far has the
@@ -588,69 +608,52 @@ function BoardCard({
     how(project.id, board.id)
   }
   const asks = boardAsks(board)
+  const says = boardSays(board)
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <div className="flex min-w-0 items-center gap-3">
-        {/* the whole board, not cropped, as tall as the card leaves: as far in all round */}
-        <div className="relative size-15 shrink-0 overflow-hidden rounded-sm">
-          {picture ? (
-            <img
-              src={picture}
-              alt=""
-              draggable={false}
-              className="absolute inset-1 size-[calc(100%-0.5rem)] object-contain"
-            />
-          ) : (
-            <BoardIcon className="absolute top-1/2 left-1/2 size-5 -translate-1/2 text-foreground/40" />
-          )}
+    <Pictured
+      tag={board.revision && <Tag>Rev {board.revision}</Tag>}
+      picture={picture}
+      blank={<BoardIcon />}
+      name={board.name}
+    >
+      {asks ? (
+        // under a line from edge to edge of the card, as a firmware's rows are parted
+        <div className="-mx-3.5 mt-3 self-stretch border-t border-foreground/10 px-3.5 pt-3 dark:border-[#232323]">
+          <button
+            type="button"
+            className={cn(ASK, "w-full")}
+            title={
+              asks === "rebuild"
+                ? "It has changed since it was built: have your agent build it again, for its 3D model and Gerbers to be of it as it is"
+                : "Its circuit is written, but it has not been laid out yet: have your agent lay it out, route it, and make its 3D model and Gerbers"
+            }
+            onClick={asking(asks === "rebuild" ? rebuildBoard : buildBoard)}
+          >
+            {asks === "rebuild" ? "Rebuild" : "Build"}
+            <ArrowUpRightIcon />
+          </button>
         </div>
-        {/* what it is, in the card's corner, as on the model's */}
-        <BoardIcon
-          aria-label="Circuit board"
-          className="absolute top-3 right-3 size-3.5 text-foreground/50"
-        />
-        <div className="flex min-w-0 flex-col items-start gap-1.5 pr-4">
-          <div className="flex max-w-full min-w-0 items-center gap-1.5">
-            <span className="truncate text-sm font-medium">{board.name}</span>
-            {board.revision && <Tag>Rev {board.revision}</Tag>}
-          </div>
-          {!board.finished ? (
-            <UnfinishedBadge />
-          ) : (
-            board.building && (
-              <span className="truncate text-[11px] text-foreground/50">
-                {board.building.stage === "routing" &&
-                board.building.progress !== null
-                  ? `Routing · ${Math.round(board.building.progress * 100)}%`
-                  : "Building"}
-              </span>
-            )
-          )}
-        </div>
-      </div>
-      {/* what it asks, the width of the card under it (the card is as much taller) */}
-      {asks && (
-        <Button
-          size="sm"
-          className="w-full"
-          title={
-            asks === "rebuild"
-              ? "It has changed since it was built: have your agent build it again, for its 3D model and Gerbers to be of it as it is"
-              : "Its circuit is written, but it has not been laid out yet: have your agent lay it out, route it, and make its 3D model and Gerbers"
-          }
-          onClick={asking(asks === "rebuild" ? rebuildBoard : buildBoard)}
-        >
-          {asks === "rebuild" ? "Rebuild" : "Build"}
-        </Button>
+      ) : says === "unfinished" ? (
+        <UnfinishedBadge className="mt-1.5" />
+      ) : (
+        says === "building" && (
+          <span className="mt-1.5 h-5 truncate text-xs leading-5 text-foreground/50">
+            {board.building?.stage === "routing" &&
+            board.building.progress !== null
+              ? `Routing · ${Math.round(board.building.progress * 100)}%`
+              : "Building"}
+          </span>
+        )
       )}
-    </div>
+    </Pictured>
   )
 }
 
 /**
- * A firmware: the version its code is, a release or the draft after it, what is worth
- * knowing of it (see `firmwareLines`), and Flash, always: of that version, or of another
- * chosen beside it, where it has more than one. A draft is given up there too.
+ * A firmware: the version its code is, a release or the draft after it; when a board was
+ * last written with it; what else is worth knowing of it (see `firmwareLines`); and
+ * Flash, always: of that version, or of another chosen beside it, where it has more than
+ * one. A draft is given up there too.
  */
 function FirmwareCard({
   firmware,
@@ -664,78 +667,35 @@ function FirmwareCard({
   const now = useNow()
   const flash = useStore((state) => state.flash)
   const discardDraft = useStore((state) => state.discardDraft)
-  const flashed = firmware.flashed && Date.parse(firmware.flashed.at)
   const tag = firmwareTag(firmware)
   const choices = flashChoices(firmware)
   const back = discardsTo(firmware)
   /** whether giving the draft up was asked once: it is given up when asked again */
   const [sure, setSure] = React.useState(false)
-  const said = (line: FirmwareLine) => {
-    switch (line) {
-      case "trouble":
-        return (
-          <Said key={line} icon={<TriangleAlertIcon />} warn>
-            Its settings do not read
-          </Said>
-        )
-      case "behind":
-        return (
-          <Said key={line} icon={<CircleAlertIcon />} warn>
-            Built for rev {firmware.builtFor}, not {board?.revision}
-          </Said>
-        )
-      case "failed":
-        return (
-          <Said key={line} icon={<TriangleAlertIcon />} warn>
-            The last build failed
-          </Said>
-        )
-      case "undecided":
-        return (
-          <Said key={line} icon={<CircleAlertIcon />} warn>
-            {firmware.undecided === 1
-              ? "1 board change to decide"
-              : `${firmware.undecided} board changes to decide`}
-          </Said>
-        )
-      case "flashed":
-        return (
-          firmware.flashed &&
-          flashed && (
-            <Said key={line} title={`Version ${firmware.flashed.version}`}>
-              {versionLabel(firmware.flashed.version)} on the board ·{" "}
-              {ago(flashed, now) === "now"
-                ? "just now"
-                : `${ago(flashed, now)} ago`}
-            </Said>
-          )
-        )
-      case "newer":
-        return (
-          firmware.flashed && (
-            <Said
-              key={line}
-              title={`On the board: ${firmware.flashed.version}. The draft now: ${firmware.now}`}
-            >
-              Newer code not on the board yet
-            </Said>
-          )
-        )
-    }
-  }
   const lines = firmwareLines(firmware, board)
+  const said: Record<FirmwareLine, { text: string; title?: string }> = {
+    trouble: { text: "Settings do not read" },
+    behind: {
+      text: `Built for rev ${firmware.builtFor}, not ${board?.revision}`,
+    },
+    failed: { text: "Last build failed" },
+    undecided: {
+      text:
+        firmware.undecided === 1
+          ? "1 board change to decide"
+          : `${firmware.undecided} board changes to decide`,
+    },
+    newer: {
+      text: "Newer code not on the board",
+      title: `On the board: ${firmware.flashed?.version}. The draft now: ${firmware.now}`,
+    },
+  }
   return (
     <>
-      {/* what it is, in the card's corner, as on a model's and a board's */}
-      <CpuIcon
-        aria-label="Firmware"
-        className="absolute top-3 right-3 size-3.5 text-foreground/50"
-      />
-      <div className="flex max-w-full min-w-0 items-center gap-1.5 pr-4">
-        <span className="truncate text-sm font-medium">{firmware.name}</span>
+      <div className="flex h-[54px] shrink-0 items-center justify-between gap-2 border-b border-foreground/10 px-3.5 text-sm dark:border-[#232323]">
+        <span>Version</span>
         {tag && (
           <Tag
-            strong={!tag.draft}
             title={
               tag.draft
                 ? firmware.released
@@ -744,19 +704,39 @@ function FirmwareCard({
                 : "Released"
             }
           >
-            {tag.text}
+            {tag.version}
+            {tag.draft && <span className="text-foreground/50">draft</span>}
           </Tag>
         )}
       </div>
+      <div className="flex h-11 shrink-0 items-center justify-between gap-2 px-3.5 text-sm">
+        <span className="shrink-0">Last flashed</span>
+        <LastFlashed firmware={firmware} now={now} />
+      </div>
       {lines.length > 0 && (
-        <div className="mt-0.5 flex min-w-0 flex-col gap-0.5 text-[11px] leading-4 text-foreground/50">
-          {lines.map(said)}
+        <div className="flex shrink-0 flex-col gap-1 border-t border-foreground/10 px-3.5 py-3 text-sm dark:border-[#232323]">
+          {lines.map((line) => (
+            <span
+              key={line}
+              title={said[line].title}
+              className={cn(
+                "flex h-5 min-w-0 items-center gap-2 [&_svg]:size-4 [&_svg]:shrink-0",
+                line === "newer"
+                  ? "text-foreground/60"
+                  : "text-amber-600 dark:text-[#ffc600]"
+              )}
+            >
+              <CircleAlertIcon />
+              <span className="truncate">{said[line].text}</span>
+            </span>
+          ))}
         </div>
       )}
-      <div className="mt-auto flex gap-1 pt-2">
-        <Button
-          size="sm"
-          className="min-w-0 flex-1"
+      {/* under a line from edge to edge, as a board's button is */}
+      <div className="mt-auto flex gap-1.5 border-t border-foreground/10 px-3.5 py-3 dark:border-[#232323]">
+        <button
+          type="button"
+          className={cn(ASK, "flex-1")}
           title={
             choices[0]
               ? `Have your agent write ${label(choices[0])} to the board plugged in: one never written to as well`
@@ -766,15 +746,17 @@ function FirmwareCard({
             flash(project.id, firmware.name, firmware.board, choices[0])
           }
         >
-          Flash
-        </Button>
+          {lines.includes("failed") ? "Flash again" : "Flash"}
+          <ArrowUpRightIcon />
+        </button>
         {/* another version of it, or its draft given up: only where there is either */}
         {(choices.length > 1 || back) && (
           <DropdownMenu onOpenChange={(open) => !open && setSure(false)}>
             <DropdownMenuTrigger
               render={
-                <Button
-                  size="icon-sm"
+                <button
+                  type="button"
+                  className={cn(ASK, "w-9 shrink-0")}
                   aria-label="Flash another version, or discard the draft"
                   title="Flash another version, or discard the draft"
                 />
@@ -823,34 +805,42 @@ function FirmwareCard({
   )
 }
 
-/** A version that can be written to a board, as its card says it. */
-const label = (choice: FlashChoice) =>
-  choice.draft ? `v${choice.version} draft` : `v${choice.version}`
-
-function Said({
-  icon,
-  warn = false,
-  title,
-  children,
+/**
+ * When a firmware was last written to a board: and which version, where that is not the
+ * one its card names (a release under a draft, a draft given up since).
+ */
+function LastFlashed({
+  firmware,
+  now,
 }: {
-  icon?: React.ReactNode
-  warn?: boolean
-  title?: string
-  children: React.ReactNode
+  firmware: MapFirmware
+  now: number
 }) {
+  const flashed = firmware.flashed
+  const at = flashed ? Date.parse(flashed.at) : NaN
+  if (!flashed || !Number.isFinite(at))
+    return <span className="text-foreground/45">Never</span>
+  const when = ago(at, now) === "now" ? "just now" : `${ago(at, now)} ago`
+  const draft = draftOf(flashed.version)
+  // (a draft from before the draft was changed is said under it, as newer code)
+  const other =
+    firmware.now === null ||
+    flashed.version === firmware.now ||
+    (draft !== null && draft === draftOf(firmware.now))
+      ? null
+      : draft !== null
+        ? "draft"
+        : `v${flashed.version}`
   return (
-    <span
-      title={title}
-      className={cn(
-        "flex min-w-0 items-center gap-1 [&>svg]:size-3 [&>svg]:shrink-0",
-        warn && "text-amber-600 dark:text-amber-400"
-      )}
-    >
-      {icon}
-      <span className="truncate">{children}</span>
+    <span className="truncate" title={`Version ${flashed.version}`}>
+      {other ? `${other} · ${when}` : when}
     </span>
   )
 }
+
+/** A version that can be written to a board, as its menu says it. */
+const label = (choice: FlashChoice) =>
+  choice.draft ? `v${choice.version} draft` : `v${choice.version}`
 
 /** How big the dot at each end of a line is: its radius. */
 const DOT = 2
@@ -929,9 +919,8 @@ function Joint({ edge, at }: { edge: MapEdge; at: [number, number] }) {
       <div
         className={cn(
           "peer pointer-events-auto flex size-8 shrink-0 items-center justify-center rounded-full text-foreground/80 transition-colors hover:text-foreground [&>svg]:size-4",
-          // between projects, on the ground, in a circle of it that the line stops at;
-          // between two boards of one project, on the line as it is
-          !edge.within && GROUND
+          // on the ground, in a circle of it that the line stops at
+          GROUND
         )}
       >
         {via?.icon ?? <LinkIcon />}
@@ -939,7 +928,7 @@ function Joint({ edge, at }: { edge: MapEdge; at: [number, number] }) {
       {said && (
         <span
           ref={words}
-          className="w-max max-w-64 rounded-2xl bg-foreground px-2.5 py-1 text-xs text-balance text-background opacity-0 shadow-sm transition-opacity duration-150 peer-hover:opacity-100 motion-reduce:transition-none"
+          className="w-max max-w-64 rounded-lg bg-foreground px-3 py-2 text-xs leading-[1.45] text-balance text-background opacity-0 shadow-sm transition-opacity duration-150 peer-hover:opacity-100 motion-reduce:transition-none"
         >
           {said}
         </span>

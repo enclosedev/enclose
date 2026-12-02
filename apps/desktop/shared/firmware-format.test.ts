@@ -5,7 +5,6 @@ import {
   compareVersions,
   draftOf,
   nextVersion,
-  versionLabel,
   decided,
   doneSince,
   readBuild,
@@ -216,7 +215,5 @@ describe("a draft", () => {
     expect(draftOf("1.4.1-dev+3f2a9c1b")).toBe("1.4.1")
     expect(draftOf("1.4.1")).toBeNull()
     expect(draftOf("2.0.0-rc.1")).toBeNull()
-    expect(versionLabel("1.4.1-dev+3f2a9c1b")).toBe("v1.4.1 draft")
-    expect(versionLabel("1.4.0")).toBe("v1.4.0")
   })
 })

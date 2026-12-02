@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest"
 import type { BoardSummary } from "./api"
 import {
   boardAsks,
+  boardHeight,
   boardIdOf,
+  boardSays,
   discardsTo,
   firmwareHeight,
   firmwareLines,
@@ -11,7 +13,6 @@ import {
   flashChoices,
   CARD,
   LINE,
-  LANE,
   laidOut,
   linkProblem,
   nodeId,
@@ -156,9 +157,16 @@ const project = (id: string, given: Partial<MapProject> = {}): MapProject => ({
   ...given,
 })
 
+/** The projects of a map as they stand, from the top down: by where each one's model is. */
+const downward = (nodes: { kind: string; project: string; y: number }[]) =>
+  nodes
+    .filter((node) => node.kind === "model")
+    .sort((a, b) => a.y - b.y)
+    .map((node) => node.project)
+
 describe("laidOut", () => {
   it("lays a project out as its model, its boards beside it, and each board's firmware beside that", () => {
-    const { nodes, edges, lanes } = laidOut({
+    const { nodes, edges, box } = laidOut({
       group: null,
       projects: [
         project("speaker", {
@@ -174,7 +182,8 @@ describe("laidOut", () => {
     const runs = at(nodeId("speaker", "firmware", "main"))
     expect(main.x).toBeGreaterThan(model.x)
     expect(runs.x).toBeGreaterThan(main.x)
-    expect(runs.y).toBe(main.y - (runs.height - main.height) / 2)
+    // by the middle of its board, for the line between them to go straight
+    expect(runs.y + runs.height / 2).toBe(main.y + main.height / 2)
     // one with no board stands under the boards, and runs on the thing itself
     const loose = at(nodeId("speaker", "firmware", "tool"))
     expect(loose.y).toBeGreaterThan(at(nodeId("speaker", "board", "led")).y)
@@ -184,23 +193,17 @@ describe("laidOut", () => {
       ["inside", model.id, nodeId("speaker", "board", "led")],
       ["runs", model.id, loose.id],
     ])
-    expect(lanes).toHaveLength(1)
-    // all of it inside its frame
+    // all of it in the map, from its corner, with no frame round it
+    expect(Math.min(...nodes.map((node) => node.x))).toBe(0)
+    expect(Math.min(...nodes.map((node) => node.y))).toBe(0)
     for (const node of nodes) {
-      expect(node.x + node.width).toBeLessThanOrEqual(
-        lanes[0].x + lanes[0].width
-      )
-      expect(node.y).toBeGreaterThanOrEqual(lanes[0].y)
-      expect(node.y + node.height).toBeLessThanOrEqual(
-        lanes[0].y + lanes[0].height
-      )
+      expect(node.x + node.width).toBeLessThanOrEqual(box.width)
+      expect(node.y + node.height).toBeLessThanOrEqual(box.height)
     }
-    // and its name over it, in the map too
-    expect(lanes[0].y).toBe(LANE.name)
   })
 
   it("puts the project it is opened in first, the ones it connects to next, and joins them once", () => {
-    const { nodes, edges, lanes } = laidOut({
+    const { nodes, edges } = laidOut({
       group: "AI Speaker",
       projects: [
         project("stand"),
@@ -231,11 +234,17 @@ describe("laidOut", () => {
         }),
       ],
     })
-    expect(lanes.map((lane) => lane.project)).toEqual([
-      "speaker",
-      "mic",
-      "stand",
-    ])
+    expect(downward(nodes)).toEqual(["speaker", "mic", "stand"])
+    // each project's cards under the last's, with room for a line between to turn in
+    const models = nodes.filter((node) => node.kind === "model")
+    const foot = Math.max(
+      ...nodes
+        .filter((node) => node.project === "speaker")
+        .map((node) => node.y + node.height)
+    )
+    expect(models.find((node) => node.project === "mic")!.y).toBe(
+      foot + CARD.apart
+    )
     const links = edges.filter((edge) => edge.kind === "link")
     expect(links).toEqual([
       expect.objectContaining({
@@ -253,8 +262,8 @@ describe("laidOut", () => {
     )
   })
 
-  it("puts a second project it connects to over it, for neither line to cross the other's frame", () => {
-    const { lanes } = laidOut({
+  it("puts a second project it connects to over it, for neither line to cross the other's cards", () => {
+    const { nodes } = laidOut({
       group: "AI Speaker",
       projects: [
         project("speaker", {
@@ -275,12 +284,7 @@ describe("laidOut", () => {
         project("clip"),
       ],
     })
-    expect(lanes.map((lane) => lane.project)).toEqual([
-      "clip",
-      "speaker",
-      "mic",
-      "stand",
-    ])
+    expect(downward(nodes)).toEqual(["clip", "speaker", "mic", "stand"])
   })
 
   it("joins model to model where a link names no board, or one that is not there", () => {
@@ -331,6 +335,12 @@ describe("laidOut", () => {
     ])
     expect(boardAsks(changed)).toBe("rebuild")
     expect(boardAsks({ ...changed, finished: false })).toBeNull()
+    // or says how it stands under its name: only roughed out, or being built
+    expect(boardSays(board("main"))).toBeNull()
+    expect(boardSays({ ...board("main"), finished: false })).toBe("unfinished")
+    expect(boardHeight({ ...board("main"), finished: false })).toBe(
+      CARD.height.board + CARD.saying
+    )
   })
 
   it("joins two boards of a project wired together, standing them apart for the line", () => {
@@ -368,7 +378,7 @@ describe("laidOut", () => {
 })
 
 describe("routes", () => {
-  it("draws each line on its own, square with round corners, and a link's turn between frames", () => {
+  it("draws each line on its own, square with round corners, and a link's turn between its cards", () => {
     const layout = laidOut({
       group: "AI Speaker",
       projects: [
@@ -397,12 +407,12 @@ describe("routes", () => {
     // the two leave the model's card apart, the one going up over the other
     expect(toLed.ends[0][1]).toBe(toMain.ends[0][1] - LINE.apart)
     expect(toLed.d).toMatch(/Q/)
-    // the link turns in the room between the frames, over the mic's name
+    // the link turns in the middle of the room between the two boards it joins
     const link = drawn.find((one) => one.edge.kind === "link")!
-    const [speaker, mic] = layout.lanes
-    expect(link.mid[1]).toBe(
-      (speaker.y + speaker.height + mic.y - LANE.name) / 2
-    )
+    const node = (id: string) => layout.nodes.find((one) => one.id === id)!
+    const main = node(nodeId("speaker", "board", "main"))
+    const mic = node(nodeId("mic", "board", "mic"))
+    expect(link.mid[1]).toBe((main.y + main.height + mic.y) / 2)
   })
 })
 
@@ -410,7 +420,7 @@ describe("firmwareLines", () => {
   it("says only what is worth knowing, and the card is as tall as that", () => {
     const none = firmware("main", "main")
     expect(firmwareLines(none, board("main"))).toEqual([])
-    // a draft, with the release on the board: said as it is, not as behind
+    // a draft, with the release on the board: nothing to say, the card says which
     const drafted = {
       ...none,
       version: "1.2.0",
@@ -418,44 +428,28 @@ describe("firmwareLines", () => {
       build: { ok: true, version: "1.2.1-dev+abc" },
       flashed: { version: "1.2.0", at: "2026-11-28T10:00:00Z" },
     }
-    expect(firmwareLines(drafted, board("main"))).toEqual(["flashed"])
+    expect(firmwareLines(drafted, board("main"))).toEqual([])
     // the draft on the board, as it is now
-    expect(
-      firmwareLines(
-        {
-          ...drafted,
-          flashed: { ...drafted.flashed, version: "1.2.1-dev+abc" },
-        },
-        board("main")
-      )
-    ).toEqual(["flashed"])
+    const on = (version: string) => ({
+      ...drafted,
+      flashed: { ...drafted.flashed, version },
+    })
+    expect(firmwareLines(on("1.2.1-dev+abc"), board("main"))).toEqual([])
     // the draft on the board, and changed since
+    expect(firmwareLines(on("1.2.1-dev+aaa"), board("main"))).toEqual(["newer"])
+    // a draft on the board, given up or released since: not behind anything
+    expect(
+      firmwareLines({ ...on("1.2.1-dev+aaa"), now: "1.2.0" }, board("main"))
+    ).toEqual([])
     expect(
       firmwareLines(
         {
-          ...drafted,
-          flashed: { ...drafted.flashed, version: "1.2.1-dev+aaa" },
+          ...on("1.2.1-dev+aaa"),
+          build: { ok: false, version: "1.2.1-dev+abd" },
         },
         board("main")
       )
-    ).toEqual(["newer"])
-    // a draft on the board, given up or released since: said as it is
-    expect(
-      firmwareLines(
-        {
-          ...drafted,
-          now: "1.2.0",
-          flashed: { ...drafted.flashed, version: "1.2.1-dev+aaa" },
-        },
-        board("main")
-      )
-    ).toEqual(["flashed"])
-    expect(
-      firmwareLines(
-        { ...drafted, build: { ok: false, version: "1.2.1-dev+abd" } },
-        board("main")
-      )
-    ).toEqual(["failed", "flashed"])
+    ).toEqual(["failed", "newer"])
     expect(
       firmwareLines(
         { ...drafted, builtFor: "A", undecided: 2 },
@@ -463,9 +457,9 @@ describe("firmwareLines", () => {
       )
     ).toEqual(["behind", "undecided"])
     expect([0, 1, 2].map(firmwareHeight)).toEqual([
-      CARD.height.board,
-      102,
       CARD.height.firmware,
+      CARD.height.firmware + 44,
+      CARD.height.firmware + 68,
     ])
   })
 })
@@ -487,12 +481,12 @@ describe("a firmware's versions", () => {
   }
 
   it("are named by what the code is: a release, or the draft after it", () => {
-    expect(firmwareTag(released)).toEqual({ text: "v1.1.0", draft: false })
-    expect(firmwareTag(drafted)).toEqual({ text: "v1.1.1 draft", draft: true })
+    expect(firmwareTag(released)).toEqual({ version: "1.1.0", draft: false })
+    expect(firmwareTag(drafted)).toEqual({ version: "1.1.1", draft: true })
     // never released: a draft of the first
-    expect(firmwareTag(fresh)).toEqual({ text: "v0.0.1 draft", draft: true })
+    expect(firmwareTag(fresh)).toEqual({ version: "0.0.1", draft: true })
     // unknown: the last release, or nothing
-    expect(firmwareTag({ ...released, now: null })?.text).toBe("v1.1.0")
+    expect(firmwareTag({ ...released, now: null })?.version).toBe("1.1.0")
     expect(firmwareTag({ ...fresh, now: null })).toBeNull()
   })
 

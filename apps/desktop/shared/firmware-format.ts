@@ -382,12 +382,6 @@ export function draftOf(version: string): string | null {
   return /^(\d+\.\d+\.\d+)-dev\+[0-9a-f]+$/.exec(version)?.[1] ?? null
 }
 
-/** A version as a card says it: "v1.4.0", and "v1.4.1 draft" of a draft. */
-export const versionLabel = (version: string) => {
-  const draft = draftOf(version)
-  return draft ? `v${draft} draft` : `v${version}`
-}
-
 /** What a firmware's release is tagged as, in the project's history. */
 export const releaseTag = (firmware: string, version: string) =>
   `${FIRMWARE_FOLDER}/${firmware}/v${version}`
