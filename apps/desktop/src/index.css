@@ -460,14 +460,16 @@
   );
   animation: glancing 1.8s ease-in-out infinite;
 }
-/* (a little more of it on the map, where it is seen from further off) */
+/* (on the map it is seen from further off: a little more of it, upright and wider, and
+   it goes across quicker) */
 .at-work::after {
   background: linear-gradient(
-    100deg,
-    transparent 30%,
+    90deg,
+    transparent 15%,
     color-mix(in oklch, var(--foreground) 10%, transparent) 50%,
-    transparent 70%
+    transparent 85%
   );
+  animation-duration: 1.4s;
 }
 @media (prefers-reduced-motion: reduce) {
   .being-named::after,
