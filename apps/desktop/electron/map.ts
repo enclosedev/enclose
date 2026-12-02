@@ -65,10 +65,11 @@ function mapped(
   project: Project,
   here: boolean,
   others: Project[],
-  holds: string | null | undefined
+  holds: string | null | undefined,
+  elsewhere: readonly string[]
 ): MapProject {
   const boards = boardsIn(project.path)
-  const firmware = firmwareIn(project.path).map((one) => {
+  const firmware = firmwareIn(project.path, elsewhere).map((one) => {
     const flashed = one.flashed
     const draft = one.now ? draftOf(one.now) : null
     const board = boardIdOf(one.board?.file)
@@ -78,6 +79,11 @@ function mapped(
       released: one.releases.length > 0,
       now: one.now,
       releases: one.releases.map((release) => release.version).reverse(),
+      built: Object.fromEntries(
+        one.releases
+          .filter((release) => release.sourceHash)
+          .map((release) => [release.sourceHash.slice(0, 8), release.version])
+      ),
       board,
       chip: one.board?.chip ?? null,
       part: partOfChip(
@@ -143,12 +149,15 @@ function mapped(
  * The map of a project's group: it and the other projects listed with it whose folders
  * are there, each as the version its folder holds (`holds`, by project: null where it
  * is none's yet, its main version's then, and no function at all where versions are
- * off). Null where the project is not there to be mapped.
+ * off). What was written to a board is read from a project's folder as its other
+ * conversations left it too (`copies`, by project: see `firmwareIn`). Null where the
+ * project is not there to be mapped.
  */
 export function mapOf(
   id: string,
   projects: Project[],
-  holds: ((id: string) => string | null) | null
+  holds: ((id: string) => string | null) | null,
+  copies: (id: string) => string[] = () => []
 ): ProjectMap | null {
   const project = projects.find((one) => one.id === id)
   if (!project || project.missing) return null
@@ -162,7 +171,8 @@ export function mapOf(
         one,
         one.id === id,
         group.filter((other) => other !== one),
-        holds ? holds(one.id) : undefined
+        holds ? holds(one.id) : undefined,
+        copies(one.id)
       )
     ),
   }

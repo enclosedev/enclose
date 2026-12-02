@@ -33,7 +33,7 @@ import {
   WifiIcon,
 } from "lucide-react"
 
-import type { BoardSummary, ConversationSummary } from "@shared/api"
+import type { BoardSummary, ConversationSummary, ThreadItem } from "@shared/api"
 import {
   connections,
   firmwareKey,
@@ -84,6 +84,7 @@ import {
   type Edges,
 } from "@/components/inspiration/layout"
 import { Spinner } from "@/components/ui/spinner"
+import { aboutTurn, type About } from "@/lib/about"
 import { usePlugged } from "@/lib/devices"
 import {
   flashingStill,
@@ -421,7 +422,9 @@ const NONE: ConversationSummary[] = []
  * The cards of a project an agent is at work on just now, by their ids. A board it is
  * building, making in detail, or has written or built in the turn under way; a firmware
  * worked on in that turn, or asked to be written to a board with its Flash, for as long
- * as the turn goes on (the card of its code as it is: its draft's, where it has one); and
+ * as the turn goes on (the card of its code as it is: its draft's, where it has one);
+ * the board or firmware a turn is about, from what was asked for in it and what the
+ * agent has done since (`about`, see lib/about.ts), before any of it is changed; and
  * otherwise the model, for as long as a turn is under way: what it is about, where it is
  * about neither.
  */
@@ -429,9 +432,13 @@ function atWork(
   project: MapProject,
   conversations: readonly ConversationSummary[],
   asked: Readonly<Record<string, Flashing>>,
+  about: readonly About[],
   now: number
 ): Set<string> {
   const ids = new Set<string>()
+  for (const one of about)
+    if (one.kind === "board" && project.boards.some((b) => b.id === one.name))
+      ids.add(nodeId(project.id, "board", one.name))
   const jobs = conversations.flatMap((one) => (one.job ? [one.job.board] : []))
   for (const board of project.boards)
     if (board.building !== null || jobs.includes(board.id))
@@ -450,7 +457,10 @@ function atWork(
       conversations,
       now
     )
-    if (!worked && !flashing) continue
+    const meant = about.some(
+      (one) => one.kind === "firmware" && one.name === firmware.name
+    )
+    if (!worked && !flashing && !meant) continue
     const board =
       project.boards.find((one) => one.id === firmware.board) ?? null
     const card = firmwareCards(firmware, board).at(-1)
@@ -490,9 +500,34 @@ function World({
         ) || project.boards.some((board) => board.building !== null)
     )
   const now = useNow(busy ? 1000 : 60_000)
+  // what each turn under way is about, by project: told from what is said and done in
+  // its conversation, and read as one line, for the map to be drawn again only when
+  // that changes and not at every word the agent says
+  const abouts = useStore(
+    React.useCallback(
+      (state: {
+        projects: typeof listed
+        items: Record<string, ThreadItem[]>
+      }) =>
+        JSON.stringify(
+          map.projects.map((project) =>
+            (
+              state.projects.find((one) => one.id === project.id)
+                ?.conversations ?? NONE
+            ).flatMap((one) => {
+              if (one.status === "idle") return []
+              const about = aboutTurn(state.items[one.id] ?? [], project)
+              return about ? [about] : []
+            })
+          )
+        ),
+      [map]
+    )
+  )
+  const about = React.useMemo(() => JSON.parse(abouts) as About[][], [abouts])
   const working = new Set(
-    map.projects.flatMap((project) => [
-      ...atWork(project, talks(project), asked, now),
+    map.projects.flatMap((project, at) => [
+      ...atWork(project, talks(project), asked, about[at] ?? [], now),
     ])
   )
   // what a Flash asked for is forgotten once the turn it began is over
@@ -573,6 +608,13 @@ const KIND: Record<MapNodeKind, { label: string; icon: React.ReactNode }> = {
  */
 const HEAD =
   "[--head:#f0f0f0] [--head-words:black] hover:[--head:#e2e2e2] dark:[--head:#171717] dark:[--head-words:white] dark:hover:[--head:#272727]"
+/**
+ * And a draft's: in orange, for it to be told at a glance from the release beside it. A
+ * dark orange strip under orange words in the dark, a pale one under dark orange words
+ * in the light.
+ */
+const HEAD_DRAFT =
+  "[--head:#ffedd5] [--head-words:#c2410c] hover:[--head:#fed7aa] dark:[--head:#2e1a06] dark:[--head-words:#ff9a3d] dark:hover:[--head:#3d2308]"
 
 /** A pill in a card: a version, a revision. */
 function Tag({
@@ -651,7 +693,7 @@ function Card({
         "absolute flex flex-col overflow-hidden rounded-[10px] bg-white text-foreground shadow-sm ring-1 ring-foreground/10 dark:bg-black dark:ring-transparent",
         opens &&
           "cursor-pointer hover:ring-foreground/20 dark:hover:ring-foreground/10",
-        HEAD,
+        node.kind === "draft" ? HEAD_DRAFT : HEAD,
         working && "at-work"
       )}
       style={{
@@ -703,14 +745,18 @@ function Card({
           board={on}
           draft={node.kind === "draft"}
           // (the button that was pressed waits: this card's, or the only one there is
-          // now, where the firmware's cards have changed since)
-          flashing={(() => {
+          // now, where the firmware's cards have changed since. And so does the button
+          // of a card the agent is at work on, however it was asked: in the
+          // conversation, say)
+          busy={(() => {
             const asked = flashing(firmware.name)
-            return (
-              !!asked &&
+            return asked &&
               (asked.draft === (node.kind === "draft") ||
                 firmwareCards(firmware, on).length === 1)
-            )
+              ? "flashing"
+              : working
+                ? "working"
+                : null
           })()}
           connection={
             plugged.get(firmwareKey(project.id, firmware.name)) ?? UNPLUGGED
@@ -889,7 +935,7 @@ function FirmwareCard({
   project,
   board,
   draft,
-  flashing,
+  busy,
   lines,
   connection,
 }: {
@@ -897,8 +943,11 @@ function FirmwareCard({
   project: MapProject
   board: BoardSummary | null
   draft: boolean
-  /** its Flash was pressed, and the agent is not done with that yet */
-  flashing: boolean
+  /**
+   * Its Flash was pressed, and the agent is not done with that yet; or the agent is at
+   * work on it, asked some other way. Its Flash is not to be pressed meanwhile.
+   */
+  busy: "flashing" | "working" | null
   lines: FirmwareLine[]
   connection: Connection
 }) {
@@ -997,28 +1046,29 @@ function FirmwareCard({
           className={cn(
             ASK,
             "flex-1",
-            flashing &&
-              "cursor-default hover:bg-foreground/5 dark:hover:bg-[#1e1e1e]"
+            busy &&
+              "cursor-default text-foreground/50 hover:bg-foreground/5 dark:hover:bg-[#1e1e1e]"
           )}
-          aria-busy={flashing}
-          aria-disabled={flashing}
+          aria-busy={busy !== null}
+          // (not `disabled`: it still says why while the pointer is on it)
+          aria-disabled={busy !== null}
           title={
-            flashing
-              ? "Your agent is at it: see the conversation"
-              : choices[0]
-                ? `Have your agent write ${label(choices[0])} to the board plugged in: one never written to as well`
-                : "Have your agent write it to the board plugged in: one never written to as well"
+            busy === "flashing"
+              ? "Your agent is writing it to the board: see the conversation"
+              : busy === "working"
+                ? "Your agent is at work on this firmware: Flash when it is done"
+                : choices[0]
+                  ? `Have your agent write ${label(choices[0])} to the board plugged in: one never written to as well`
+                  : "Have your agent write it to the board plugged in: one never written to as well"
           }
           onClick={() => {
-            if (!flashing) flash(choices[0])
+            if (!busy) flash(choices[0])
           }}
         >
-          {flashing ? (
+          {busy ? (
             <>
-              <Spinner className="text-foreground/60" />
-              <span className="text-foreground/60">
-                {lines.includes("failed") ? "Flash again" : "Flash"}
-              </span>
+              <Spinner />
+              {busy === "flashing" ? "Flashing…" : "Working…"}
             </>
           ) : (
             <>
@@ -1027,8 +1077,9 @@ function FirmwareCard({
             </>
           )}
         </button>
-        {/* an earlier release of it, where it has any */}
-        {choices.length > 1 && (
+        {/* an earlier release of it, where it has any (not while the agent is at it:
+            nothing else is to be asked of the firmware meanwhile) */}
+        {!busy && choices.length > 1 && (
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
@@ -1055,7 +1106,7 @@ function FirmwareCard({
           </DropdownMenu>
         )}
         {/* the draft given up: asked for here, and said yes to in what opens */}
-        {back && (
+        {!busy && back && (
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
@@ -1283,6 +1334,13 @@ function versionSaid(
   const of = draftOf(version)
   if (of === null)
     return { text: `v${version}`, more: `Version ${version}, a release` }
+  // a draft that was since released as it was: that release, in all but name
+  const release = firmware?.built[/\+([0-9a-f]+)$/.exec(version)?.[1] ?? ""]
+  if (release)
+    return {
+      text: `v${release}`,
+      more: `The code of version ${release}, written to it before that was released. In full: ${version}.`,
+    }
   const now = firmware?.now === version
   return {
     text: now ? "this draft" : "an earlier draft",

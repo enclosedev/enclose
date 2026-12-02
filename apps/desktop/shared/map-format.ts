@@ -137,6 +137,13 @@ export type MapFirmware = {
   now: string | null
   /** the versions released, newest first */
   releases: string[]
+  /**
+   * Which release each was made of, by the first letters of the hash of the code it was
+   * built from ({ "3f2a9c1b": "1.0.0" }): what a draft that names the same code
+   * ("1.0.1-dev+3f2a9c1b", as a board written before the release says it runs) is, in
+   * all but name.
+   */
+  built: Record<string, string>
   /** its last build: whether it worked, and what it was called */
   build: { ok: boolean; version: string } | null
   /** what was last written to a board, and when (ISO): what the board runs */
@@ -496,10 +503,18 @@ export function laidOut(
         ? 1
         : 0
   }
-  /** The board plugged in that a firmware has a card of beside its own, where it has. */
+  /**
+   * The board plugged in that a firmware has a card of beside its own, where it has.
+   * Not one that is still being asked what it is, unless its chip is known already to
+   * be this firmware's board's: until then it could be any firmware's, and its card
+   * would come beside each of them only to go from all but one.
+   */
   const device = (project: MapProject, firmware: MapFirmware) => {
     const connection = plugged?.get(firmwareKey(project.id, firmware.name))
-    return connection && seenBy(connection).length > 0 ? connection : null
+    if (!connection || seenBy(connection).length === 0) return null
+    return connection.state === "checking" && !connection.fits
+      ? null
+      : connection
   }
   /**
    * How tall a firmware's cards are, side by side: with room under the last of them for

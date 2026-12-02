@@ -99,6 +99,22 @@ describe("Versions", () => {
     expect(read("notes/idea.txt")).toBe("taller")
   })
 
+  it("says where the folder is kept as each conversation left it", async () => {
+    const versions = new Versions(kept)
+    expect(versions.copies("p1")).toEqual([])
+    write("model.py", "box(10)")
+    await versions.turnTo("p1", "a", folder)
+    // (nothing is copied until a conversation is left)
+    expect(versions.copies("p1")).toEqual([])
+    await versions.turnTo("p1", "b", folder)
+    const copies = versions.copies("p1")
+    expect(copies).toHaveLength(1)
+    expect(fs.readFileSync(path.join(copies[0], "model.py"), "utf8")).toBe(
+      "box(10)"
+    )
+    expect(versions.copies("p2")).toEqual([])
+  })
+
   it("leaves alone what is not the project's own", async () => {
     const versions = new Versions(kept)
     await versions.turnTo("p1", "a", folder)

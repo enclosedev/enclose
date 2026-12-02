@@ -140,6 +140,7 @@ const firmware = (name: string, on: string | null): MapFirmware => ({
   released: true,
   now: "1.0.0",
   releases: ["1.0.0"],
+  built: {},
   board: on,
   chip: "U1",
   part: null,
@@ -295,6 +296,20 @@ describe("laidOut", () => {
     expect(layout.nodes.map((node) => node.id)).not.toContain(
       nodeId("speaker", "device", "tool")
     )
+    // nor of a board still being asked what it is, which could be any firmware's: but
+    // one whose chip is known to be this board's keeps its card while it is asked again
+    const asking = (fits: boolean) =>
+      laidOut(
+        map,
+        new Map<string, Connection>([
+          [
+            firmwareKey("speaker", "main"),
+            { state: "checking", boards: [seen], fits },
+          ],
+        ])
+      ).nodes.map((node) => node.id)
+    expect(asking(false)).not.toContain(nodeId("speaker", "device", "main"))
+    expect(asking(true)).toContain(nodeId("speaker", "device", "main"))
     const line = routes(layout).find((one) => one.edge.kind === "plugged")!
     expect(line.edge).toMatchObject({
       from: draft.id,

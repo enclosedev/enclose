@@ -9,6 +9,7 @@ import path from "node:path"
 import type { FirmwareSummary } from "../shared/api"
 import {
   codeVersion,
+  draftOf,
   compareVersions,
   decided,
   doneSince,
@@ -195,8 +196,54 @@ export function writtenKinds(root: string): string[] {
   })
 }
 
-/** A folder's firmware as the app has it, each with how it stands. */
-export function firmwareIn(root: string): FirmwareSummary[] {
+/** One time a firmware was written to a board, as the app's script wrote it down. */
+type Flash = {
+  at: string
+  port: string
+  version: string
+  usb: string | null
+  /** the hash of the code it was built from, where that was written down */
+  hash: string | null
+}
+
+/**
+ * The times a firmware was written to a board that went through (one that failed left
+ * the board as it was), as a folder of it has them written down: none where it has none.
+ */
+function flashesAt(dir: string): Flash[] {
+  const flashed = readJson(path.join(dir, FIRMWARE_FILES.flashed)) as {
+    flashes?: unknown
+  } | null
+  return (Array.isArray(flashed?.flashes) ? flashed.flashes : [])
+    .filter(
+      (one): one is Record<string, unknown> =>
+        typeof one === "object" &&
+        one !== null &&
+        (one as { ok?: unknown }).ok !== false &&
+        typeof (one as { version?: unknown }).version === "string"
+    )
+    .map((one) => ({
+      at: String(one.at ?? ""),
+      port: String(one.port ?? ""),
+      version: one.version as string,
+      usb: usbOfHwid(one.hwid)?.key ?? null,
+      hash: typeof one.sourceHash === "string" ? one.sourceHash : null,
+    }))
+}
+
+/**
+ * A folder's firmware as the app has it, each with how it stands.
+ *
+ * What was written to a board is true of the board, whichever version of the project
+ * the folder is just now: so it is read from the folder as each other conversation left
+ * it too (`elsewhere`, see versions.ts), all of it together, oldest first. And a draft
+ * that was written to a board counts as the release that was since made of the very
+ * same code: it is that release the board runs, in all but name.
+ */
+export function firmwareIn(
+  root: string,
+  elsewhere: readonly string[] = []
+): FirmwareSummary[] {
   return findFirmware(root).map((name): FirmwareSummary => {
     const dir = path.join(root, FIRMWARE_FOLDER, name)
     let trouble: string | null = null
@@ -208,26 +255,29 @@ export function firmwareIn(root: string): FirmwareSummary[] {
     }
     const build = readBuild(readJson(path.join(dir, FIRMWARE_FILES.build)))
     const tests = readTests(readJson(path.join(dir, FIRMWARE_FILES.tests)))
-    const flashed = readJson(path.join(dir, FIRMWARE_FILES.flashed)) as {
-      flashes?: unknown
-    } | null
-    // (those that went through: one that failed left the board as it was)
-    const flashes = (Array.isArray(flashed?.flashes) ? flashed.flashes : [])
-      .filter(
-        (one): one is Record<string, unknown> =>
-          typeof one === "object" &&
-          one !== null &&
-          (one as { ok?: unknown }).ok !== false &&
-          typeof (one as { version?: unknown }).version === "string"
-      )
-      .map((one) => ({
-        at: String(one.at ?? ""),
-        port: String(one.port ?? ""),
-        version: one.version as string,
-        usb: usbOfHwid(one.hwid)?.key ?? null,
-      }))
-    const last = flashes.at(-1)
     const releases = releasesOf(dir)
+    const here = flashesAt(dir)
+    const seen = new Set(here.map((one) => `${one.at}\n${one.port}`))
+    const flashes = [
+      ...here,
+      ...elsewhere
+        .flatMap((other) => flashesAt(path.join(other, FIRMWARE_FOLDER, name)))
+        .filter((one) => {
+          const key = `${one.at}\n${one.port}`
+          return !seen.has(key) && !!seen.add(key)
+        }),
+    ]
+      // (by when: the others go among the folder's own)
+      .map((one, index) => ({ one, index }))
+      .sort((a, b) => a.one.at.localeCompare(b.one.at) || a.index - b.index)
+      .map(({ one }) => {
+        const release =
+          draftOf(one.version) !== null && one.hash !== null
+            ? releases.findLast((made) => made.sourceHash === one.hash)
+            : undefined
+        return release ? { ...one, version: release.version } : one
+      })
+    const last = flashes.at(-1)
     return {
       name,
       version: config.version,

@@ -59,6 +59,7 @@ describe("mapOf", () => {
     })
     write("speaker/firmware/main/releases/1.2.0/manifest.json", {
       version: "1.2.0",
+      sourceHash: "3f2a9c1b6d0e4a7f",
     })
     write("speaker/firmware/main/src/main.cpp", "int main() {}\n")
     write("speaker/firmware/main/build/flashed.json", {
@@ -126,6 +127,8 @@ describe("mapOf", () => {
           name: "main",
           version: "1.2.0",
           released: true,
+          // which release each code is, by the first of its hash
+          built: { "3f2a9c1b": "1.2.0" },
           board: "main",
           builtFor: "A",
           build: { ok: true, version: "1.2.1-dev+abc" },
@@ -145,6 +148,19 @@ describe("mapOf", () => {
       here: false,
       version: "V1",
       model: null,
+    })
+    // what was written to a board while the folder was another conversation's is known
+    // of it still: read from the folder as that one left it
+    write("kept/files/firmware/main/build/flashed.json", {
+      flashes: [{ at: "e", ok: true, port: "p", version: "1.2.0" }],
+    })
+    expect(
+      mapOf("speaker", projects, null, (id) =>
+        id === "speaker" ? [path.join(root, "kept/files")] : []
+      )?.projects[0].firmware[0]
+    ).toMatchObject({
+      flashed: { version: "1.2.0", at: "e" },
+      flashedRelease: { version: "1.2.0", at: "e" },
     })
     // and with versions off, there are none to tell apart
     expect(

@@ -396,7 +396,9 @@ project where they already do, in the folder of the project it is at work on.
   else what it is by its USB (an ESP32 on its own USB, or only the chip that gives the
   board its port), its serial number, the port it is on, and how it stands (what it
   runs, that it is empty, that its chip matches). It is what Flash on that firmware writes
-  to. A board the app does not know is shown beside each firmware it could be for.
+  to. The card comes once the board has been asked what it is (the firmware's Status
+  says **Checking…** until then). A board the app still does not know after that is
+  shown beside each firmware it could be for.
 - Asking a board opens its serial port, which restarts some boards. So the app asks
   only a board you plug in while the map is open, one of a kind the agent has written
   to before, or an ESP32 on its own USB, and never while an agent is at work, which may
@@ -410,7 +412,10 @@ project where they already do, in the folder of the project it is at work on.
   it, joined to it and headed **Firmware draft**: the version in the making (**1.0.1
   draft**), and when the draft was last flashed. A firmware not yet released has only
   the draft's card. A Last flashed that is fainter is not what the board runs now: it
-  has been written with the other since.
+  has been written with the other since. What was written to a board is true of the
+  board, so it is known whichever conversation's version of the project is open, not
+  only the one it was flashed from. And a draft that was flashed and then released as
+  it was counts as that release: the board runs it, in all but name.
 - Then only what is worth knowing, a line each, on the draft's card where there is one:
   a build that failed, any board change it waits on you to decide, that the board has
   moved on since the firmware was built for it, or **Changed since flashed** where the
@@ -421,12 +426,17 @@ project where they already do, in the folder of the project it is at work on.
   to as well, and says so where none is plugged in. The arrow beside a release's Flash
   writes an earlier release. The bin beside a draft's Flash discards the draft, asked
   again before it is done: the code goes back to the last release. A Flash that was
-  pressed waits, turning, until the agent's turn is over.
-- While the agent is at work, a light goes across the card of what it is at: a board it
-  is building or has just written, a firmware it has changed, built or flashed in that
-  turn, or was asked to with Flash (the draft's card, where there is one), and
-  otherwise the model. A firmware's card keeps its light until the turn is over, and a
-  light goes along the line from it to the board plugged in meanwhile.
+  pressed says **Flashing…** and cannot be pressed again until the agent's turn is
+  over; while the agent is at work on a firmware asked some other way, its Flash says
+  **Working…** and waits the same.
+- While the agent is at work, a light goes across the card of what it is at. That is
+  told from the conversation: a firmware or board you name, or ask about ("flash it",
+  a message written with a board open), and after that whichever the agent last read,
+  wrote or ran its tools on. So a firmware's card lights as soon as you ask about it,
+  before anything is changed. A board it is building or has just written lights too, and
+  a firmware it has changed, built or flashed in that turn keeps its light until the
+  turn is over (the draft's card, where there is one), with a light along the line from
+  it to the board plugged in. Where a turn is about none of them, the model lights.
 - A click on the model goes back to it, and one on a board opens it in PCB mode. A
   click on another project opens that project, on its map.
 - Drag, or move two fingers, to move over it; pinch or scroll a wheel to zoom. A double

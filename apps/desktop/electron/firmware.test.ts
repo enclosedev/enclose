@@ -143,6 +143,76 @@ describe("firmwareIn", () => {
     expect(firmwareIn(root)[0].now).toMatch(/^0\.0\.1-dev\+[0-9a-f]{8}$/)
   })
 
+  it("knows what was written to a board while the folder was another conversation's", () => {
+    // the folder now: the firmware, released as 1.0.0, never written to a board from here
+    write("firmware/main/firmware.json", { version: "1.0.0" })
+    write("firmware/main/src/main.cpp", "int main() {}\n")
+    const hash = sourceHash(path.join(root, "firmware/main"))
+    write("firmware/main/releases/1.0.0/manifest.json", {
+      version: "1.0.0",
+      sourceHash: hash,
+    })
+    write("firmware/main/build/flashed.json", {
+      flashes: [
+        { at: "2026-12-02T10:00:00Z", port: "/dev/a", version: "0.9.0" },
+      ],
+    })
+    expect(firmwareIn(root)[0].flashes).toHaveLength(1)
+    // as another conversation left it: the same code written to a board as a draft,
+    // before it was released; and the one the folder has too, which is not said twice
+    write("kept/a/files/firmware/main/build/flashed.json", {
+      flashes: [
+        { at: "2026-12-02T10:00:00Z", port: "/dev/a", version: "0.9.0" },
+        {
+          at: "2026-12-02T12:00:00Z",
+          ok: true,
+          port: "/dev/cu.usb",
+          hwid: "USB VID:PID=303A:1001 SER=F412FA6F3C2C LOCATION=1-1",
+          version: `1.0.0-dev+${hash.slice(0, 8)}`,
+          sourceHash: hash,
+        },
+        // a draft of other code is a draft still
+        {
+          at: "2026-12-02T11:00:00Z",
+          port: "/dev/cu.usb",
+          version: "1.0.0-dev+0000aaaa",
+          sourceHash: "0000aaaa",
+        },
+      ],
+    })
+    write("kept/b/files/model.py", "")
+    const [main] = firmwareIn(root, [
+      path.join(root, "kept/a/files"),
+      path.join(root, "kept/b/files"),
+      path.join(root, "kept/none/files"),
+    ])
+    // all of them, oldest first: and the draft that was released as it was is the release
+    expect(main.flashes).toEqual([
+      {
+        at: "2026-12-02T10:00:00Z",
+        version: "0.9.0",
+        port: "/dev/a",
+        usb: null,
+      },
+      {
+        at: "2026-12-02T11:00:00Z",
+        version: "1.0.0-dev+0000aaaa",
+        port: "/dev/cu.usb",
+        usb: null,
+      },
+      {
+        at: "2026-12-02T12:00:00Z",
+        version: "1.0.0",
+        port: "/dev/cu.usb",
+        usb: "303a:1001:f412fa6f3c2c",
+      },
+    ])
+    expect(main.flashed).toMatchObject({
+      at: "2026-12-02T12:00:00Z",
+      version: "1.0.0",
+    })
+  })
+
   it("finds none in a folder that has none", () => {
     expect(firmwareIn(root)).toEqual([])
   })

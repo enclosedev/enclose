@@ -95,6 +95,7 @@ const firmware = (
   released: true,
   now: "1.0.0",
   releases: ["1.0.0"],
+  built: {},
   board: "main",
   chip: "U1",
   part,

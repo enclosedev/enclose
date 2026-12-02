@@ -1743,7 +1743,8 @@ function wire() {
     mapOf(
       String(id),
       list(),
-      settings.get().versions ? (one) => versions.on(one) : null
+      settings.get().versions ? (one) => versions.on(one) : null,
+      (one) => versions.copies(one)
     )
   )
   // The boards plugged in, watched while the project map shows them. One is asked what
