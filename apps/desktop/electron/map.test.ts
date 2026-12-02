@@ -60,6 +60,16 @@ describe("mapOf", () => {
     write("speaker/firmware/main/releases/1.2.0/manifest.json", {
       version: "1.2.0",
     })
+    write("speaker/firmware/main/src/main.cpp", "int main() {}\n")
+    write("speaker/firmware/main/build/flashed.json", {
+      flashes: [
+        { at: "a", ok: true, port: "p", version: "1.1.0" },
+        { at: "b", ok: true, port: "p", version: "1.2.1-dev+aaa" },
+        { at: "c", ok: true, port: "p", version: "1.2.0" },
+        // (a draft of an earlier release is not this one's)
+        { at: "d", ok: true, port: "p", version: "1.1.1-dev+abc" },
+      ],
+    })
     write("speaker/firmware/main/flags.json", {
       flags: [
         {
@@ -119,6 +129,10 @@ describe("mapOf", () => {
           board: "main",
           builtFor: "A",
           build: { ok: true, version: "1.2.1-dev+abc" },
+          // what the board runs, the release last written to one, and this draft
+          flashed: { version: "1.1.1-dev+abc", at: "d" },
+          flashedRelease: { version: "1.2.0", at: "c" },
+          flashedDraft: { version: "1.2.1-dev+aaa", at: "b" },
           undecided: 1,
         },
       ],

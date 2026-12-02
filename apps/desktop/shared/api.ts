@@ -770,6 +770,13 @@ export type FirmwareSummary = {
   releases: FirmwareRelease[]
   /** what was last written to a board, where anything was */
   flashed: { at: string; ok: boolean; port: string; version: string } | null
+  /** each time it was written to a board and went through, oldest first: the last few */
+  flashes: { at: string; version: string }[]
+  /**
+   * when it was last worked on (ms): a file of its code or its tests written, or the
+   * app's script at it (what it logs as it builds); null where there is nothing of it
+   */
+  touched: number | null
   /** why its firmware.json does not read, where it does not */
   trouble: string | null
 }

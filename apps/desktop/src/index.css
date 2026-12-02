@@ -431,7 +431,8 @@
 
 /* A card of something that is being given a name: a faint light goes across it, over
    and over, for as long as the name is on its way. And so it does across the card of a
-   circuit board that is still being made. */
+   circuit board that is still being made, and across a card on the project map (which
+   has a place of its own there) while an agent is at work on what it is of. */
 @keyframes glancing {
   from {
     transform: translateX(-100%);
@@ -445,7 +446,8 @@
   position: relative;
 }
 .being-named::after,
-.being-made::after {
+.being-made::after,
+.at-work::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -458,9 +460,19 @@
   );
   animation: glancing 1.8s ease-in-out infinite;
 }
+/* (a little more of it on the map, where it is seen from further off) */
+.at-work::after {
+  background: linear-gradient(
+    100deg,
+    transparent 30%,
+    color-mix(in oklch, var(--foreground) 10%, transparent) 50%,
+    transparent 70%
+  );
+}
 @media (prefers-reduced-motion: reduce) {
   .being-named::after,
-  .being-made::after {
+  .being-made::after,
+  .at-work::after {
     animation: none;
     opacity: 0;
   }

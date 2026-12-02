@@ -93,8 +93,24 @@ describe("firmwareIn", () => {
       tests: null,
       flags: [{ id: "add-i2c-pull-ups", decision: null }],
       flashed: { port: "/dev/cu.usb", version: "1.0.0" },
+      // each that went through, oldest first
+      flashes: [
+        { at: "a", version: "0.9.0" },
+        { at: "b", version: "1.0.0" },
+      ],
       trouble: null,
     })
+    // when it was last worked on: the latest of its code and of what the script wrote
+    const worked = (file: string) =>
+      fs.statSync(path.join(root, "firmware/main", file)).mtimeMs
+    expect(main.touched).toBe(
+      Math.max(
+        worked("src/main.cpp"),
+        worked("build/build.json"),
+        worked("build/flashed.json")
+      )
+    )
+    expect(broken.touched).toBeNull()
     expect(main.releases.map((one) => one.version)).toEqual(["0.9.0", "1.0.0"])
     // its code is what 1.0.0 was built from; changed, it is a draft of the next
     expect(main.now).toBe("1.0.0")

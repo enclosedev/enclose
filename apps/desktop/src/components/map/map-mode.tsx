@@ -28,18 +28,19 @@ import {
   LinkIcon,
   PuzzleIcon,
   RadioIcon,
+  Trash2Icon,
   UsbIcon,
   WifiIcon,
 } from "lucide-react"
 
-import type { BoardSummary } from "@shared/api"
-import { draftOf } from "@shared/firmware-format"
+import type { BoardSummary, ConversationSummary } from "@shared/api"
 import {
   boardAsks,
   boardSays,
   CARD,
   discardsTo,
-  firmwareLines,
+  firmwareAtWork,
+  firmwareCards,
   firmwareTag,
   flashChoices,
   laidOut,
@@ -62,9 +63,9 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { boardAtWork } from "@/components/pcb/boards"
 import { useBoardPictures } from "@/components/pcb/pictures"
 import { flatZoom, PINCH } from "@/components/viewport/rig"
 import {
@@ -386,6 +387,44 @@ function Drawn({ projectId, map }: { projectId: string; map: ProjectMap }) {
   )
 }
 
+/** Stable while a project has no conversations. */
+const NONE: ConversationSummary[] = []
+
+/**
+ * The cards of a project an agent is at work on just now, by their ids. A board it is
+ * building, making in detail, or has written or built in the turn under way; a firmware
+ * worked on in that turn (the card of its code as it is: its draft's, where it has one);
+ * and otherwise the model, for as long as a turn is under way: what it is about, where it
+ * is about neither.
+ */
+function atWork(
+  project: MapProject,
+  conversations: readonly ConversationSummary[],
+  now: number
+): Set<string> {
+  const ids = new Set<string>()
+  const jobs = conversations.flatMap((one) => (one.job ? [one.job.board] : []))
+  for (const board of project.boards)
+    if (board.building !== null || jobs.includes(board.id))
+      ids.add(nodeId(project.id, "board", board.id))
+  const at = boardAtWork(project.boards, conversations, now)
+  if (at) ids.add(nodeId(project.id, "board", at.id))
+  const turns = conversations.flatMap((one) =>
+    one.status !== "idle" && one.since !== null ? [one.since] : []
+  )
+  const began = turns.length > 0 ? Math.min(...turns) : null
+  for (const name of firmwareAtWork(project.firmware, began, now)) {
+    const firmware = project.firmware.find((one) => one.name === name)
+    if (!firmware) continue
+    const board =
+      project.boards.find((one) => one.id === firmware.board) ?? null
+    const card = firmwareCards(firmware, board).at(-1)
+    if (card) ids.add(nodeId(project.id, card.kind, name))
+  }
+  if (began !== null && ids.size === 0) ids.add(nodeId(project.id, "model"))
+  return ids
+}
+
 /** One project's cards: its model, its boards and their firmware. */
 function Cards({
   project,
@@ -395,10 +434,27 @@ function Cards({
   layout: MapLayout
 }) {
   const pictures = useBoardPictures(project.id, project.boards)
+  const conversations = useStore(
+    (state) =>
+      state.projects.find((one) => one.id === project.id)?.conversations ?? NONE
+  )
+  // (looked at again every second while anything is going on in it: what an agent was
+  // at stops being so a while after the last sign of it)
+  const busy =
+    conversations.some((one) => one.status !== "idle" || one.job !== null) ||
+    project.boards.some((board) => board.building !== null)
+  const now = useNow(busy ? 1000 : 60_000)
+  const working = atWork(project, conversations, now)
   return layout.nodes
     .filter((node) => node.project === project.id)
     .map((node) => (
-      <Card key={node.id} node={node} project={project} pictures={pictures} />
+      <Card
+        key={node.id}
+        node={node}
+        project={project}
+        pictures={pictures}
+        working={working.has(node.id)}
+      />
     ))
 }
 
@@ -407,6 +463,7 @@ const KIND: Record<MapNodeKind, { label: string; icon: React.ReactNode }> = {
   model: { label: "Model", icon: <BoxIcon /> },
   board: { label: "Board", icon: <BoardIcon /> },
   firmware: { label: "Firmware", icon: <CpuIcon /> },
+  draft: { label: "Firmware draft", icon: <CpuIcon /> },
 }
 /**
  * A card's head, the same on every kind: a strip of grey a little off the card's own
@@ -442,28 +499,37 @@ function Tag({
 
 /** What a card asks the agent with, in the user's name: a button the width of the card. */
 const ASK =
-  "inline-flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-full border border-foreground/10 bg-foreground/5 text-sm font-medium outline-none transition-colors select-none hover:bg-foreground/10 focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:border-[#2b2b2b] dark:bg-[#1e1e1e] dark:hover:bg-[#2a2a2a] [&_svg]:size-4 [&_svg]:shrink-0"
+  "inline-flex h-9 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-foreground/10 bg-foreground/5 text-sm font-medium outline-none transition-colors select-none hover:bg-foreground/10 focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:border-[#2b2b2b] dark:bg-[#1e1e1e] dark:hover:bg-[#2a2a2a] [&_svg]:size-4 [&_svg]:shrink-0"
 
-/** One card: the model, a board, or a firmware, with what kind it is at its head. */
+/**
+ * One card: the model, a board, or a firmware (its release, or its draft), with what
+ * kind it is at its head. While an agent is at work on what it is of, a faint light goes
+ * across it, over and over.
+ */
 function Card({
   node,
   project,
   pictures,
+  working,
 }: {
   node: MapNode
   project: MapProject
   pictures: Record<string, string>
+  working: boolean
 }) {
   const name = node.id.slice(nodeId(project.id, node.kind).length)
   const board =
     node.kind === "board"
       ? project.boards.find((one) => one.id === name)
       : undefined
-  const firmware =
-    node.kind === "firmware"
-      ? project.firmware.find((one) => one.name === name)
-      : undefined
-  const opens = !project.here || node.kind !== "firmware"
+  const runs = node.kind === "firmware" || node.kind === "draft"
+  const firmware = runs
+    ? project.firmware.find((one) => one.name === name)
+    : undefined
+  const on = firmware
+    ? (project.boards.find((one) => one.id === firmware.board) ?? null)
+    : null
+  const opens = !project.here || !runs
   const kind = KIND[node.kind]
   return (
     <div
@@ -472,7 +538,8 @@ function Card({
         "absolute flex flex-col overflow-hidden rounded-[10px] bg-white text-foreground shadow-sm ring-1 ring-foreground/10 dark:bg-black dark:ring-transparent",
         opens &&
           "cursor-pointer hover:ring-foreground/20 dark:hover:ring-foreground/10",
-        HEAD
+        HEAD,
+        working && "at-work"
       )}
       style={{
         left: node.x,
@@ -506,8 +573,11 @@ function Card({
         <FirmwareCard
           firmware={firmware}
           project={project}
-          board={
-            project.boards.find((one) => one.id === firmware.board) ?? null
+          board={on}
+          draft={node.kind === "draft"}
+          lines={
+            firmwareCards(firmware, on).find((one) => one.kind === node.kind)
+              ?.lines ?? []
           }
         />
       ) : null}
@@ -650,29 +720,40 @@ function BoardCard({
 }
 
 /**
- * A firmware: the version its code is, a release or the draft after it; when a board was
- * last written with it; what else is worth knowing of it (see `firmwareLines`); and
- * Flash, always: of that version, or of another chosen beside it, where it has more than
- * one. A draft is given up there too.
+ * One of a firmware's cards (see `firmwareCards`): its release, as it was kept, or its
+ * draft, the code as it has been changed since. Each has its version, when a board was
+ * last written with it, and Flash, always, which writes that one. What else is worth
+ * knowing (see `firmwareLines`) is of the code as it is, so it is on the draft's card
+ * where there is one. A release's card writes an earlier release too, where it has any;
+ * a draft's gives the draft up, for the release it came after.
  */
 function FirmwareCard({
   firmware,
   project,
   board,
+  draft,
+  lines,
 }: {
   firmware: MapFirmware
   project: MapProject
   board: BoardSummary | null
+  draft: boolean
+  lines: FirmwareLine[]
 }) {
   const now = useNow()
   const flash = useStore((state) => state.flash)
   const discardDraft = useStore((state) => state.discardDraft)
   const tag = firmwareTag(firmware)
-  const choices = flashChoices(firmware)
-  const back = discardsTo(firmware)
-  /** whether giving the draft up was asked once: it is given up when asked again */
-  const [sure, setSure] = React.useState(false)
-  const lines = firmwareLines(firmware, board)
+  // what this card is of: the draft, or the release (the last, under a draft)
+  const version = draft
+    ? (tag?.version ?? null)
+    : tag && !tag.draft
+      ? tag.version
+      : firmware.released
+        ? firmware.version
+        : null
+  const choices = flashChoices(firmware).filter((one) => one.draft === draft)
+  const back = draft ? discardsTo(firmware) : null
   const said: Record<FirmwareLine, { text: string; title?: string }> = {
     trouble: { text: "Settings do not read" },
     behind: {
@@ -686,32 +767,38 @@ function FirmwareCard({
           : `${firmware.undecided} board changes to decide`,
     },
     newer: {
-      text: "Newer code not on the board",
-      title: `On the board: ${firmware.flashed?.version}. The draft now: ${firmware.now}`,
+      text: "Changed since flashed",
+      title: `Written to a board: ${firmware.flashedDraft?.version}. The draft now: ${firmware.now}`,
     },
   }
   return (
     <>
       <div className="flex h-[54px] shrink-0 items-center justify-between gap-2 border-b border-foreground/10 px-3.5 text-sm dark:border-[#232323]">
         <span>Version</span>
-        {tag && (
+        {version && (
           <Tag
             title={
-              tag.draft
+              draft
                 ? firmware.released
                   ? `Changed since v${firmware.version}: not released yet`
                   : "Not released yet"
                 : "Released"
             }
           >
-            {tag.version}
-            {tag.draft && <span className="text-foreground/50">draft</span>}
+            {version}
+            {draft && <span className="text-foreground/50">draft</span>}
           </Tag>
         )}
       </div>
       <div className="flex h-11 shrink-0 items-center justify-between gap-2 px-3.5 text-sm">
         <span className="shrink-0">Last flashed</span>
-        <LastFlashed firmware={firmware} now={now} />
+        <LastFlashed
+          flashed={draft ? firmware.flashedDraft : firmware.flashedRelease}
+          // (a release's card says which release, where it was an earlier one)
+          named={draft ? null : version}
+          onBoard={firmware.flashed}
+          now={now}
+        />
       </div>
       {lines.length > 0 && (
         <div className="flex shrink-0 flex-col gap-1 border-t border-foreground/10 px-3.5 py-3 text-sm dark:border-[#232323]">
@@ -749,16 +836,16 @@ function FirmwareCard({
           {lines.includes("failed") ? "Flash again" : "Flash"}
           <ArrowUpRightIcon />
         </button>
-        {/* another version of it, or its draft given up: only where there is either */}
-        {(choices.length > 1 || back) && (
-          <DropdownMenu onOpenChange={(open) => !open && setSure(false)}>
+        {/* an earlier release of it, where it has any */}
+        {choices.length > 1 && (
+          <DropdownMenu>
             <DropdownMenuTrigger
               render={
                 <button
                   type="button"
                   className={cn(ASK, "w-9 shrink-0")}
-                  aria-label="Flash another version, or discard the draft"
-                  title="Flash another version, or discard the draft"
+                  aria-label="Flash an earlier release"
+                  title="Flash an earlier release"
                 />
               }
             >
@@ -767,7 +854,7 @@ function FirmwareCard({
             <DropdownMenuContent align="end" className="w-auto min-w-44">
               {choices.map((choice) => (
                 <DropdownMenuItem
-                  key={`${choice.version}${choice.draft ? ":draft" : ""}`}
+                  key={choice.version}
                   onClick={() =>
                     flash(project.id, firmware.name, firmware.board, choice)
                   }
@@ -775,28 +862,33 @@ function FirmwareCard({
                   Flash {label(choice)}
                 </DropdownMenuItem>
               ))}
-              {back && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    variant="destructive"
-                    // asked twice: the first only says what it would do
-                    closeOnClick={sure}
-                    onClick={() =>
-                      sure
-                        ? discardDraft(
-                            project.id,
-                            firmware.name,
-                            firmware.board,
-                            back
-                          )
-                        : setSure(true)
-                    }
-                  >
-                    {sure ? `Go back to v${back}?` : "Discard draft"}
-                  </DropdownMenuItem>
-                </>
-              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        {/* the draft given up: asked for here, and said yes to in what opens */}
+        {back && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <button
+                  type="button"
+                  className={cn(ASK, "w-9 shrink-0")}
+                  aria-label="Discard this draft"
+                  title="Discard this draft"
+                />
+              }
+            >
+              <Trash2Icon />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-auto min-w-44">
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={() =>
+                  discardDraft(project.id, firmware.name, firmware.board, back)
+                }
+              >
+                Discard draft, back to v{back}
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         )}
@@ -806,33 +898,37 @@ function FirmwareCard({
 }
 
 /**
- * When a firmware was last written to a board: and which version, where that is not the
- * one its card names (a release under a draft, a draft given up since).
+ * When a board was last written with what a firmware's card is of: fainter where the
+ * board has been written with something else since, and with which release, where that
+ * was not the one the card names.
  */
 function LastFlashed({
-  firmware,
+  flashed,
+  named,
+  onBoard,
   now,
 }: {
-  firmware: MapFirmware
+  flashed: MapFirmware["flashed"]
+  named: string | null
+  onBoard: MapFirmware["flashed"]
   now: number
 }) {
-  const flashed = firmware.flashed
   const at = flashed ? Date.parse(flashed.at) : NaN
   if (!flashed || !Number.isFinite(at))
     return <span className="text-foreground/45">Never</span>
   const when = ago(at, now) === "now" ? "just now" : `${ago(at, now)} ago`
-  const draft = draftOf(flashed.version)
-  // (a draft from before the draft was changed is said under it, as newer code)
   const other =
-    firmware.now === null ||
-    flashed.version === firmware.now ||
-    (draft !== null && draft === draftOf(firmware.now))
-      ? null
-      : draft !== null
-        ? "draft"
-        : `v${flashed.version}`
+    named !== null && flashed.version !== named ? `v${flashed.version}` : null
+  const there = onBoard?.at === flashed.at
   return (
-    <span className="truncate" title={`Version ${flashed.version}`}>
+    <span
+      className={cn("truncate", !there && "text-foreground/45")}
+      title={
+        there
+          ? `Version ${flashed.version}: what the board runs`
+          : `Version ${flashed.version}: the board has been written with another since`
+      }
+    >
       {other ? `${other} · ${when}` : when}
     </span>
   )

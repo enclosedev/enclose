@@ -6,7 +6,10 @@ import {
   boardHeight,
   boardIdOf,
   boardSays,
+  AT_FIRMWARE_MS,
   discardsTo,
+  firmwareAtWork,
+  firmwareCards,
   firmwareHeight,
   firmwareLines,
   firmwareTag,
@@ -142,6 +145,9 @@ const firmware = (name: string, on: string | null): MapFirmware => ({
   builtFor: null,
   build: null,
   flashed: null,
+  flashedRelease: null,
+  flashedDraft: null,
+  touched: null,
   undecided: 0,
   trouble: null,
 })
@@ -200,6 +206,50 @@ describe("laidOut", () => {
       expect(node.x + node.width).toBeLessThanOrEqual(box.width)
       expect(node.y + node.height).toBeLessThanOrEqual(box.height)
     }
+  })
+
+  it("stands a firmware's draft beside its release, joined to it, and alone where it has none", () => {
+    const drafted = { ...firmware("main", "main"), now: "1.0.1-dev+abc" }
+    const fresh = {
+      ...firmware("tool", "led"),
+      version: "0.0.0",
+      released: false,
+      now: "0.0.1-dev+abc",
+      releases: [],
+    }
+    const { nodes, edges } = laidOut({
+      group: null,
+      projects: [
+        project("speaker", {
+          here: true,
+          boards: [board("main"), board("led")],
+          firmware: [drafted, fresh],
+        }),
+      ],
+    })
+    const at = (id: string) => nodes.find((node) => node.id === id)!
+    const release = at(nodeId("speaker", "firmware", "main"))
+    const draft = at(nodeId("speaker", "draft", "main"))
+    expect(draft.x).toBe(release.x + CARD.width + CARD.across)
+    expect(draft.y).toBe(release.y)
+    // one never released has its draft alone, where its release would be
+    expect(nodes.map((node) => node.id)).not.toContain(
+      nodeId("speaker", "firmware", "tool")
+    )
+    expect(at(nodeId("speaker", "draft", "tool")).x).toBe(release.x)
+    expect(
+      edges
+        .filter((edge) => edge.kind !== "inside")
+        .map((edge) => [edge.kind, edge.from, edge.to])
+    ).toEqual([
+      ["runs", nodeId("speaker", "board", "main"), release.id],
+      ["draft", release.id, draft.id],
+      [
+        "runs",
+        nodeId("speaker", "board", "led"),
+        nodeId("speaker", "draft", "tool"),
+      ],
+    ])
   })
 
   it("puts the project it is opened in first, the ones it connects to next, and joins them once", () => {
@@ -420,27 +470,24 @@ describe("firmwareLines", () => {
   it("says only what is worth knowing, and the card is as tall as that", () => {
     const none = firmware("main", "main")
     expect(firmwareLines(none, board("main"))).toEqual([])
-    // a draft, with the release on the board: nothing to say, the card says which
+    // a draft never written to a board: nothing to say, its card says so
     const drafted = {
       ...none,
       version: "1.2.0",
       now: "1.2.1-dev+abc",
       build: { ok: true, version: "1.2.1-dev+abc" },
       flashed: { version: "1.2.0", at: "2026-11-28T10:00:00Z" },
+      flashedRelease: { version: "1.2.0", at: "2026-11-28T10:00:00Z" },
     }
     expect(firmwareLines(drafted, board("main"))).toEqual([])
-    // the draft on the board, as it is now
+    // the draft written to a board, as it is now
     const on = (version: string) => ({
       ...drafted,
-      flashed: { ...drafted.flashed, version },
+      flashedDraft: { version, at: "2026-11-29T10:00:00Z" },
     })
     expect(firmwareLines(on("1.2.1-dev+abc"), board("main"))).toEqual([])
-    // the draft on the board, and changed since
+    // and changed since: whatever the board has been written with after it
     expect(firmwareLines(on("1.2.1-dev+aaa"), board("main"))).toEqual(["newer"])
-    // a draft on the board, given up or released since: not behind anything
-    expect(
-      firmwareLines({ ...on("1.2.1-dev+aaa"), now: "1.2.0" }, board("main"))
-    ).toEqual([])
     expect(
       firmwareLines(
         {
@@ -461,6 +508,48 @@ describe("firmwareLines", () => {
       CARD.height.firmware + 44,
       CARD.height.firmware + 68,
     ])
+  })
+})
+
+describe("firmwareCards", () => {
+  it("are its release, its draft beside it with what there is to say, or the draft alone", () => {
+    const released = firmware("main", "main")
+    const failed = { build: { ok: false, version: "x" } }
+    expect(firmwareCards({ ...released, ...failed }, board("main"))).toEqual([
+      { kind: "firmware", lines: ["failed"] },
+    ])
+    const drafted = { ...released, ...failed, now: "1.0.1-dev+abc" }
+    expect(firmwareCards(drafted, board("main"))).toEqual([
+      { kind: "firmware", lines: [] },
+      { kind: "draft", lines: ["failed"] },
+    ])
+    expect(
+      firmwareCards(
+        { ...drafted, version: "0.0.0", released: false, now: "0.0.1-dev+abc" },
+        null
+      )
+    ).toEqual([{ kind: "draft", lines: ["failed"] }])
+    // nothing known of its code: the one card
+    expect(firmwareCards({ ...released, now: null }, null)).toEqual([
+      { kind: "firmware", lines: [] },
+    ])
+  })
+})
+
+describe("firmwareAtWork", () => {
+  it("is what was worked on since the turn began, until a while after the last of it", () => {
+    const began = 1_000_000
+    const all = [
+      { ...firmware("main", "main"), touched: began + 5_000 },
+      { ...firmware("old", null), touched: began - 1 },
+      firmware("never", null),
+    ]
+    expect(firmwareAtWork(all, began, began + 6_000)).toEqual(["main"])
+    expect(
+      firmwareAtWork(all, began, began + 5_000 + AT_FIRMWARE_MS + 1)
+    ).toEqual([])
+    // no turn under way: an agent is at none of them
+    expect(firmwareAtWork(all, null, began + 6_000)).toEqual([])
   })
 })
 

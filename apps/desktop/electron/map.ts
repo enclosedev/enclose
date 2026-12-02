@@ -5,6 +5,7 @@ import fs from "node:fs"
 import path from "node:path"
 
 import { NEW_GROUP, type Project } from "../shared/api"
+import { draftOf } from "../shared/firmware-format"
 import {
   boardIdOf,
   LINKS_FILE,
@@ -68,6 +69,7 @@ function mapped(
   const boards = boardsIn(project.path)
   const firmware = firmwareIn(project.path).map((one) => {
     const flashed = one.flashed
+    const draft = one.now ? draftOf(one.now) : null
     return {
       name: one.name,
       version: one.version,
@@ -79,6 +81,14 @@ function mapped(
       builtFor: one.build?.revision ?? null,
       build: one.build && { ok: one.build.ok, version: one.build.version },
       flashed: flashed && { version: flashed.version, at: flashed.at },
+      flashedRelease:
+        one.flashes.findLast((flash) => draftOf(flash.version) === null) ??
+        null,
+      flashedDraft:
+        (draft !== null &&
+          one.flashes.findLast((flash) => draftOf(flash.version) === draft)) ||
+        null,
+      touched: one.touched,
       undecided: one.flags.filter((flag) => flag.decision === null).length,
       trouble: one.trouble,
     }

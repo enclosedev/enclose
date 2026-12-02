@@ -131,8 +131,14 @@ export type MapFirmware = {
   releases: string[]
   /** its last build: whether it worked, and what it was called */
   build: { ok: boolean; version: string } | null
-  /** what was last written to a board, and when (ISO) */
+  /** what was last written to a board, and when (ISO): what the board runs */
   flashed: { version: string; at: string } | null
+  /** the release last written to a board, and when */
+  flashedRelease: { version: string; at: string } | null
+  /** its draft, as it was when it was last written to a board, and when */
+  flashedDraft: { version: string; at: string } | null
+  /** when it was last worked on (ms): its code written, or the app's script at it */
+  touched: number | null
   /** the flags of the board that are yet to be decided */
   undecided: number
   trouble: string | null
@@ -164,8 +170,12 @@ export function boardIdOf(file: unknown): string | null {
   return /^pcb\/([a-z0-9][a-z0-9-]*)\.circuit\.tsx$/.exec(file)?.[1] ?? null
 }
 
-/** The kinds of card on the map. */
-export type MapNodeKind = "model" | "board" | "firmware"
+/**
+ * The kinds of card on the map. A firmware's is its release, as it was kept; its draft,
+ * what has been changed since, is a card of its own beside it (and the only one, of a
+ * firmware not released yet).
+ */
+export type MapNodeKind = "model" | "board" | "firmware" | "draft"
 
 /** A card as it is laid out on the map, where it stands, in the map's own pixels. */
 export type MapNode = {
@@ -179,14 +189,15 @@ export type MapNode = {
 }
 
 /**
- * A line between two cards: a board in a model, a firmware on a board, or two things
- * connected, with what joins them and how: two projects, or two boards of one (`within`).
+ * A line between two cards: a board in a model, a firmware on a board, a firmware's
+ * draft after its release, or two things connected, with what joins them and how: two
+ * projects, or two boards of one (`within`).
  */
 export type MapEdge = {
   id: string
   from: string
   to: string
-  kind: "inside" | "runs" | "link"
+  kind: "inside" | "runs" | "draft" | "link"
   via: Via | null
   why: string | null
   within: boolean
@@ -208,7 +219,7 @@ export type MapLayout = {
 export const CARD = {
   width: 228,
   head: 38,
-  height: { model: 300, board: 300, firmware: 196 } as Record<
+  height: { model: 300, board: 300, firmware: 196, draft: 196 } as Record<
     MapNodeKind,
     number
   >,
@@ -247,8 +258,8 @@ export function boardAsks(board: BoardSummary): "rebuild" | "build" | null {
  * What a firmware's card says, line by line, under its version and when it was last
  * written to a board: only what is worth knowing. First how it stands: its settings do
  * not read, it was built for a revision of its board before this one, or its last build
- * failed. Then a change to its board for the user to decide, or that the board runs a
- * draft from before the draft was changed (newer code, not on the board yet).
+ * failed. Then a change to its board for the user to decide, or that its draft has been
+ * changed since it was last written to a board.
  */
 export type FirmwareLine =
   "trouble" | "behind" | "failed" | "undecided" | "newer"
@@ -268,17 +279,37 @@ export function firmwareLines(
       : firmware.build && !firmware.build.ok
         ? "failed"
         : null
-  // (a release on the board is said as it is, whatever the code has come to since: only
-  // a draft goes out of date, when the draft is changed after it was written)
   const newer =
-    !!firmware.flashed &&
+    !!firmware.flashedDraft &&
     !!firmware.now &&
-    draftOf(firmware.now) !== null &&
-    draftOf(firmware.flashed.version) !== null &&
-    firmware.flashed.version !== firmware.now
+    firmware.flashedDraft.version !== firmware.now
   const second: FirmwareLine | null =
     firmware.undecided > 0 ? "undecided" : newer ? "newer" : null
   return [first, second].filter((one): one is FirmwareLine => one !== null)
+}
+
+/** One of a firmware's cards: which, and what it says under its rows. */
+export type FirmwareCard = { kind: "firmware" | "draft"; lines: FirmwareLine[] }
+
+/**
+ * The cards a firmware has: its release, and beside it its draft, where it has been
+ * changed since; its draft alone, where it has never been released. What is worth
+ * knowing of it is of its code as it is now, so it is said on the draft, where there is
+ * one. A firmware nothing is known of has the one card.
+ */
+export function firmwareCards(
+  firmware: MapFirmware,
+  board: BoardSummary | null
+): FirmwareCard[] {
+  const lines = firmwareLines(firmware, board)
+  const draft = firmware.now !== null && draftOf(firmware.now) !== null
+  if (!draft) return [{ kind: "firmware", lines }]
+  return firmware.released
+    ? [
+        { kind: "firmware", lines: [] },
+        { kind: "draft", lines },
+      ]
+    : [{ kind: "draft", lines }]
 }
 
 /**
@@ -294,6 +325,33 @@ export function firmwareTag(
     return { version: draft ?? firmware.now, draft: draft !== null }
   }
   return firmware.released ? { version: firmware.version, draft: false } : null
+}
+
+/**
+ * How long after the last sign of it an agent is still taken to be at a firmware, ms:
+ * the map is read every few seconds, and a build goes quiet for a while as it links.
+ */
+export const AT_FIRMWARE_MS = 20_000
+
+/**
+ * The firmware an agent at work in a project is at just now, by name: those worked on
+ * (`touched`) since its turn began (`began`, ms: null where no turn is under way), until
+ * a while after the last of it.
+ */
+export function firmwareAtWork(
+  firmware: readonly MapFirmware[],
+  began: number | null,
+  now: number
+): string[] {
+  if (began === null) return []
+  return firmware
+    .filter(
+      (one) =>
+        one.touched !== null &&
+        one.touched >= began &&
+        now - one.touched <= AT_FIRMWARE_MS
+    )
+    .map((one) => one.name)
 }
 
 /** One version of a firmware that can be written to a board. */
@@ -413,9 +471,13 @@ export function laidOut(map: ProjectMap): MapLayout {
         ? 1
         : 0
   }
-  /** How tall a firmware's card is, on its board; and cards one under another, together. */
+  /** How tall a firmware's cards are, side by side; and cards one under another, together. */
   const tall = (firmware: MapFirmware, board: BoardSummary | null) =>
-    firmwareHeight(firmwareLines(firmware, board).length)
+    Math.max(
+      ...firmwareCards(firmware, board).map((card) =>
+        firmwareHeight(card.lines.length)
+      )
+    )
   const stacked = (heights: number[]) =>
     heights.reduce((sum, one) => sum + one + CARD.down, 0) - CARD.down
   let top = 0
@@ -441,6 +503,42 @@ export function laidOut(map: ProjectMap): MapLayout {
       return node
     }
     const start = top
+    /**
+     * A firmware's cards stood side by side from a column on, each by the middle of the
+     * room the taller has, and joined: what it runs on to the first, and its release to
+     * its draft. How tall they are together.
+     */
+    const stand = (
+      one: MapFirmware,
+      board: BoardSummary | null,
+      on: MapNode,
+      at: number,
+      y: number
+    ) => {
+      const room = tall(one, board)
+      let before = on
+      firmwareCards(one, board).forEach((card, index) => {
+        const height = firmwareHeight(card.lines.length)
+        const node = place(
+          card.kind,
+          one.name,
+          at + index,
+          y + Math.round((room - height) / 2),
+          height
+        )
+        edges.push({
+          id: `${before.id}>${node.id}`,
+          from: before.id,
+          to: node.id,
+          kind: index === 0 ? "runs" : "draft",
+          via: null,
+          why: null,
+          within: false,
+        })
+        before = node
+      })
+      return room
+    }
     // the boards in a column, each as tall as it and the firmware beside it
     let y = start
     const boards = project.boards
@@ -509,41 +607,14 @@ export function laidOut(map: ProjectMap): MapLayout {
             2
         )
       row.running.forEach((one) => {
-        const height = tall(one, row.board)
-        const firmware = place("firmware", one.name, 2, below, height)
-        below += height + CARD.down
-        edges.push({
-          id: `${board.id}>${firmware.id}`,
-          from: board.id,
-          to: firmware.id,
-          kind: "runs",
-          via: null,
-          why: null,
-          within: false,
-        })
+        below += stand(one, row.board, board, 2, below) + CARD.down
       })
     }
     let below = looseAt
     loose.forEach((one) => {
       // (with no board, it stands where one would, and runs on the thing itself)
-      const height = tall(one, null)
-      const firmware = place(
-        "firmware",
-        one.name,
-        rows.length > 0 ? 2 : 1,
-        below,
-        height
-      )
-      below += height + CARD.down
-      edges.push({
-        id: `${model.id}>${firmware.id}`,
-        from: model.id,
-        to: firmware.id,
-        kind: "runs",
-        via: null,
-        why: null,
-        within: false,
-      })
+      below +=
+        stand(one, null, model, rows.length > 0 ? 2 : 1, below) + CARD.down
     })
     nodes.push(...inLane)
     top = bottom + CARD.apart

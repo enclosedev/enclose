@@ -373,19 +373,26 @@ project where they already do, in the folder of the project it is at work on.
   and says nothing more where it is ready to order. Where it has changed since it was
   built it has **Rebuild**, and where it has never been built **Build**, each asking the
   agent; a rough board has the **Unfinished** tag.
-- A firmware's card has its **Version**, the one its code is: a release (**1.0.0**), or,
-  where it has been changed since, the draft after it (**1.0.1 draft**), which is all a
-  firmware not yet released has. Under it is when it was **Last flashed**, with the
-  version on the board where that is another (**v1.0.0 · 2d ago**). Then only what is
-  worth knowing, a line each: a build that failed, any board change it waits on you to
-  decide, that the board has moved on since the firmware was built for it, or **Newer
-  code not on the board** where the draft has changed since it was written to it.
-- **Flash** on a firmware asks the agent, in your name, to write it to the board that is
-  plugged in: the version the card names. It is there whether or not a board is: the
-  agent finds the board, a new one never written to as well, and says so where none is
-  plugged in. Where the firmware has more than one version, the arrow beside Flash
-  writes another: the draft, or any release, as it was kept. **Discard draft** is there
-  too, asked twice before it is done: it gives the draft up for the last release.
+- A firmware's card has its **Version**, the release (**1.0.0**), and under it when
+  that was **Last flashed** (**v0.9.0 · 2d ago** where it was an earlier release). Where
+  its code has been changed since the release, the draft has a card of its own beside
+  it, joined to it and headed **Firmware draft**: the version in the making (**1.0.1
+  draft**), and when the draft was last flashed. A firmware not yet released has only
+  the draft's card. A Last flashed that is fainter is not what the board runs now: it
+  has been written with the other since.
+- Then only what is worth knowing, a line each, on the draft's card where there is one:
+  a build that failed, any board change it waits on you to decide, that the board has
+  moved on since the firmware was built for it, or **Changed since flashed** where the
+  draft has changed since it was written to a board.
+- **Flash** on either card asks the agent, in your name, to write that one to the board
+  that is plugged in: the release as it was kept, or the draft as the code is now. It is
+  there whether or not a board is: the agent finds the board, a new one never written
+  to as well, and says so where none is plugged in. The arrow beside a release's Flash
+  writes an earlier release. The bin beside a draft's Flash discards the draft, asked
+  again before it is done: the code goes back to the last release.
+- While the agent is at work, a light goes across the card of what it is at: a board it
+  is building or has just written, a firmware it has just changed, built or flashed
+  (the draft's card, where there is one), and otherwise the model.
 - A click on the model goes back to it, and one on a board opens it in PCB mode. A
   click on another project opens that project, on its map.
 - Drag, or move two fingers, to move over it; pinch or scroll a wheel to zoom. A double

@@ -472,8 +472,8 @@ hand.
 ### Drafts
 
 What is changed after a release is the firmware's draft: the next version in the making.
-The user sees it on the project map as "v1.2.1 draft", beside Flash, and the release
-before it stays as it was kept. `status` says whether there is one.
+The user sees it on the project map as a card of its own, "1.2.1 draft", beside the
+release's card, each with its own Flash, and the release before it stays as it was kept. `status` says whether there is one.
 
 - The draft is called for the version a patch on (1.2.1, after 1.2.0) until it is
   released, and may be released as any version after the last: 1.3.0, 2.0.0.

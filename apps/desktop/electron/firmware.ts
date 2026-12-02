@@ -111,6 +111,43 @@ function sourceFiles(dir: string): { file: string; stamp: string }[] {
   return files.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0))
 }
 
+/**
+ * When a firmware was last worked on (ms): the latest any file of its code or its tests
+ * was written, or anything in build/, where the app's script writes what it finds and
+ * what PlatformIO says as it goes. Null where there is none of them.
+ */
+function touched(dir: string): number | null {
+  let latest: number | null = null
+  const take = (file: string) => {
+    try {
+      const at = fs.statSync(file).mtimeMs
+      if (latest === null || at > latest) latest = at
+    } catch {
+      // (gone since it was listed)
+    }
+  }
+  const walk = (at: string, deep: boolean) => {
+    let entries: fs.Dirent[]
+    try {
+      entries = fs.readdirSync(at, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith(".")) continue
+      const full = path.join(at, entry.name)
+      if (entry.isFile()) take(full)
+      else if (deep && entry.isDirectory()) walk(full, deep)
+    }
+  }
+  for (const folder of ["src", "include", "lib", "boards", "test"])
+    walk(path.join(dir, folder), true)
+  // (only what the script writes at the top of build/: not a draft kept aside in it)
+  walk(path.join(dir, "build"), false)
+  take(path.join(dir, "platformio.ini"))
+  return latest
+}
+
 /** The hash last made of each firmware's source, and what it was made of. */
 const hashed = new Map<string, { of: string; hash: string }>()
 
@@ -154,13 +191,21 @@ export function firmwareIn(root: string): FirmwareSummary[] {
     const flashed = readJson(path.join(dir, FIRMWARE_FILES.flashed)) as {
       flashes?: unknown
     } | null
-    // (the last that went through: one that failed left the board as it was)
-    const last: unknown = Array.isArray(flashed?.flashes)
-      ? flashed.flashes.findLast(
-          (one) => (one as { ok?: unknown } | null)?.ok !== false
-        )
-      : null
-    const said = (last ?? {}) as Record<string, unknown>
+    // (those that went through: one that failed left the board as it was)
+    const flashes = (Array.isArray(flashed?.flashes) ? flashed.flashes : [])
+      .filter(
+        (one): one is Record<string, unknown> =>
+          typeof one === "object" &&
+          one !== null &&
+          (one as { ok?: unknown }).ok !== false &&
+          typeof (one as { version?: unknown }).version === "string"
+      )
+      .map((one) => ({
+        at: String(one.at ?? ""),
+        port: String(one.port ?? ""),
+        version: one.version as string,
+      }))
+    const last = flashes.at(-1)
     const releases = releasesOf(dir)
     return {
       name,
@@ -174,15 +219,9 @@ export function firmwareIn(root: string): FirmwareSummary[] {
       tests,
       flags: readFlags(readJson(path.join(dir, FIRMWARE_FILES.flags))),
       releases,
-      flashed:
-        typeof said.version === "string"
-          ? {
-              at: String(said.at ?? ""),
-              ok: said.ok !== false,
-              port: String(said.port ?? ""),
-              version: said.version,
-            }
-          : null,
+      flashed: last ? { ...last, ok: true } : null,
+      flashes: flashes.map(({ at, version }) => ({ at, version })),
+      touched: touched(dir),
       trouble,
     }
   })
