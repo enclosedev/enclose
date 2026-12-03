@@ -86,6 +86,11 @@ import {
   type Edges,
 } from "@/components/inspiration/layout"
 import { Spinner } from "@/components/ui/spinner"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { aboutTurn, type About } from "@/lib/about"
 import { usePlugged } from "@/lib/devices"
 import {
@@ -1033,6 +1038,8 @@ function FirmwareCard({
     send(project.id, firmware.name, firmware.board, choice)
   }
   const sendMerge = useStore((state) => state.mergeDraft)
+  // the menu of earlier releases is open (its button's tooltip is put away meanwhile)
+  const [earlier, setEarlier] = React.useState(false)
   const explainFlags = useStore((state) => state.explainFlags)
   const tag = firmwareTag(firmware)
   // what this card is of: the draft, or the release (the last, under a draft)
@@ -1221,19 +1228,27 @@ function FirmwareCard({
         {/* an earlier release of it, where it has any (not while the agent is at it:
             nothing else is to be asked of the firmware meanwhile) */}
         {!busy && choices.length > 1 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <button
-                  type="button"
-                  className={cn(ASK, "w-9 shrink-0")}
-                  aria-label="Flash an earlier release"
-                  title="Flash an earlier release"
-                />
-              }
-            >
-              <ChevronDownIcon />
-            </DropdownMenuTrigger>
+          <DropdownMenu open={earlier} onOpenChange={setEarlier}>
+            <Tooltip disableHoverablePopup>
+              <TooltipTrigger
+                render={
+                  <DropdownMenuTrigger
+                    render={
+                      <button
+                        type="button"
+                        className={cn(ASK, "w-9 shrink-0")}
+                        aria-label="Flash an earlier release"
+                      />
+                    }
+                  />
+                }
+              >
+                <ChevronDownIcon />
+              </TooltipTrigger>
+              {!earlier && (
+                <TooltipContent>Flash an earlier release</TooltipContent>
+              )}
+            </Tooltip>
             <DropdownMenuContent align="end" className="w-auto min-w-44">
               {choices.map((choice) => (
                 <DropdownMenuItem
