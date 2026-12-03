@@ -18,6 +18,7 @@ import { connectInspiration } from "@/lib/inspiration"
 import { fitted } from "@/lib/pictures"
 import { keptAsWas } from "@/lib/same"
 import { usePreferences } from "@/lib/preferences"
+import { flashKey, useFlashing } from "@/lib/flashing"
 import { cueOf, play } from "@/lib/sounds"
 import {
   askedAgain,
@@ -2525,7 +2526,9 @@ export const useStore = create<State>()((set, get) => ({
       get().activate(projectId)
       get().setView({ map: true })
     }
-    ask(projectId, flashing(firmware, which), board)
+    ask(projectId, flashing(firmware, which), board, () =>
+      useFlashing.getState().end(flashKey(projectId, firmware))
+    )
   },
 
   discardDraft(projectId, firmware, board, back) {
@@ -2541,7 +2544,9 @@ export const useStore = create<State>()((set, get) => ({
       get().activate(projectId)
       get().setView({ map: true })
     }
-    ask(projectId, merging(firmware, version), board)
+    ask(projectId, merging(firmware, version), board, () =>
+      useFlashing.getState().end(flashKey(projectId, firmware))
+    )
   },
 
   explainFlags(projectId, firmware, board, count) {
@@ -2595,7 +2600,13 @@ export const useStore = create<State>()((set, get) => ({
  * message would be, apart from what is written in the message box: about one of its
  * boards, where one is given.
  */
-function ask(projectId: string, text: string, board: string | null = null) {
+function ask(
+  projectId: string,
+  text: string,
+  board: string | null = null,
+  /** what is to be undone where it could not be asked: a button that waits on it */
+  onRefused?: () => void
+) {
   const { projects, picked } = useStore.getState()
   const project = projects.find((p) => p.id === projectId)
   if (!project) return
@@ -2605,6 +2616,19 @@ function ask(projectId: string, text: string, board: string | null = null) {
     usePreferences.getState().settleDays,
     Date.now()
   )
+  // (said as a message that could not be sent is: never nothing at all)
+  const refused = () => {
+    onRefused?.()
+    useStore
+      .getState()
+      .say(
+        project.conversations.some(
+          (one) => one.id !== open?.id && one.status !== "idle"
+        )
+          ? "Not asked: the agent is at work in another conversation. Ask once that is done"
+          : "Your agent could not be asked just now"
+      )
+  }
   useStore.setState({ threadOpen: true })
   void window.cad.thread
     .send(
@@ -2624,7 +2648,8 @@ function ask(projectId: string, text: string, board: string | null = null) {
         useStore.setState((state) => ({
           picked: { ...state.picked, [project.id]: id },
         }))
-    })
+      else refused()
+    }, refused)
 }
 
 /**
