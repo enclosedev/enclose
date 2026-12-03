@@ -36,7 +36,13 @@ describe("a firmware's Flash, once pressed", () => {
   it("is kept by its project and firmware, with which of its cards asked", () => {
     const key = flashKey("speaker", "talk-speaker")
     useFlashing.getState().begin(key, true)
-    expect(useFlashing.getState().asked[key]).toMatchObject({ draft: true })
+    expect(useFlashing.getState().asked[key]).toMatchObject({
+      draft: true,
+      what: "flash",
+    })
+    // a draft's Merge is kept the same way, as the one pressed
+    useFlashing.getState().begin(key, true, "merge")
+    expect(useFlashing.getState().asked[key]).toMatchObject({ what: "merge" })
     expect(
       useFlashing.getState().asked[flashKey("mic", "talk-speaker")]
     ).toBeUndefined()
@@ -45,7 +51,7 @@ describe("a firmware's Flash, once pressed", () => {
   })
 
   it("is still being done while the turn it began is under way, waiting on the user too", () => {
-    const asked = { at: 100_000, draft: true }
+    const asked = { at: 100_000, draft: true, what: "flash" as const }
     // the turn has not had time to begin
     expect(flashingStill(asked, [conversation()], 101_000)).toBe(true)
     // it never did

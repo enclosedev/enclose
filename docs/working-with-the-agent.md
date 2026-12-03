@@ -345,7 +345,7 @@ making: 1.0.1, after 1.0.0. Either can be written to a board at any time, so you
 a draft and go back to the release. The agent releases a draft when a change worth a
 version is done and works (something new it does, a fix that matters), and not for each
 step of getting there; or when you ask, as whatever version you say ("release it as
-1.0.0"). A draft you give up is discarded: the code goes back to what the last release
+1.0.0"), or press Merge on the draft's card. A draft you give up is discarded: the code goes back to what the last release
 was built from. Each release is tagged in the project's history.
 A board has a revision of its own too (A, B), which the agent moves on when the board
 changes so that its firmware has to change with it.
@@ -424,11 +424,13 @@ project where they already do, in the folder of the project it is at work on.
   that is plugged in: the release as it was kept, or the draft as the code is now. It is
   there whether or not a board is: the agent finds the board, a new one never written
   to as well, and says so where none is plugged in. The arrow beside a release's Flash
-  writes an earlier release. The bin beside a draft's Flash discards the draft, asked
-  again before it is done: the code goes back to the last release. A Flash that was
-  pressed says **Flashing…** and cannot be pressed again until the agent's turn is
-  over; while the agent is at work on a firmware asked some other way, its Flash says
-  **Working…** and waits the same.
+  writes an earlier release. **Merge**, beside a draft's Flash, asks the agent to
+  release the draft as the version its card says; it releases it once its checks pass.
+  The bin at the head of a draft's card discards the draft, asked again before it is
+  done: the code goes back to the last release. The head turns red while the pointer is
+  on the bin. A Flash or Merge that was pressed says **Flashing…** or **Merging…**, and
+  neither can be pressed until the agent's turn is over; while the agent is at work on a
+  firmware asked some other way, its Flash says **Working…** and both wait the same.
 - While the agent is at work, a light goes across the card of what it is at. That is
   told from the conversation: a firmware or board you name, or ask about ("flash it",
   a message written with a board open), and after that whichever the agent last read,

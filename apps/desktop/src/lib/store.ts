@@ -321,6 +321,12 @@ export const flashing = (firmware: string, which?: FlashChoice) =>
  */
 export const discarding = (firmware: string, back: string) =>
   `Discard the draft of the ${firmware} firmware: put its code back as version ${back} has it.`
+/**
+ * What a draft's Merge on the project map asks, in the user's name: the draft made a
+ * release, as the version its card says.
+ */
+export const merging = (firmware: string, version: string) =>
+  `Release the draft of the ${firmware} firmware as version ${version}.`
 
 /**
  * What is asked of the agent when a project's model is to be drawn in the app's colours
@@ -1103,6 +1109,16 @@ type State = {
     firmware: string,
     board: string | null,
     back: string
+  ): void
+  /**
+   * Have the agent release a firmware's draft as `version` (see `merging`): asked as
+   * `flash` is.
+   */
+  mergeDraft(
+    projectId: string,
+    firmware: string,
+    board: string | null,
+    version: string
   ): void
   /**
    * Have the agent bring a project's model to the app's colours as they are now (see
@@ -2499,6 +2515,14 @@ export const useStore = create<State>()((set, get) => ({
       get().setView({ map: true })
     }
     ask(projectId, discarding(firmware, back), board)
+  },
+
+  mergeDraft(projectId, firmware, board, version) {
+    if (get().activeId !== projectId) {
+      get().activate(projectId)
+      get().setView({ map: true })
+    }
+    ask(projectId, merging(firmware, version), board)
   },
 
   keepMesh(projectId) {

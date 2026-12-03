@@ -25,6 +25,7 @@ import {
   ChevronDownIcon,
   CircleAlertIcon,
   CpuIcon,
+  GitMergeIcon,
   LinkIcon,
   PuzzleIcon,
   RadioIcon,
@@ -615,6 +616,12 @@ const HEAD =
  */
 const HEAD_DRAFT =
   "[--head:#ffedd5] [--head-words:#c2410c] hover:[--head:#fed7aa] dark:[--head:#2e1a06] dark:[--head-words:#ff9a3d] dark:hover:[--head:#3d2308]"
+/**
+ * A head with a discard bin in it, while the pointer is on the bin or what it opens is
+ * open: dark red, under the words and the bin in the red of what cannot be undone.
+ */
+const HEAD_DISCARDING =
+  "has-[[data-discard]:hover]:[--head:#fee2e2] has-[[data-discard][data-popup-open]]:[--head:#fee2e2] has-[[data-discard]:hover]:[--head-words:var(--destructive)] has-[[data-discard][data-popup-open]]:[--head-words:var(--destructive)] dark:has-[[data-discard]:hover]:[--head:#3a0610] dark:has-[[data-discard][data-popup-open]]:[--head:#3a0610]"
 
 /** A pill in a card: a version, a revision. */
 function Tag({
@@ -686,6 +693,30 @@ function Card({
     : null
   const opens = !project.here || !(runs || node.kind === "device")
   const kind = KIND[node.kind]
+  const discardDraft = useStore((state) => state.discardDraft)
+  // what its Flash (or its Merge) waits on, where it waits: that button pressed, and the
+  // agent not done with it yet (this card's, or the only one there is now, where the
+  // firmware's cards have changed since); or the agent at work on it, however it was
+  // asked: in the conversation, say
+  const busy = ((): Busy => {
+    if (!firmware || !runs) return null
+    const asked = flashing(firmware.name)
+    if (
+      asked &&
+      (asked.draft === (node.kind === "draft") ||
+        firmwareCards(firmware, on).length === 1)
+    )
+      return asked.what === "merge" && node.kind === "draft"
+        ? "merging"
+        : asked.what === "merge"
+          ? "working"
+          : "flashing"
+    return working ? "working" : null
+  })()
+  // a draft is given up from its head, where there is a release to go back to (not
+  // while the agent is at it: nothing else is to be asked of the firmware meanwhile)
+  const back =
+    node.kind === "draft" && firmware && !busy ? discardsTo(firmware) : null
   return (
     <div
       data-node={node.id}
@@ -706,7 +737,10 @@ function Card({
       {/* what kind it is: a firmware's own name, where the pointer is on it */}
       <div
         title={firmware?.name}
-        className="flex shrink-0 items-center justify-between px-3.5 text-xs font-medium transition-colors duration-150 motion-reduce:transition-none [&_svg]:size-3.5"
+        className={cn(
+          "flex shrink-0 items-center justify-between px-3.5 text-xs font-medium transition-colors duration-150 motion-reduce:transition-none [&_svg]:size-3.5",
+          back && HEAD_DISCARDING
+        )}
         style={{
           height: CARD.head,
           color: "var(--head-words)",
@@ -714,7 +748,16 @@ function Card({
         }}
       >
         {kind.label}
-        {kind.icon}
+        {back && firmware ? (
+          <Discard
+            onDiscard={() =>
+              discardDraft(project.id, firmware.name, firmware.board, back)
+            }
+            back={back}
+          />
+        ) : (
+          kind.icon
+        )}
       </div>
       {node.kind === "model" ? (
         <ModelCard project={project} />
@@ -744,20 +787,7 @@ function Card({
           project={project}
           board={on}
           draft={node.kind === "draft"}
-          // (the button that was pressed waits: this card's, or the only one there is
-          // now, where the firmware's cards have changed since. And so does the button
-          // of a card the agent is at work on, however it was asked: in the
-          // conversation, say)
-          busy={(() => {
-            const asked = flashing(firmware.name)
-            return asked &&
-              (asked.draft === (node.kind === "draft") ||
-                firmwareCards(firmware, on).length === 1)
-              ? "flashing"
-              : working
-                ? "working"
-                : null
-          })()}
+          busy={busy}
           connection={
             plugged.get(firmwareKey(project.id, firmware.name)) ?? UNPLUGGED
           }
@@ -923,12 +953,44 @@ function BoardCard({
 }
 
 /**
+ * The bin at a draft's head: what it opens asks again, in the red of what cannot be
+ * undone, before the draft is given up.
+ */
+function Discard({ back, onDiscard }: { back: string; onDiscard: () => void }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <button
+            type="button"
+            data-discard
+            className="-mr-1.5 grid size-6 cursor-pointer place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            aria-label="Discard this draft"
+            title="Discard this draft"
+          />
+        }
+      >
+        <Trash2Icon />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-auto min-w-44">
+        <DropdownMenuItem variant="destructive" onClick={onDiscard}>
+          Discard draft, back to v{back}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/** What a firmware card's buttons wait on, if anything (see `Card`). */
+type Busy = "flashing" | "merging" | "working" | null
+
+/**
  * One of a firmware's cards (see `firmwareCards`): its release, as it was kept, or its
  * draft, the code as it has been changed since. Each has its version, when a board was
  * last written with it, and Flash, always, which writes that one. What else is worth
  * knowing (see `firmwareLines`) is of the code as it is, so it is on the draft's card
  * where there is one. A release's card writes an earlier release too, where it has any;
- * a draft's gives the draft up, for the release it came after.
+ * a draft's has Merge, which makes it a release, and gives it up from its head.
  */
 function FirmwareCard({
   firmware,
@@ -944,10 +1006,10 @@ function FirmwareCard({
   board: BoardSummary | null
   draft: boolean
   /**
-   * Its Flash was pressed, and the agent is not done with that yet; or the agent is at
-   * work on it, asked some other way. Its Flash is not to be pressed meanwhile.
+   * Its Flash (or Merge) was pressed, and the agent is not done with that yet; or the
+   * agent is at work on it, asked some other way. Neither is to be pressed meanwhile.
    */
-  busy: "flashing" | "working" | null
+  busy: Busy
   lines: FirmwareLine[]
   connection: Connection
 }) {
@@ -958,7 +1020,7 @@ function FirmwareCard({
     begin(flashKey(project.id, firmware.name), draft)
     send(project.id, firmware.name, firmware.board, choice)
   }
-  const discardDraft = useStore((state) => state.discardDraft)
+  const sendMerge = useStore((state) => state.mergeDraft)
   const tag = firmwareTag(firmware)
   // what this card is of: the draft, or the release (the last, under a draft)
   const version = draft
@@ -969,7 +1031,11 @@ function FirmwareCard({
         ? firmware.version
         : null
   const choices = flashChoices(firmware).filter((one) => one.draft === draft)
-  const back = draft ? discardsTo(firmware) : null
+  const merge = () => {
+    if (!version) return
+    begin(flashKey(project.id, firmware.name), true, "merge")
+    sendMerge(project.id, firmware.name, firmware.board, version)
+  }
   const said: Record<FirmwareLine, { text: string; title?: string }> = {
     trouble: { text: "Settings do not read" },
     behind: {
@@ -1055,7 +1121,7 @@ function FirmwareCard({
           title={
             busy === "flashing"
               ? "Your agent is writing it to the board: see the conversation"
-              : busy === "working"
+              : busy
                 ? "Your agent is at work on this firmware: Flash when it is done"
                 : choices[0]
                   ? `Have your agent write ${label(choices[0])} to the board plugged in: one never written to as well`
@@ -1065,7 +1131,7 @@ function FirmwareCard({
             if (!busy) flash(choices[0])
           }}
         >
-          {busy ? (
+          {busy === "flashing" || busy === "working" ? (
             <>
               <Spinner />
               {busy === "flashing" ? "Flashing…" : "Working…"}
@@ -1077,6 +1143,42 @@ function FirmwareCard({
             </>
           )}
         </button>
+        {/* a draft made a release, as the version it says */}
+        {draft && version && (
+          <button
+            type="button"
+            className={cn(
+              ASK,
+              "flex-1",
+              busy &&
+                "cursor-default text-foreground/50 hover:bg-foreground/5 dark:hover:bg-[#1e1e1e]"
+            )}
+            aria-busy={busy === "merging"}
+            aria-disabled={busy !== null}
+            title={
+              busy === "merging"
+                ? "Your agent is making it a release: see the conversation"
+                : busy
+                  ? "Your agent is at work on this firmware: Merge when it is done"
+                  : `Have your agent release this draft as v${version}: kept as it is, for any board to be written with`
+            }
+            onClick={() => {
+              if (!busy) merge()
+            }}
+          >
+            {busy === "merging" ? (
+              <>
+                <Spinner />
+                Merging…
+              </>
+            ) : (
+              <>
+                Merge
+                <GitMergeIcon />
+              </>
+            )}
+          </button>
+        )}
         {/* an earlier release of it, where it has any (not while the agent is at it:
             nothing else is to be asked of the firmware meanwhile) */}
         {!busy && choices.length > 1 && (
@@ -1102,33 +1204,6 @@ function FirmwareCard({
                   Flash {label(choice)}
                 </DropdownMenuItem>
               ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-        {/* the draft given up: asked for here, and said yes to in what opens */}
-        {!busy && back && (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <button
-                  type="button"
-                  className={cn(ASK, "w-9 shrink-0")}
-                  aria-label="Discard this draft"
-                  title="Discard this draft"
-                />
-              }
-            >
-              <Trash2Icon />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-auto min-w-44">
-              <DropdownMenuItem
-                variant="destructive"
-                onClick={() =>
-                  discardDraft(project.id, firmware.name, firmware.board, back)
-                }
-              >
-                Discard draft, back to v{back}
-              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         )}

@@ -1,13 +1,16 @@
 // The firmware the agent was asked to write to a board with the Flash button of one of
-// its cards on the project map, for as long as the turn that asks it is under way: the
-// button waits meanwhile, and its card is the one the agent is at work on, whatever it
-// is doing to get there (porting the code first, say).
+// its cards on the project map, or to release with a draft's Merge, for as long as the
+// turn that asks it is under way: the button waits meanwhile, and its card is the one the
+// agent is at work on, whatever it is doing to get there (porting the code first, say).
 import { create } from "zustand"
 
 import type { ConversationSummary } from "@shared/api"
 
-/** What was asked: when (ms), and with the button of which of the firmware's cards. */
-export type Flashing = { at: number; draft: boolean }
+/**
+ * What was asked: when (ms), with the button of which of the firmware's cards, and which
+ * button: Flash, or a draft's Merge.
+ */
+export type Flashing = { at: number; draft: boolean; what: "flash" | "merge" }
 
 /** How long after it was asked the turn is given to begin, ms. */
 const BEGINS_MS = 8000
@@ -19,13 +22,13 @@ export const flashKey = (project: string, firmware: string) =>
 
 export const useFlashing = create<{
   asked: Record<string, Flashing>
-  begin(key: string, draft: boolean): void
+  begin(key: string, draft: boolean, what?: Flashing["what"]): void
   end(key: string): void
 }>((set) => ({
   asked: {},
-  begin: (key, draft) =>
+  begin: (key, draft, what = "flash") =>
     set((state) => ({
-      asked: { ...state.asked, [key]: { at: Date.now(), draft } },
+      asked: { ...state.asked, [key]: { at: Date.now(), draft, what } },
     })),
   end: (key) =>
     set((state) => {
