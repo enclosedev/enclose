@@ -384,7 +384,7 @@ function Drawn({ projectId, map }: { projectId: string; map: ProjectMap }) {
   const open = (node: string | null) => {
     const laid = layout.nodes.find((one) => one.id === node)
     const project = laid?.project
-    if (!project) return
+    if (!project || laid.kind === "firmware" || laid.kind === "draft") return
     if (project !== projectId) {
       activate(project)
       setView({ map: true })
@@ -710,7 +710,9 @@ function Card({
   const on = firmware
     ? (project.boards.find((one) => one.id === firmware.board) ?? null)
     : null
-  const opens = !project.here || !(runs || node.kind === "device")
+  // (a firmware's cards go nowhere, of this project or another: what is done with them is
+  // done with their buttons)
+  const opens = !runs && (!project.here || node.kind !== "device")
   const kind = KIND[node.kind]
   const discardDraft = useStore((state) => state.discardDraft)
   // what its Flash (or its Merge) waits on, where it waits: that button pressed, and the

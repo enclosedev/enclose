@@ -446,7 +446,8 @@ project where they already do, in the folder of the project it is at work on.
   way instead, from the draft back to the release's card. Where a turn is about none of
   them, the model lights.
 - A click on the model goes back to it, and one on a board opens it in PCB mode. A
-  click on another project opens that project, on its map.
+  click on another project's model or board opens that project, on its map. A
+  firmware's cards open nothing: their buttons do what is done with them.
 - Drag, or move two fingers, to move over it; pinch or scroll a wheel to zoom. A double
   click on the ground, or Show all, shows all of it. Esc goes back to the model.
 
