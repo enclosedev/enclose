@@ -327,6 +327,15 @@ export const discarding = (firmware: string, back: string) =>
  */
 export const merging = (firmware: string, version: string) =>
   `Release the draft of the ${firmware} firmware as version ${version}.`
+/**
+ * What the "board change to decide" line of a firmware's card on the project map asks:
+ * the flags it waits on gone over again, from what the agent wrote down when it raised
+ * them, for the user to decide, however long ago that was.
+ */
+export const explaining = (firmware: string, count: number) =>
+  count === 1
+    ? `Explain the board change the ${firmware} firmware is waiting for me to decide: what it is, what happens if it is left, and what each choice would take.`
+    : `Explain the ${count} board changes the ${firmware} firmware is waiting for me to decide: what each is, what happens if it is left, and what each choice would take.`
 
 /**
  * What is asked of the agent when a project's model is to be drawn in the app's colours
@@ -1119,6 +1128,16 @@ type State = {
     firmware: string,
     board: string | null,
     version: string
+  ): void
+  /**
+   * Have the agent explain the board changes a firmware waits on the user to decide (see
+   * `explaining`): asked as `flash` is.
+   */
+  explainFlags(
+    projectId: string,
+    firmware: string,
+    board: string | null,
+    count: number
   ): void
   /**
    * Have the agent bring a project's model to the app's colours as they are now (see
@@ -2523,6 +2542,14 @@ export const useStore = create<State>()((set, get) => ({
       get().setView({ map: true })
     }
     ask(projectId, merging(firmware, version), board)
+  },
+
+  explainFlags(projectId, firmware, board, count) {
+    if (get().activeId !== projectId) {
+      get().activate(projectId)
+      get().setView({ map: true })
+    }
+    ask(projectId, explaining(firmware, count), board)
   },
 
   keepMesh(projectId) {

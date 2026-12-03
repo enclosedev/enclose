@@ -69,6 +69,11 @@ export const SEVERITIES = ["breaks", "risky", "nice"]
 export const DECISIONS = ["board", "firmware", "leave"]
 /** How short what is said of a flag is kept: it is read in a glance, or not at all. */
 export const LIMITS = { titleWords: 6, title: 48, why: 100, fix: 40 }
+/**
+ * How long a flag's detail may be: what the user reads when they come back to it, days
+ * on, and ask what it was about. A few sentences, not a report.
+ */
+export const DETAIL = 600
 /** Of what a build prints, so many errors are kept. */
 const MOST_ERRORS = 20
 /** What is never copied in from a firmware brought in: made again, or not the firmware's. */
@@ -658,6 +663,8 @@ export function flagProblems(flag) {
     problems.push(
       `The way round it in firmware is ${LIMITS.fix} characters at most.`
     )
+  if (flag.detail != null && String(flag.detail).trim().length > DETAIL)
+    problems.push(`The detail is a few sentences, ${DETAIL} characters at most.`)
   return problems
 }
 
@@ -2226,10 +2233,13 @@ async function main(args) {
         if (!flags.length) return console.log(`${name} has no flags.`)
         const order = (one) =>
           SEVERITIES.indexOf(one.severity) + (one.decision ? 10 : 0)
+        // each with its detail, where it has one: what it is about, at length
         console.log(
           flags
             .sort((a, b) => order(a) - order(b))
-            .map(cardOf)
+            .map((one) =>
+              one.detail ? `${cardOf(one)}\n  Detail: ${one.detail}` : cardOf(one)
+            )
             .join("\n\n")
         )
         return
@@ -2241,6 +2251,7 @@ async function main(args) {
           severity: option(rest, "severity") ?? "",
           board: option(rest, "board") ?? "",
           firmware: option(rest, "firmware") || null,
+          detail: option(rest, "detail") || null,
         }
         const problems = flagProblems(flag)
         if (problems.length) stop(`Not raised: ${problems.join(" ")}`)
@@ -2253,6 +2264,7 @@ async function main(args) {
           severity: flag.severity,
           board: flag.board.trim(),
           firmware: flag.firmware?.trim() || null,
+          detail: flag.detail?.trim() || null,
           pin: option(rest, "pin") || null,
           decision: null,
           done: false,

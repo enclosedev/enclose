@@ -543,6 +543,13 @@ describe("flags", () => {
         firmware: "a way round it in firmware that goes on far too long",
       })
     ).toHaveLength(1)
+    // and what it is about at length, for the user coming back to it, a few sentences
+    expect(
+      kit.flagProblems({ ...good, detail: "The LED is on GPIO12. ".repeat(20) })
+    ).toEqual([])
+    expect(kit.flagProblems({ ...good, detail: "x".repeat(601) })).toEqual([
+      "The detail is a few sentences, 600 characters at most.",
+    ])
     expect(kit.slugOf("Move the LED off GPIO12!")).toBe(
       "move-the-led-off-gpio12"
     )

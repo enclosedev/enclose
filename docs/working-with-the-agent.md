@@ -419,7 +419,11 @@ project where they already do, in the folder of the project it is at work on.
 - Then only what is worth knowing, a line each, on the draft's card where there is one:
   a build that failed, any board change it waits on you to decide, that the board has
   moved on since the firmware was built for it, or **Changed since flashed** where the
-  draft has changed since it was written to a board.
+  draft has changed since it was written to a board. Click the board change line
+  and the agent explains, in the conversation, what is to be decided, what happens if
+  it is left, and what each choice would take. It works from a few sentences it wrote
+  down when it raised the change, so the explanation holds up days later and in a new
+  conversation.
 - **Flash** on either card asks the agent, in your name, to write that one to the board
   that is plugged in: the release as it was kept, or the draft as the code is now. It is
   there whether or not a board is: the agent finds the board, a new one never written

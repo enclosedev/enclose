@@ -23,6 +23,7 @@ import {
   BoxIcon,
   CableIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   CircleAlertIcon,
   CpuIcon,
   GitMergeIcon,
@@ -1021,6 +1022,7 @@ function FirmwareCard({
     send(project.id, firmware.name, firmware.board, choice)
   }
   const sendMerge = useStore((state) => state.mergeDraft)
+  const explainFlags = useStore((state) => state.explainFlags)
   const tag = firmwareTag(firmware)
   // what this card is of: the draft, or the release (the last, under a draft)
   const version = draft
@@ -1088,21 +1090,47 @@ function FirmwareCard({
       </div>
       {lines.length > 0 && (
         <div className="flex shrink-0 flex-col gap-1 border-t border-foreground/10 px-3.5 py-3 text-[13px] dark:border-[#232323]">
-          {lines.map((line) => (
-            <span
-              key={line}
-              title={said[line].title}
-              className={cn(
-                "flex h-5 min-w-0 items-center gap-2 [&_svg]:size-4 [&_svg]:shrink-0",
-                line === "newer"
-                  ? "text-foreground/60"
-                  : "text-amber-600 dark:text-[#ffc600]"
-              )}
-            >
-              <CircleAlertIcon />
-              <span className="truncate">{said[line].text}</span>
-            </span>
-          ))}
+          {lines.map((line) => {
+            const tone = cn(
+              "flex h-5 min-w-0 items-center gap-2 [&_svg]:size-4 [&_svg]:shrink-0",
+              line === "newer"
+                ? "text-foreground/60"
+                : "text-amber-600 dark:text-[#ffc600]"
+            )
+            // the board changes to decide: the agent asked to go over them again, from
+            // what it wrote down when it raised them, however long ago that was
+            return line === "undecided" ? (
+              <button
+                key={line}
+                type="button"
+                title="Have your agent explain what is to be decided, and what each choice would mean"
+                aria-disabled={busy !== null}
+                className={cn(
+                  tone,
+                  "group/explain self-start rounded-sm text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                  busy ? "cursor-default" : "cursor-pointer"
+                )}
+                onClick={() => {
+                  if (!busy)
+                    explainFlags(
+                      project.id,
+                      firmware.name,
+                      firmware.board,
+                      firmware.undecided
+                    )
+                }}
+              >
+                <CircleAlertIcon />
+                <span className="truncate">{said[line].text}</span>
+                <ChevronRightIcon className="-ml-1 size-3.5! transition-transform duration-150 group-hover/explain:translate-x-0.5 motion-reduce:transition-none" />
+              </button>
+            ) : (
+              <span key={line} title={said[line].title} className={tone}>
+                <CircleAlertIcon />
+                <span className="truncate">{said[line].text}</span>
+              </span>
+            )
+          })}
         </div>
       )}
       {/* under a line from edge to edge, as a board's button is */}

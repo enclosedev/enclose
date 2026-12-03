@@ -379,7 +379,8 @@ node "<kit>/firmware.mjs" flag main add \
   --why "That pin picks the boot mode: the board may not start." \
   --severity breaks \
   --board "move 1 trace" \
-  --pin GPIO12
+  --pin GPIO12 \
+  --detail "The status LED is wired to GPIO12 (R7 to D2). The chip reads that pin as it starts to choose its flash voltage, and the LED pulls it the wrong way, so some boards will not boot. Moving the LED to GPIO21 is one trace on the board. Until then the firmware leaves the LED off."
 ```
 
 - **title:** what to do, 6 words at most.
@@ -390,6 +391,10 @@ node "<kit>/firmware.mjs" flag main add \
   trace").
 - **firmware:** the way round it in firmware, in a few words, where there is one
   ("internal pull-ups for now"). Leave it out where there is none.
+- **detail:** what the user reads when they come back to it days later and ask what it
+  was about, with no conversation to go on: a few sentences, 600 characters at most, in
+  plain words. What you found and where (the part, the pin, the net, by the names on
+  the board), what happens if it is left, and what each way would take. Always give it.
 
 What to look for:
 
@@ -415,6 +420,13 @@ The user decides each one: change the board, use the firmware fix, or leave it. 
 
 Never decide a flag yourself (`decide` is for the user's own word, when they give it to
 you in the conversation).
+
+The user may ask what a flag is about (the project map's "board change to decide" asks
+it for them), often days after it was raised and in a new conversation. Run `flag main
+list`, read its detail, and look again at what it names (the board's file, the pins, the
+code) to check it still stands. Then explain it as the detail does, in plain words: what
+is wrong, what happens if it is left, and what each choice would take. Ask which they
+want, and decide it only once they say.
 
 ## Versions and releases
 
