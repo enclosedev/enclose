@@ -15,6 +15,7 @@ import {
   seenBy,
   type Connection,
 } from "./devices-format"
+import type { BenchTest } from "./bench-format"
 import { draftOf } from "./firmware-format"
 
 /** Where a project says how its boards connect, and how it connects to the other projects of its group. */
@@ -119,6 +120,8 @@ export function relinked(
 /** A firmware on the map. */
 export type MapFirmware = {
   name: string
+  /** its tests for the board, as its bench/ has them (see shared/bench-format.ts) */
+  bench: BenchTest[]
   /** its latest release, which "0.0.0" is where it has had none */
   version: string
   released: boolean
@@ -154,6 +157,8 @@ export type MapFirmware = {
   flashedDraft: { version: string; at: string } | null
   /** when it was last worked on (ms): its code written, or the app's script at it */
   touched: number | null
+  /** when its tests were last written (ms), a file of its bench/ or one gone from it */
+  benchTouched: number | null
   /**
    * each time it was written to a board, oldest first: the port the board was on, what
    * it is known by on USB where it can be told from another like it (see `usbKey` in
@@ -198,7 +203,8 @@ export function boardIdOf(file: unknown): string | null {
  * computer that it would be written to, where one is (`device`): its own, or one the app
  * does not know.
  */
-export type MapNodeKind = "model" | "board" | "firmware" | "draft" | "device"
+export type MapNodeKind =
+  "model" | "board" | "firmware" | "draft" | "device" | "bench"
 
 /** A card as it is laid out on the map, where it stands, in the map's own pixels. */
 export type MapNode = {
@@ -221,7 +227,7 @@ export type MapEdge = {
   id: string
   from: string
   to: string
-  kind: "inside" | "runs" | "draft" | "link" | "plugged"
+  kind: "inside" | "runs" | "draft" | "link" | "plugged" | "bench"
   via: Via | null
   why: string | null
   within: boolean
@@ -251,6 +257,8 @@ export const CARD = {
     // (what it is, its serial number, its port, and a line of how it stands: 44 each;
     // and what its chip has, where that was read off it: see `deviceHeight`)
     device: 214,
+    // (the tests listed down one side, and what a run says in a square beside them)
+    bench: 38 + 320,
   } as Record<MapNodeKind, number>,
   /** across, from one column's cards to the next's */
   across: 96,
@@ -463,6 +471,14 @@ function ordered(projects: MapProject[]): MapProject[] {
 }
 
 /**
+ * The Test card beside a board plugged in, where its firmware has tests: the tests listed in a
+ * column (`list`) beside the square of what a run says (`said`).
+ */
+export const BENCH = { list: 200, said: 320 } as const
+/** How wide it is. */
+export const BENCH_WIDTH = BENCH.list + BENCH.said
+
+/**
  * Where everything goes. Each project's cards are together, one project under another:
  * its model on the left, its boards in a column beside it, and each firmware beside the
  * board it runs on (one with no board, under them). A project with nothing yet has its
@@ -530,9 +546,12 @@ export function laidOut(
       firmwareHeight(card.lines.length)
     )
     const beside = device(project, firmware)
+    // (and its Test card beside that, where the firmware has tests for the board)
+    const tested = beside && firmware.bench.length > 0
     return Math.max(
       ...heights,
-      beside ? 2 * deviceHeight(beside) - (heights.at(-1) ?? 0) : 0
+      beside ? 2 * deviceHeight(beside) - (heights.at(-1) ?? 0) : 0,
+      tested ? 2 * CARD.height.bench - (heights.at(-1) ?? 0) : 0
     )
   }
   const stacked = (heights: number[]) =>
@@ -545,7 +564,8 @@ export function laidOut(
       name: string,
       at: number,
       y: number,
-      height = CARD.height[kind]
+      height = CARD.height[kind],
+      width: number = CARD.width
     ): MapNode => {
       const node: MapNode = {
         id: nodeId(project.id, kind, name),
@@ -553,7 +573,7 @@ export function laidOut(
         project: project.id,
         x: column(at),
         y,
-        width: CARD.width,
+        width,
         height,
       }
       inLane.push(node)
@@ -613,6 +633,26 @@ export function laidOut(
           why: null,
           within: false,
         })
+        // and beside that, its tests for the board, where it has any
+        if (one.bench.length > 0) {
+          const bench = place(
+            "bench",
+            one.name,
+            at + firmwareCards(one, board).length + 1,
+            card.y,
+            CARD.height.bench,
+            BENCH_WIDTH
+          )
+          edges.push({
+            id: `${card.id}>${bench.id}`,
+            from: card.id,
+            to: bench.id,
+            kind: "bench",
+            via: null,
+            why: null,
+            within: false,
+          })
+        }
       }
       return room
     }
@@ -765,7 +805,7 @@ export function routes(layout: MapLayout): Route[] {
       : node.x + node.width / 2
   const ports = new Map<string, { key: string; toward: number }[]>()
   for (const { edge, from, to, sides } of laid) {
-    if (edge.kind === "plugged") continue
+    if (edge.kind === "plugged" || edge.kind === "bench") continue
     for (const [node, side, other] of [
       [from, sides[0], to],
       [to, sides[1], from],
@@ -787,7 +827,7 @@ export function routes(layout: MapLayout): Route[] {
   }
   const end = (edge: MapEdge, node: MapNode, side: Side): [number, number] => {
     // (to a board plugged in: straight across from the row that says so, on both cards)
-    if (edge.kind === "plugged")
+    if (edge.kind === "plugged" || edge.kind === "bench")
       return [
         side === "right" ? node.x + node.width : node.x,
         node.y + CARD.status,

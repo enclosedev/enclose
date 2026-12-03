@@ -91,6 +91,7 @@ const firmware = (
   part: string | null = null
 ): MapFirmware => ({
   name,
+  bench: [],
   version: "1.0.0",
   released: true,
   now: "1.0.0",
@@ -105,6 +106,7 @@ const firmware = (
   flashedRelease: null,
   flashedDraft: null,
   touched: null,
+  benchTouched: null,
   boards,
   undecided: 0,
   trouble: null,

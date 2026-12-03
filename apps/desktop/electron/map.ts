@@ -5,7 +5,7 @@ import fs from "node:fs"
 import path from "node:path"
 
 import { NEW_GROUP, type Project } from "../shared/api"
-import { draftOf } from "../shared/firmware-format"
+import { draftOf, FIRMWARE_FOLDER } from "../shared/firmware-format"
 import {
   boardIdOf,
   LINKS_FILE,
@@ -18,6 +18,7 @@ import {
 } from "../shared/map-format"
 import { writeWhole } from "./atomic"
 import { partOfChip } from "../shared/devices-format"
+import { benchIn, benchTouched } from "./bench"
 import { boardsIn, partsBuilt } from "./boards"
 import { firmwareIn } from "./firmware"
 
@@ -75,6 +76,7 @@ function mapped(
     const board = boardIdOf(one.board?.file)
     return {
       name: one.name,
+      bench: benchIn(path.join(project.path, FIRMWARE_FOLDER, one.name)),
       version: one.version,
       released: one.releases.length > 0,
       now: one.now,
@@ -101,6 +103,9 @@ function mapped(
           one.flashes.findLast((flash) => draftOf(flash.version) === draft)) ||
         null,
       touched: one.touched,
+      benchTouched: benchTouched(
+        path.join(project.path, FIRMWARE_FOLDER, one.name)
+      ),
       boards: one.flashes.map(({ usb, port, at, version }) => ({
         usb,
         port,

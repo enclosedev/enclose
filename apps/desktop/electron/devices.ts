@@ -307,6 +307,8 @@ type Given = {
   may: () => boolean
   /** the kinds of board the app has written to before ("303a:1001") */
   known: () => Set<string>
+  /** whether a port is held by a run of a test (electron/bench.ts): it is not asked */
+  busy?: (port: string) => boolean
   tell: (boards: PluggedBoard[]) => void
   /** (for a test: what runs the script, what asks a board for its chip, and the time) */
   run?: () => Watcher | null
@@ -342,6 +344,11 @@ export class Devices {
 
   private now() {
     return this.given.now?.() ?? Date.now()
+  }
+
+  /** Whether a port is being asked what it runs, or what chip it is, just now. */
+  isAsking(port: string): boolean {
+    return this.asking === port
   }
 
   /** The boards plugged in, as they are known now. */
@@ -447,6 +454,7 @@ export class Devices {
         !board.probed &&
         this.asking === null &&
         this.given.may() &&
+        !this.given.busy?.(board.port) &&
         this.asks(board, this.given.known())
       )
         this.read(board)
@@ -564,9 +572,11 @@ export class Devices {
     for (const board of this.boards.values()) {
       if (board.asked !== "waiting" && board.asked !== "asking") continue
       if (board.port === this.asking || board.gone !== null) continue
-      const next: Asked = may ? "asking" : "waiting"
+      // (a port a test is running on is the test's: it is asked once that is done)
+      const free = may && !this.given.busy?.(board.port)
+      const next: Asked = free ? "asking" : "waiting"
       board.asked = next
-      if (!may || this.asking || now < board.due) continue
+      if (!free || this.asking || now < board.due) continue
       this.asking = board.port
       board.tried = true
       this.watcher.write(JSON.stringify({ ask: board.port }))

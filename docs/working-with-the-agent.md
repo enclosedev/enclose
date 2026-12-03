@@ -406,6 +406,20 @@ project where they already do, in the folder of the project it is at work on.
   again, so it is done once for each time a board is plugged in, by the same rule.
   Nothing is seen of boards until an agent has built a firmware on this computer once:
   what lists them comes with that.
+- Where the firmware has tests for the board, a **Test** card stands beside the Device
+  card: the tests down one side, and what a run says in a square beside them. The tests
+  are the agent's, made as it builds the firmware (the LED cycled, a tone played on the
+  speaker, the button waited for), or when you ask for one, and the card and its line
+  light up while it writes them; **Watch**, first, is what the board says, as it says
+  it, until you stop it. Each is run with its play button and stopped with the same;
+  one runs at a time. What a test does, and what to do for it, is said where the
+  pointer is on its name, and as its run begins. The board's
+  own lines are in the card's text colour, a test script's in blue, and what the app
+  says of the run (what it sent, how it ended) fainter. **Add to chat** puts what the
+  run said on the message box, to go with your next message, so the agent sees what
+  the board did. A test that runs a script on this computer asks you first, and again
+  whenever the script changes. No test runs while an agent is at work, which may be
+  writing to the board: one going is stopped as the agent begins.
 - Under it a firmware's card has its **Version**, the release (**1.0.0**), and when
   that was **Last flashed** (**v0.9.0 · 2d ago** where it was an earlier release). Where
   its code has been changed since the release, the draft has a card of its own beside

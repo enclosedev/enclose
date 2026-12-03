@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "enclose/command.h"
 #include "enclose/log.h"
 #include "enclose/platform.h"
 
@@ -51,6 +52,21 @@ void hello() {
 }
 
 void heard(char byte) {
+  // a whole line, for a command (see command.h): one too long for any is let go
+  static char line[kLongestCommandLine + 1];
+  static size_t length = 0;
+  static bool tooLong = false;
+  if (byte == '\n' || byte == '\r') {
+    line[length] = '\0';
+    if (!tooLong) ran(line);
+    length = 0;
+    tooLong = false;
+  } else if (length < kLongestCommandLine) {
+    line[length++] = byte;
+  } else {
+    tooLong = true;
+  }
+  // and what the board runs, answered as soon as it is asked, in a line or not
   static const char asked[] = "enclose?";
   static uint8_t matched = 0;
   if (byte != asked[matched]) matched = 0;

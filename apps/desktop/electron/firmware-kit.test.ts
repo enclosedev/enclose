@@ -33,6 +33,10 @@ type PinMap = {
   unwired: string[]
 }
 type Kit = {
+  benchProblems: (id: string, test: unknown) => string[]
+  benchOf: (
+    dir: string
+  ) => { file: string; id: string | null; test: unknown; problems: string[] }[]
   LIMITS: typeof FLAG_LIMITS
   SEVERITIES: string[]
   isVersion: (text: string) => boolean
@@ -770,6 +774,54 @@ describe("a release written to a board", () => {
     expect(
       kit.stageRelease(dir, { version: "1.0.0", files: [] }, "device").ok
     ).toBe(false)
+  })
+})
+
+describe("a firmware's tests for the board", () => {
+  it("say what is wrong with a test's file, as the app reads it", () => {
+    const right = {
+      name: "Cycle the LED",
+      about: "Red, green, then blue",
+      send: ["led cycle"],
+      until: "led: done",
+    }
+    expect(kit.benchProblems("led", right)).toEqual([])
+    expect(
+      kit.benchProblems("tone", {
+        name: "Tone",
+        about: "A tone",
+        run: ["{python}", "tone.py"],
+        watch: false,
+      })
+    ).toEqual([])
+    expect(kit.benchProblems("watch", right)[0]).toContain("the app's own")
+    expect(
+      kit.benchProblems("x", { name: "X", about: "y", send: ["a"], run: ["b"] })
+    ).toEqual([
+      "It both sends to the board and runs a script: one or the other.",
+    ])
+    expect(kit.benchProblems("x", { name: "X", about: "y" })[0]).toContain(
+      "neither sends"
+    )
+    expect(kit.benchProblems("x", { ...right, seconds: 601 })).toEqual([
+      "seconds is a number from 1 to 600.",
+    ])
+  })
+
+  it("are read from bench/, with a file's name that the app would leave out", () => {
+    fs.mkdirSync(path.join(dir, "bench"))
+    fs.writeFileSync(
+      path.join(dir, "bench", "led.json"),
+      JSON.stringify({ name: "LED", about: "a", send: ["led"] })
+    )
+    fs.writeFileSync(path.join(dir, "bench", "Bad Name.json"), "{}")
+    fs.writeFileSync(path.join(dir, "bench", "tone.py"), "print(1)")
+    const tests = kit.benchOf(dir)
+    expect(tests.map((one) => [one.file, one.problems.length > 0])).toEqual([
+      ["Bad Name.json", true],
+      ["led.json", false],
+    ])
+    expect(tests[0].problems[0]).toContain("the app leaves it out")
   })
 })
 

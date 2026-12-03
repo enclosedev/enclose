@@ -4,6 +4,7 @@
 
 #include "enclose/backoff.h"
 #include "enclose/clock.h"
+#include "enclose/command.h"
 #include "enclose/every.h"
 #include "enclose/log.h"
 #include "enclose/loop.h"
@@ -13,4 +14,4 @@
 #include "enclose/start.h"
 #include "enclose/state.h"
 
-#define ENCLOSE_LIBRARY_VERSION "1.1.0"
+#define ENCLOSE_LIBRARY_VERSION "1.2.0"

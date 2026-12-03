@@ -907,6 +907,7 @@ export function programming(kit: string, canAsk: boolean): string[] {
     canAsk
       ? "- Writing firmware to a board (flash) changes a thing on the user's desk: do it only where the user asks for it in their message (the Flash button on the project map asks in their name), or once they have said yes to it in this conversation, asked with AskUserQuestion, saying which board and which version. Find the board among those plugged in as the reference says, a new board never written to as well."
       : "- Writing firmware to a board (flash) changes a thing on the user's desk: do it only where the user asked for it in this conversation (the Flash button on the project map asks in their name), and otherwise say it is ready to be written. Find the board among those plugged in as the reference says, a new board never written to as well.",
+    `- A firmware's tests for the board are part of it: a file each in ${FIRMWARE_FOLDER}/<name>/bench/, which the user runs from the Test card beside the board on the project map, to try each thing the firmware drives (a button, the LED, the speaker, Wi-Fi) and see what the board says. Write them as you build or port a firmware, for each thing it drives, and whenever the user asks for one, as the reference's Tests for the board says: what a test may do, the commands the board answers, and how to try one with node "${script}" bench.`,
     `- Where the firmware finds that the board needs changing (a pin that decides how the chip starts, a pull-up missing, a level that does not match), change nothing on the board for it: raise it as a flag (node "${script}" flag <name> add), which the user sees as a card of a few words and decides on, and get round it in firmware meanwhile where that can be done. Say each in the reply in one line. What the user has decided of a flag, carry out the next time you work on that firmware, and mark it done.`,
     '- A firmware always has a version, its own, apart from the project\'s versions in the app, which the user sees on the project map. Its first release is 0.0.1: make it as soon as the firmware builds, its tests pass and check passes (a port: once it does what it did before), without being asked. What is changed after a release is its draft, the next version in the making ("v1.0.1 draft" on the map), while the release stays as it was kept. Release a draft when a change worth a version is done and works (something new it does, a fix that matters, a new board revision), or when the user asks: never for each step of getting there. Where the user names the version ("call it 1.0.0"), release that; otherwise the reference says how its number is chosen and what goes in its changelog.',
     `- Either can be written to a board, and the user says which (Flash on the project map names it): the draft, with flash, which builds the code as it is; or a release as it was kept, with flash --release <x.y.z>, which writes that release's own files and builds nothing. Give a draft up (node "${script}" discard <name>, which puts the code back as the last release has it) only where the user asks for it, in their message or with Discard draft on the project map, which asks in their name: never to get out of a difficulty yourself.`,
@@ -1245,6 +1246,7 @@ function guide(
     "- A message may hold a <comments> block: things the user has said of parts of the model, one <comment> for each. Each names the part and gives the point on it they clicked, the way the surface faces there and which face it is, in the model's own coordinates (mm, Z up), and holds what they said. Take each as a change wanted at that place. The rest of the message, if there is any, is what they said of the model as a whole.",
     "- A click in the view picks out a whole object, not one part of it: the parts of a group that touch one another, such as a circuit board with all that is on it. A <comment> made of one has object, what the app calls it, and parts, the ids of all its parts. Its part, id and point are then only where on the object the user clicked: take what they said as said of the whole object, unless it says otherwise.",
     `- A <comment> with board is of a part on one of the project's circuit boards, in PCB mode, and not of the model: board is the board's name in ${BOARD_FOLDER}/, and id the part's name on it (U1, C3). Its point is in the board's own frame (mm: its X and Y as the board's file has them, and up from the middle of the board). Take what they said as a change wanted to that part of the board.`,
+    "- A message may hold a <bench> block: what runs of the firmware's tests said, which the user ran on the board plugged in from the Test card on the project map and put with the message, one <run> for each, named by the test (Watch is what the board says, with nothing sent to it). Each line of a run begins with | and then how long after its start it came, in seconds, and who said it: board for the board's own serial port, test for the test's own script, app for the app, of the run (what it sent, how it ended). What comes after the lines is what the user says of the run. Read it as the board's own evidence of what it does, and say what it shows.",
     "- A message may hold a <quotes> block: words the user picked out of what you said earlier in this conversation, one <quote> for each. The lines of a quote that begin with > are your words, as they picked them out. What comes after them in the quote is what the user says to those words: their answer, where you asked something there, or what they want explained, changed or done about it. A quote with nothing after its words is only pointed to, and the rest of the message is said of it. Take each quote for itself, and leave none unanswered.",
     `- A message may hold an <objects> block: whole objects the user picked out in the view for the message to be about, one <object> for each, with what the app calls it and the ids of all its parts. What the message says, it says of those objects, each as one thing: they are what the user means by "this", "these" or "them". The user may still want only some part of one changed (the cap of a button, one chip on a board) and say so in their own words, not by its id: then find that part among the object's parts, by their labels, sizes and places (${tool(VIEWPORT, "parts")}) or by looking (${tool(VIEWPORT, "screenshot")}), and change that part alone. Ask which they mean only if it cannot be told.`,
     "- The user can take back what one of your turns did to the project's files, with Cmd+Z in the app, and put it back again: it is how they try a change and think better of it, and it costs them nothing. The next message then leads with an <undone> block that names each such turn by what was asked for in it. The project's files, and the model built from them, are as they were before that turn, whatever you remember having done in it: read a file again before you go on from it, and do not make the change again unless you are asked to. A <redone> block names turns whose changes were put back since: the files are as those turns left them.",
@@ -1416,11 +1418,28 @@ export function withNotes(
       : []
   // the words picked out are marked line by line, as words quoted in a letter are, so
   // that nothing in them is taken for the end of the quote, or for what was said of it
+  // a run of a test on the board, from the project map's Test card: what it said, as
+  // it said it, which nothing in it can end early either
+  const runs = quotes.filter((one) => one.bench !== undefined)
+  const tested =
+    runs.length > 0
+      ? [
+          "<bench>",
+          ...runs.flatMap(({ quote, text: said, bench }) => [
+            `<run test="${named(bench ?? "Test")}">`,
+            ...quote.split("\n").map((line) => `| ${line}`.trimEnd()),
+            ...(said ? [said] : []),
+            "</run>",
+          ]),
+          "</bench>",
+        ]
+      : []
+  const picked = quotes.filter((one) => one.bench === undefined)
   const quoted =
-    quotes.length > 0
+    picked.length > 0
       ? [
           "<quotes>",
-          ...quotes.flatMap(({ quote, text: said }) => [
+          ...picked.flatMap(({ quote, text: said }) => [
             "<quote>",
             ...quote.split("\n").map((line) => `> ${line}`.trimEnd()),
             ...(said ? [said] : []),
@@ -1429,7 +1448,16 @@ export function withNotes(
           "</quotes>",
         ]
       : []
-  const ahead = [inspiration, turned, scene, shown, called, comments, quoted]
+  const ahead = [
+    inspiration,
+    turned,
+    scene,
+    shown,
+    called,
+    comments,
+    quoted,
+    tested,
+  ]
     .filter((block) => block.length > 0)
     .flatMap((block, index) => (index > 0 ? ["", ...block] : block))
   return (text.startsWith("/") ? [text, "", ...ahead] : [...ahead, "", text])
@@ -1630,7 +1658,9 @@ function wordsOf(item: Extract<ThreadItem, { kind: "user" | "assistant" }>) {
           ...(item.reference ? [item.reference] : []),
           ...(item.board ? [item.board] : []),
           ...(item.objects ?? []).map((one) => one.label),
-          ...(item.quotes ?? []).map((one) => `“${one.quote}”`),
+          ...(item.quotes ?? []).map((one) =>
+            one.bench !== undefined ? one.bench : `“${one.quote}”`
+          ),
           ...(pictures > 0
             ? [pictures === 1 ? "An image" : `${pictures} images`]
             : []),

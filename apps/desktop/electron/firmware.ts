@@ -115,8 +115,9 @@ function sourceFiles(dir: string): { file: string; stamp: string }[] {
 
 /**
  * When a firmware was last worked on (ms): the latest any file of its code or its tests
- * was written, or anything in build/, where the app's script writes what it finds and
- * what PlatformIO says as it goes. Null where there is none of them.
+ * (test/, and bench/ for the board) was written, or anything in build/, where the app's
+ * script writes what it finds and what PlatformIO says as it goes. Null where there is
+ * none of them.
  */
 function touched(dir: string): number | null {
   let latest: number | null = null
@@ -142,7 +143,7 @@ function touched(dir: string): number | null {
       else if (deep && entry.isDirectory()) walk(full, deep)
     }
   }
-  for (const folder of ["src", "include", "lib", "boards", "test"])
+  for (const folder of ["src", "include", "lib", "boards", "test", "bench"])
     walk(path.join(dir, folder), true)
   // (only what the script writes at the top of build/: not a draft kept aside in it)
   walk(path.join(dir, "build"), false)

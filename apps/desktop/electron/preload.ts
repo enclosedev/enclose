@@ -99,6 +99,13 @@ const api: CadApi = {
   map: {
     read: (projectId) => ipcRenderer.invoke(CHANNEL.mapRead, projectId),
   },
+  bench: {
+    start: (given) => ipcRenderer.invoke(CHANNEL.benchStart, given),
+    stop: (projectId, firmware) =>
+      ipcRenderer.invoke(CHANNEL.benchStop, projectId, firmware),
+    onLines: (listener) => on(CHANNEL.benchLines, listener),
+    onEnded: (listener) => on(CHANNEL.benchEnded, listener),
+  },
   devices: {
     watch: () => ipcRenderer.invoke(CHANNEL.devicesWatch),
     rest: () => ipcRenderer.invoke(CHANNEL.devicesRest),

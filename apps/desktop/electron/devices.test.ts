@@ -37,6 +37,8 @@ describe("Devices", () => {
     const script = fake()
     const state = {
       may: true,
+      /** the ports a test is running on */
+      busy: new Set<string>(),
       tolds: [] as PluggedBoard[][],
       /** the ports asked for their chip, and what each is yet to be answered with */
       probed: [] as string[],
@@ -44,6 +46,7 @@ describe("Devices", () => {
     }
     const devices = new Devices({
       may: () => state.may,
+      busy: (port) => state.busy.has(port),
       known: () => new Set(given.known ?? []),
       tell: (boards) => state.tolds.push(boards),
       run: () => script.watcher,
@@ -105,6 +108,21 @@ describe("Devices", () => {
       "/dev/other": "no",
       "/dev/esp": "asking",
     })
+    devices.rest()
+  })
+
+  it("leaves the port a test is running on alone, and asks it once the test is done", () => {
+    const { script, devices, state } = watching()
+    script.says({ ports: [] })
+    state.busy.add("/dev/new")
+    script.says({ ports: [port("/dev/new")] })
+    vi.advanceTimersByTime(5000)
+    expect(script.told).toEqual([])
+    expect(devices.isAsking("/dev/new")).toBe(false)
+    state.busy.clear()
+    vi.advanceTimersByTime(1000)
+    expect(script.told).toEqual([JSON.stringify({ ask: "/dev/new" })])
+    expect(devices.isAsking("/dev/new")).toBe(true)
     devices.rest()
   })
 

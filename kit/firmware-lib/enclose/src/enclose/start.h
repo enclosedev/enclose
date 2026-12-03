@@ -22,7 +22,10 @@ void start(uint32_t baud = 115200);
 
 /** Say what the board runs, in the line the app reads. */
 void hello();
-/** A byte read from the serial port: answers with hello() at the end of "enclose?". */
+/**
+ * A byte read from the serial port: answers with hello() at the end of "enclose?", and
+ * runs a command at the end of a line that names one (see command.h).
+ */
 void heard(char byte);
 /** Read what has come in on the serial port, a little of it at a time, and answer. */
 void listen();

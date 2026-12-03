@@ -14,6 +14,7 @@ import {
   firmwareLines,
   firmwareTag,
   flashChoices,
+  BENCH_WIDTH,
   CARD,
   LINE,
   laidOut,
@@ -25,6 +26,7 @@ import {
   type MapFirmware,
   type MapProject,
 } from "./map-format"
+import { readTest } from "./bench-format"
 
 const link = {
   project: "Mic",
@@ -136,6 +138,7 @@ const board = (id: string): BoardSummary => ({
 })
 const firmware = (name: string, on: string | null): MapFirmware => ({
   name,
+  bench: [],
   version: "1.0.0",
   released: true,
   now: "1.0.0",
@@ -150,6 +153,7 @@ const firmware = (name: string, on: string | null): MapFirmware => ({
   flashedRelease: null,
   flashedDraft: null,
   touched: null,
+  benchTouched: null,
   boards: [],
   undecided: 0,
   trouble: null,
@@ -354,6 +358,67 @@ describe("laidOut", () => {
     expect(of(nodeId("speaker", "firmware", "tool")).y).toBeGreaterThanOrEqual(
       taller.y + taller.height
     )
+  })
+
+  it("stands a board's Test card beside it where its firmware has tests, joined straight across", () => {
+    const tested = (bench: MapFirmware["bench"]) => ({
+      group: null,
+      projects: [
+        project("speaker", {
+          here: true,
+          boards: [board("main"), board("other")],
+          firmware: [
+            { ...firmware("main", "main"), bench },
+            { ...firmware("next", "other"), bench },
+          ],
+        }),
+      ],
+    })
+    const led = readTest("led", { name: "LED", about: "a", send: ["led"] })
+    const plugged = new Map<string, Connection>([
+      [
+        firmwareKey("speaker", "main"),
+        {
+          state: "unknown",
+          boards: [
+            {
+              port: "/dev/cu.usbmodem1101",
+              vid: 0x303a,
+              pid: 0x1001,
+              serial: null,
+              product: null,
+              blank: false,
+              chip: null,
+            },
+          ],
+          fits: true,
+        },
+      ],
+    ])
+    const shut = laidOut(tested([]), plugged)
+    const open = laidOut(tested([led]), plugged)
+    const at = (id: string) => open.nodes.find((node) => node.id === id)!
+    const device = at(nodeId("speaker", "device", "main"))
+    const bench = at(nodeId("speaker", "bench", "main"))
+    expect(shut.nodes.some((node) => node.kind === "bench")).toBe(false)
+    expect(bench).toMatchObject({
+      x: device.x + device.width + CARD.across,
+      y: device.y,
+      width: BENCH_WIDTH,
+      height: CARD.height.bench,
+    })
+    const line = routes(open).find((one) => one.edge.kind === "bench")!
+    expect(line.ends).toEqual([
+      [device.x + device.width, device.y + CARD.status],
+      [bench.x, device.y + CARD.status],
+    ])
+    // what stands under it is clear of it
+    const next = at(nodeId("speaker", "firmware", "next"))
+    expect(next.y).toBeGreaterThanOrEqual(bench.y + bench.height)
+    // and none for a firmware with no board plugged in, tests or not
+    expect(
+      open.nodes.some((node) => node.id === nodeId("speaker", "bench", "next"))
+    ).toBe(false)
   })
 
   it("puts the project it is opened in first, the ones it connects to next, and joins them once", () => {

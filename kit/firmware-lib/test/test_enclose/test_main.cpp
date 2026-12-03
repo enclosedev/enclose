@@ -168,6 +168,52 @@ static void loop_says_what_the_board_runs_when_asked() {
   TEST_ASSERT_EQUAL_INT(0, strncmp("enclose! ", enclose::host::lastLine(), 9));
 }
 
+static const char* ledArgs = nullptr;
+static int ledRuns = 0;
+static void led(const char* args) {
+  ++ledRuns;
+  ledArgs = args;
+  ENCLOSE_INFO("led", "%s", args);
+}
+
+static void loop_runs_a_command_a_line_names() {
+  TEST_ASSERT_TRUE(enclose::command("led", led, "led cycle: red, green, then blue"));
+  TEST_ASSERT_FALSE(enclose::command("led", led));
+  enclose::Loop app(50, 4000);
+  app.begin();
+  // (not until its line has ended)
+  enclose::host::type("  led   cycle");
+  app.tick();
+  TEST_ASSERT_EQUAL_INT(0, ledRuns);
+  enclose::host::type("\r\n");
+  app.tick();
+  TEST_ASSERT_EQUAL_INT(1, ledRuns);
+  TEST_ASSERT_EQUAL_STRING("[I] led: cycle", enclose::host::lastLine());
+  // a word that only begins as a command's name is not it
+  enclose::host::type("ledx\n");
+  app.tick();
+  TEST_ASSERT_EQUAL_INT(1, ledRuns);
+  TEST_ASSERT_EQUAL_STRING("[W] enclose: no command ledx: help says those there are",
+                           enclose::host::lastLine());
+  enclose::host::type("help\n");
+  app.tick();
+  TEST_ASSERT_EQUAL_STRING("[I] enclose: led: led cycle: red, green, then blue",
+                           enclose::host::lastLine());
+  // asked what it runs, it answers that, and it is no command
+  enclose::host::type("\nenclose?\n");
+  app.tick();
+  TEST_ASSERT_EQUAL_INT(0, strncmp("enclose! ", enclose::host::lastLine(), 9));
+  // a line too long for any command is let go whole
+  char longLine[200];
+  memset(longLine, 'x', sizeof longLine - 2);
+  memcpy(longLine, "led ", 4);
+  longLine[sizeof longLine - 2] = '\n';
+  longLine[sizeof longLine - 1] = 0;
+  enclose::host::type(longLine);
+  for (int i = 0; i < 8; ++i) app.tick();
+  TEST_ASSERT_EQUAL_INT(1, ledRuns);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(every_is_due_at_once_then_each_period);
@@ -180,5 +226,6 @@ int main() {
   RUN_TEST(loop_runs_modules_retries_and_feeds_the_watchdog);
   RUN_TEST(loop_says_a_slow_tick);
   RUN_TEST(loop_says_what_the_board_runs_when_asked);
+  RUN_TEST(loop_runs_a_command_a_line_names);
   return UNITY_END();
 }

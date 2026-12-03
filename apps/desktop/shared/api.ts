@@ -3,6 +3,7 @@
 
 import type { Building, StepsGone } from "./board-format"
 import type { PartColours, PartMaterials } from "./colours-format"
+import type { BenchEnd, BenchLine } from "./bench-format"
 import type { PluggedBoard } from "./devices-format"
 import type {
   Decision,
@@ -338,7 +339,21 @@ export type PartNote = { part: PartRef; text: string }
  * an answer to something that was asked there, or what they want made clear. Nothing
  * said, where the words are only pointed to, for the message to be about.
  */
-export type Quote = { quote: string; text: string }
+export type Quote = {
+  quote: string
+  text: string
+  /**
+   * Where the words are from, where they are not the agent's: a run of a firmware's test
+   * on the board, by the test's name ("Watch", "Cycle the LED").
+   */
+  bench?: string
+}
+
+/** What a run of a firmware's test begun is: going, or why not (see electron/bench.ts). */
+export type BenchStarted =
+  | { ok: true }
+  | { ok: false; said: string }
+  | { ok: false; ask: { command: string; folder: string } }
 
 /**
  * A picture put with a message: a photo, a sketch, a drawing. The app keeps a copy of
@@ -1262,6 +1277,33 @@ export type CadApi = {
     /** Told as one is plugged in or pulled out, or says what it runs. */
     onChange(listener: (boards: PluggedBoard[]) => void): () => void
   }
+  bench: {
+    /**
+     * Run one of a firmware's tests (or "watch") on the board plugged in on a port (see
+     * electron/bench.ts). A script the user has not let run yet, or that has changed
+     * since, is not begun: what it runs comes back, for them to be asked, and it is
+     * begun with `allow` once they have.
+     */
+    start(given: {
+      projectId: string
+      firmware: string
+      port: string
+      test: string
+      /** what the run is known by, in what is told of it */
+      run: string
+      allow?: boolean
+    }): Promise<BenchStarted>
+    /** Stop the run of a firmware's test, where one is going. */
+    stop(projectId: string, firmware: string): Promise<void>
+    /** Told what a run says, a few lines at a time, by its key (`benchKey`). */
+    onLines(
+      listener: (key: string, run: string, lines: BenchLine[]) => void
+    ): () => void
+    /** Told when a run has ended, and how. */
+    onEnded(
+      listener: (key: string, run: string, end: BenchEnd) => void
+    ): () => void
+  }
   map: {
     /**
      * The map of a project's group (see shared/map-format.ts): it and the other projects
@@ -1655,6 +1697,10 @@ export const CHANNEL = {
   devicesWatch: "devices:watch",
   devicesRest: "devices:rest",
   devicesChanged: "devices:changed",
+  benchStart: "bench:start",
+  benchStop: "bench:stop",
+  benchLines: "bench:lines",
+  benchEnded: "bench:ended",
   assemblyRead: "assembly:read",
   assemblyMake: "assembly:make",
   assemblyOpen: "assembly:open",

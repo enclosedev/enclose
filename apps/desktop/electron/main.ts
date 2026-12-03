@@ -27,6 +27,7 @@ import {
   OWN_SCENE,
   PROVIDERS,
   SCENE_HOST,
+  type BenchStarted,
   type BoardSummary,
   type FirmwareSummary,
   type GroupAsked,
@@ -55,7 +56,13 @@ import {
 import type { PluggedBoard } from "../shared/devices-format"
 import type { ProjectMap } from "../shared/map-format"
 import { BOARD_FOLDER, builtOf } from "../shared/board-format"
-import { DECISIONS, type Decision } from "../shared/firmware-format"
+import { benchKey, MOST_NAME, MOST_SHARED, WATCH } from "../shared/bench-format"
+import {
+  DECISIONS,
+  FIRMWARE_FOLDER,
+  FIRMWARE_NAME,
+  type Decision,
+} from "../shared/firmware-format"
 import { archiveOf, EXAMPLES, EXAMPLES_URL } from "../shared/examples"
 import {
   INSPIRATION_FOLDER,
@@ -87,6 +94,7 @@ import {
   firmwareIn,
   writtenKinds,
 } from "./firmware"
+import { Bench } from "./bench"
 import { Devices } from "./devices"
 import { mapOf } from "./map"
 import { jlcpcbParts } from "./jlcpcb"
@@ -1365,14 +1373,22 @@ const quotesFrom = (given: unknown): Quote[] =>
   (Array.isArray(given) ? given : [])
     .flatMap((one: Partial<Quote> | null) => {
       const quote = typeof one?.quote === "string" ? one.quote.trim() : ""
+      // (a run of a test on the board, which is longer than words picked out: its end)
+      const bench =
+        typeof one?.bench === "string"
+          ? one.bench.replace(/\s+/g, " ").trim().slice(0, MOST_NAME) || "Test"
+          : null
       return quote
         ? [
             {
-              quote: quote.slice(0, MOST_QUOTED),
+              quote: bench
+                ? quote.slice(-MOST_SHARED)
+                : quote.slice(0, MOST_QUOTED),
               text:
                 typeof one?.text === "string"
                   ? one.text.trim().slice(0, MOST_QUOTED)
                   : "",
+              ...(bench ? { bench } : {}),
             },
           ]
         : []
@@ -1749,7 +1765,17 @@ function wire() {
   )
   // The boards plugged in, watched while the project map shows them. One is asked what
   // it runs only while no agent is at work: one may be writing to it.
-  const devices = new Devices({
+  // The tests of a firmware, run on the board plugged in from the Test card beside it:
+  // none while an agent is at work, and the board's port the run's while it goes.
+  const bench: Bench = new Bench({
+    may: () => threads.standing() === "",
+    asking: (port): boolean => devices.isAsking(port),
+    tell: (key, run, lines) => send(CHANNEL.benchLines, key, run, lines),
+    ended: (key, run, end) => send(CHANNEL.benchEnded, key, run, end),
+    trustFile: path.join(app.getPath("userData"), "bench-allowed.json"),
+  })
+  const devices: Devices = new Devices({
+    busy: (port): boolean => bench.holds(port),
     may: () => threads.standing() === "",
     known: () =>
       new Set(
@@ -1765,7 +1791,67 @@ function wire() {
   })
   ipcMain.handle(CHANNEL.devicesWatch, (): PluggedBoard[] => devices.watch())
   ipcMain.handle(CHANNEL.devicesRest, () => devices.rest())
-  app.on("will-quit", () => devices.rest())
+  app.on("will-quit", () => {
+    devices.rest()
+    bench.rest()
+  })
+  const firmwareDir = (projectId: string, firmware: string) => {
+    const project = projects.get(String(projectId))
+    const name = String(firmware)
+    return project && FIRMWARE_NAME.test(name)
+      ? path.join(project.path, FIRMWARE_FOLDER, name)
+      : null
+  }
+  ipcMain.handle(
+    CHANNEL.benchStart,
+    (
+      _,
+      given: {
+        projectId: string
+        firmware: string
+        port: string
+        test: string
+        run: string
+        allow?: boolean
+      }
+    ): Promise<BenchStarted> => {
+      const dir = firmwareDir(given?.projectId, given?.firmware)
+      if (
+        !dir ||
+        typeof given.port !== "string" ||
+        typeof given.test !== "string"
+      )
+        return Promise.resolve({
+          ok: false,
+          said: "That firmware is not there.",
+        })
+      // (a board's port, as the boards watched list it, and nothing else)
+      if (!devices.list().some((one) => one.port === given.port))
+        return Promise.resolve({
+          ok: false,
+          said: "The board is not plugged in.",
+        })
+      return bench
+        .start({
+          key: benchKey(given.projectId, given.firmware),
+          run: String(given.run),
+          firmwareDir: dir,
+          port: given.port,
+          test: given.test,
+          let: given.allow === true,
+        })
+        .then((started) => {
+          if (started.ok)
+            analytics?.record("firmware test run", {
+              watch: given.test === WATCH,
+            })
+          return started
+        })
+    }
+  )
+  ipcMain.handle(CHANNEL.benchStop, (_, projectId: string, firmware: string) =>
+    bench.stop(benchKey(String(projectId), String(firmware)))
+  )
   ipcMain.handle(CHANNEL.boardsRead, (_, id: string): BoardSummary[] => {
     const project = projects.get(String(id))
     return project ? boardsIn(project.path) : []

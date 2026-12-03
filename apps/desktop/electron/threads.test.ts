@@ -258,6 +258,37 @@ describe("withNotes", () => {
     )
   })
 
+  it("puts a run of a test on the board in a bench block, apart from words quoted", () => {
+    const said = withNotes("Why does it stop?", [], [], undefined, null, [
+      { quote: "the lid", text: "this one" },
+      {
+        quote:
+          "   0.0s app   Running “Cycle the LED”\n   0.4s board [I] led: red",
+        text: "",
+        bench: 'Cycle "the" LED',
+      },
+    ])
+    expect(said).toBe(
+      [
+        "<quotes>",
+        "<quote>",
+        "> the lid",
+        "this one",
+        "</quote>",
+        "</quotes>",
+        "",
+        "<bench>",
+        `<run test="Cycle 'the' LED">`,
+        "|    0.0s app   Running “Cycle the LED”",
+        "|    0.4s board [I] led: red",
+        "</run>",
+        "</bench>",
+        "",
+        "Why does it stop?",
+      ].join("\n")
+    )
+  })
+
   it("puts them ahead of what was said of parts, and both after a command", () => {
     const said = withNotes(
       "and tidy up",

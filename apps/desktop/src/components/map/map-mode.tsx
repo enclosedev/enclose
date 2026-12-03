@@ -70,6 +70,7 @@ import {
   type Via,
 } from "@shared/map-format"
 import { BoardIcon } from "@/components/icons"
+import { BenchAllow, BenchCard, SCROLLS } from "@/components/map/bench-card"
 import { UnfinishedBadge } from "@/components/pcb/board-steps"
 import {
   DropdownMenu,
@@ -87,7 +88,6 @@ import {
   type Edges,
 } from "@/components/inspiration/layout"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Spinner } from "@/components/ui/spinner"
 import {
   Tooltip,
   TooltipContent,
@@ -101,6 +101,7 @@ import {
   useFlashing,
   type Flashing,
 } from "@/lib/flashing"
+import { listenToBench, useBench } from "@/lib/bench"
 import { useMap } from "@/lib/map"
 import { usePreferences } from "@/lib/preferences"
 import { scrollSource } from "@/lib/scroll"
@@ -195,6 +196,19 @@ function Drawn({ projectId, map }: { projectId: string; map: ProjectMap }) {
   )
   const plugged = React.useMemo(() => connections(map, boards), [map, boards])
   const layout = React.useMemo(() => laidOut(map, plugged), [map, plugged])
+  // what a test's run says comes in while the map is up; a run going when it is put
+  // away is stopped, its card gone
+  React.useEffect(() => {
+    const off = listenToBench()
+    return () => {
+      off()
+      for (const [key, run] of Object.entries(useBench.getState().runs)) {
+        if (run.end) continue
+        const [project, firmware] = key.split("\n")
+        useBench.getState().stop(project, firmware)
+      }
+    }
+  }, [])
   const stage = React.useRef<HTMLDivElement>(null)
   const world = React.useRef<HTMLDivElement>(null)
   const view = React.useRef({ width: 0, height: 0 })
@@ -265,7 +279,9 @@ function Drawn({ projectId, map }: { projectId: string; map: ProjectMap }) {
   }, [whole])
   // a board plugged in has a card of its own, off to the right: all of it is shown, for
   // the card to be seen as it comes
-  const devices = layout.nodes.filter((node) => node.kind === "device").length
+  const devices = layout.nodes.filter(
+    (node) => node.kind === "device" || node.kind === "bench"
+  ).length
   const shown = React.useRef(devices)
   React.useEffect(() => {
     if (devices > shown.current) glide(wholeNow.current())
@@ -300,6 +316,12 @@ function Drawn({ projectId, map }: { projectId: string; map: ProjectMap }) {
     if (!on) return
     const source = scrollSource()
     const wheel = (event: WheelEvent) => {
+      // (what scrolls itself in a card, a test's run, is scrolled: unless pinched)
+      if (
+        !event.ctrlKey &&
+        (event.target as HTMLElement).closest?.(`[${SCROLLS}]`)
+      )
+        return
       event.preventDefault()
       const at = camera.current
       if (!at) return
@@ -346,7 +368,7 @@ function Drawn({ projectId, map }: { projectId: string; map: ProjectMap }) {
   } | null>(null)
   const down = (event: React.PointerEvent) => {
     if (event.button > 2 || !camera.current) return
-    if ((event.target as HTMLElement).closest("button")) return
+    if ((event.target as HTMLElement).closest(`button, [${SCROLLS}]`)) return
     pressed.current = {
       x: event.clientX,
       y: event.clientY,
@@ -413,6 +435,7 @@ function Drawn({ projectId, map }: { projectId: string; map: ProjectMap }) {
       <div ref={world} className="absolute top-0 left-0 origin-top-left">
         <World map={map} layout={layout} plugged={plugged} />
       </div>
+      <BenchAllow />
       {map.projects.length === 1 &&
         map.projects[0].boards.length === 0 &&
         map.projects[0].firmware.length === 0 && (
@@ -432,10 +455,10 @@ const NONE: ConversationSummary[] = []
  * building, making in detail, or has written or built in the turn under way; a firmware
  * worked on in that turn, or asked to be written to a board with its Flash, for as long
  * as the turn goes on (the card of its code as it is: its draft's, where it has one);
- * the board or firmware a turn is about, from what was asked for in it and what the
- * agent has done since (`about`, see lib/about.ts), before any of it is changed; and
- * otherwise the model, for as long as a turn is under way: what it is about, where it is
- * about neither.
+ * its Test card too, where its tests were written in that turn; the board or firmware a
+ * turn is about, from what was asked for in it and what the agent has done since
+ * (`about`, see lib/about.ts), before any of it is changed; and otherwise the model,
+ * for as long as a turn is under way: what it is about, where it is about neither.
  */
 function atWork(
   project: MapProject,
@@ -474,6 +497,13 @@ function atWork(
       project.boards.find((one) => one.id === firmware.board) ?? null
     const card = firmwareCards(firmware, board).at(-1)
     if (card) ids.add(nodeId(project.id, card.kind, firmware.name))
+    // (and its Test card, where what was written in the turn was its tests)
+    if (
+      began !== null &&
+      firmware.benchTouched !== null &&
+      firmware.benchTouched >= began
+    )
+      ids.add(nodeId(project.id, "bench", firmware.name))
   }
   if (began !== null && ids.size === 0) ids.add(nodeId(project.id, "model"))
   return ids
@@ -619,6 +649,7 @@ const KIND: Record<MapNodeKind, { label: string; icon: React.ReactNode }> = {
   firmware: { label: "Firmware", icon: <CpuIcon /> },
   draft: { label: "Firmware draft", icon: <CpuIcon /> },
   device: { label: "Device", icon: null },
+  bench: { label: "Test", icon: null },
 }
 /**
  * A card's head, the same on every kind: a strip of grey a little off the card's own
@@ -711,7 +742,7 @@ function Card({
       : undefined
   const runs = node.kind === "firmware" || node.kind === "draft"
   const firmware =
-    runs || node.kind === "device"
+    runs || node.kind === "device" || node.kind === "bench"
       ? project.firmware.find((one) => one.name === name)
       : undefined
   const on = firmware
@@ -719,7 +750,8 @@ function Card({
     : null
   // (a firmware's cards go nowhere, of this project or another: what is done with them is
   // done with their buttons)
-  const opens = !runs && (!project.here || node.kind !== "device")
+  const opens =
+    !runs && node.kind !== "bench" && (!project.here || node.kind !== "device")
   const kind = KIND[node.kind]
   const discardDraft = useStore((state) => state.discardDraft)
   // what its Flash (or its Merge) waits on, where it waits: that button pressed, and the
@@ -754,7 +786,7 @@ function Card({
           "cursor-pointer hover:ring-foreground/20 dark:hover:ring-foreground/10",
         node.kind === "draft"
           ? HEAD_DRAFT
-          : node.kind === "device"
+          : node.kind === "device" || node.kind === "bench"
             ? HEAD_DEVICE
             : HEAD,
         working && "at-work"
@@ -813,6 +845,17 @@ function Card({
             UNPLUGGED
           }
         />
+      ) : node.kind === "bench" ? (
+        firmware && (
+          <BenchCard
+            projectId={project.id}
+            firmware={firmware.name}
+            tests={firmware.bench}
+            port={testedPort(
+              plugged.get(firmwareKey(project.id, firmware.name)) ?? UNPLUGGED
+            )}
+          />
+        )
       ) : firmware ? (
         <FirmwareCard
           firmware={firmware}
@@ -1191,11 +1234,10 @@ function FirmwareCard({
             if (!busy) flash(choices[0])
           }}
         >
-          {busy === "flashing" || busy === "working" ? (
-            <>
-              <Spinner />
-              {busy === "flashing" ? "Flashing…" : "Working…"}
-            </>
+          {busy === "flashing" ? (
+            "Flashing…"
+          ) : busy === "working" ? (
+            "Working…"
           ) : (
             <>
               {lines.includes("failed") ? "Flash again" : "Flash"}
@@ -1227,10 +1269,7 @@ function FirmwareCard({
             }}
           >
             {busy === "merging" ? (
-              <>
-                <Spinner />
-                Merging…
-              </>
+              "Merging…"
             ) : (
               <>
                 Merge
@@ -1433,6 +1472,17 @@ function DeviceCard({
 }
 
 /**
+ * The port of the board a firmware's tests would run on: the one plugged in beside it,
+ * where there is one, and it is not still being asked what it runs.
+ */
+function testedPort(connection: Connection): string | null {
+  const boards = seenBy(connection)
+  return boards.length === 1 && connection.state !== "checking"
+    ? boards[0].port
+    : null
+}
+
+/**
  * A version a board runs, as it is said beside a firmware: a release by its number
  * ("v1.0.0"); a draft as the one the firmware's code is now ("this draft") or one from
  * before it was changed ("an earlier draft"), which the letters at the end of a draft's
@@ -1619,7 +1669,10 @@ function Lines({
         height={layout.box.height}
       >
         {drawn.map(({ edge, d, ends }) => {
-          const joins = edge.kind === "link" || edge.kind === "plugged"
+          const joins =
+            edge.kind === "link" ||
+            edge.kind === "plugged" ||
+            edge.kind === "bench"
           const colour = joins
             ? "stroke-foreground/45 fill-foreground/45"
             : "stroke-foreground/12 fill-foreground/12"
@@ -1643,15 +1696,17 @@ function Lines({
         })}
       </svg>
       {/* from a firmware an agent is at work on to the board plugged in, a light goes
-          along the line, over and over (`.flowing`): what is made there is on its way.
+          along the line, over and over (`.flowing`): what is made there is on its way;
+          and on from the board to its Test card, while its tests are being written.
           From a draft being made a release, it goes back along the line to the
           release's card instead: that is where the draft is going */}
       {drawn.map(({ edge, ends: [[x1, y], [x2]] }) => {
         const merged = edge.kind === "draft" && merging.has(edge.to)
         const written =
-          edge.kind === "plugged" &&
-          working.has(edge.from) &&
-          !merging.has(edge.from)
+          (edge.kind === "plugged" &&
+            working.has(edge.from) &&
+            !merging.has(edge.from)) ||
+          (edge.kind === "bench" && working.has(edge.to))
         return (
           (merged || written) && (
             <div

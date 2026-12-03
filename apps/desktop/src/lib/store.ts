@@ -968,6 +968,12 @@ type State = {
    */
   keepQuote(text: string): string | null
   dropQuote(id: string): void
+  /**
+   * Put what a run of a firmware's test on the board said on the message box of its
+   * project, as a chip, to go with the next message: the project opened, where it is
+   * not the one open, on its map, and the conversation shown, where it was closed.
+   */
+  shareRun(projectId: string, test: string, said: string): void
   setDraft(text: string): void
   /**
    * Call on parts and whole objects for the open project's next message, those of them
@@ -1819,6 +1825,28 @@ export const useStore = create<State>()((set, get) => ({
       }),
     }))
     return id
+  },
+
+  shareRun(projectId, test, said) {
+    if (get().activeId !== projectId) {
+      get().activate(projectId)
+      get().setView({ map: true })
+    }
+    const at = Date.now()
+    const before = get().quotes[projectId] ?? []
+    const id = `run-${at}-${before.length}`
+    set((state) => ({
+      quotes: {
+        ...state.quotes,
+        [projectId]: [
+          ...(state.quotes[projectId] ?? []),
+          { id, quote: said, text: "", at, bench: test },
+        ],
+      },
+      noted: id,
+      threadOpen: true,
+      writeRequests: state.writeRequests + 1,
+    }))
   },
 
   dropQuote(id) {

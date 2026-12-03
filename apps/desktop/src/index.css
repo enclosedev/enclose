@@ -22,6 +22,13 @@
     format("woff2");
 }
 
+/* What a machine says, where it is shown as it said it: a run of a test for the board on
+   the project map (components/map/bench-card.tsx). */
+@utility font-machine {
+  font-family: "Iosevka", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 500;
+}
+
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: "Inter Variable", sans-serif;
@@ -512,6 +519,38 @@
   .flowing::after {
     animation: none;
     opacity: 0;
+  }
+}
+
+/* Round the edge of a test's stop button on the project map, while the test runs: a
+   light that goes round and round, bright at its head and fading to nothing behind it,
+   as a radar's sweep does (components/map/bench-card.tsx). */
+@keyframes sweeping {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.sweeping {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    transparent 90deg,
+    var(--foreground) 360deg
+  );
+  mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - 1.5px),
+    #000 calc(100% - 1px)
+  );
+  animation: sweeping 1s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sweeping {
+    animation: none;
   }
 }
 

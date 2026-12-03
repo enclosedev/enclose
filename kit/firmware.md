@@ -42,6 +42,7 @@ firmware/main/
     <logic>/             the logic, in plain C++ that needs no chip: what the tests test
     enclose/             Enclose's library: the script writes it, never edit it
   test/test_<logic>/     the tests of lib/<logic>/, run on this computer
+  bench/                 its tests for the board, run from the project map's Test card
   original/              a firmware brought in, as it was: never edit it
   releases/1.2.0/        a version made to keep, with the code it was built from: never edit it
   build/                 what the script found out, for the app: never edit it
@@ -101,7 +102,9 @@ What it prints is short, to be read. The whole of what PlatformIO said is in
 | `devices` | The boards plugged in over USB, and their ports |
 | `flash <name> --port <p>` | Builds it as it is now (its draft, where it has one) and writes it to the board on that port |
 | `flash <name> --port <p> --release <x.y.z>` | Writes a release to the board as it was kept: its own files, nothing built |
-| `monitor [<name>] --port <p> [--seconds 10] [--until <text>] [--reset] [--baud <b>]` | Shows what the board says on its serial port, for so long |
+| `monitor [<name>] --port <p> [--seconds 10] [--until <text>] [--reset] [--baud <b>] [--send <line>]` | Shows what the board says on its serial port, for so long; `--send` writes it a line first (a command) |
+| `bench <name>` | Lists its tests for the board (bench/), and says what is wrong with any (see Tests for the board) |
+| `bench <name> run <id> --port <p>` | Runs one of them as the Test card does, and shows what came of it |
 | `flag <name> add\|list\|done\|remove` | A change the board needs, for the user to decide (see Flags) |
 | `release <name> <x.y.z>` | Makes a version to keep (see Versions and releases) |
 | `discard <name>` | Gives its draft up: the code put back as the last release has it (see Drafts) |
@@ -121,6 +124,9 @@ What it prints is short, to be read. The whole of what PlatformIO said is in
    release refuses it.
 4. As soon as it builds, its tests pass and `check` passes, release it as 0.0.1 (see
    Versions and releases), without being asked: a firmware always has a version.
+5. With each thing on the board the code drives, write its test for the board in
+   `bench/`, in the same turn (see Tests for the board): it is part of the work, not
+   left for later.
 
 ## The board's pins
 
@@ -222,8 +228,9 @@ is always the app's own: use it, and never write your own of what it has, nor ed
 | `ENCLOSE_ERROR`, `_WARN`, `_INFO`, `_DEBUG` | The log, a bounded line each: `ENCLOSE_INFO("wifi", "joined %s", ssid)` |
 | `enclose::Settings<T>` | A plain struct kept across restarts, read whole or not at all, with a version |
 | `enclose::reached(now, at)` | Whether a moment has come, right across the clock wrapping |
+| `enclose::command("led", led, "led cycle: red, green, blue")` | A command the board answers on the serial port, by its first word, the rest of the line given to it: what a test for the board has it do (see Tests for the board). `help` lists them |
 
-The serial port is the log's, and the loop reads it for that one question. A firmware
+The serial port is the log's, and the loop reads it for that question and for commands. A firmware
 that takes input on the serial port itself (commands, a protocol) is built with
 `-DENCLOSE_ANSWERS=0` in `build_flags`, and gives each byte it reads to
 `enclose::heard(byte)`, so that the board still answers.
@@ -292,7 +299,9 @@ clang-format and Enclose's `.clang-format`. Never format it by hand or another w
 ### The loop of work
 
 Write a test for each piece of logic you write or change: in `test/test_<logic>/`, with
-Unity (`TEST_ASSERT_EQUAL`), linking what it tests from `lib/`. Then:
+Unity (`TEST_ASSERT_EQUAL`), linking what it tests from `lib/`. And for each thing on the
+board the code drives, its test for the board in `bench/` (see Tests for the board).
+Then:
 
 1. `build` the firmware, and mend every error.
 2. `test` it, and mend every failure.
@@ -323,6 +332,123 @@ Say in the reply how much flash and RAM it takes, where that is near the chip's 
 - The loop is: change, build, test, flash, then monitor and check that the board does
   what it should. Report what the monitor showed, not what you expected it to show.
 
+## Tests for the board
+
+Beside a board that is plugged in, the project map has a Test card wherever its firmware
+has tests for the board: the tests down one side, each run with a play button, and what
+the run says in a square beside them, a line at a time. It is how the user tries the
+board as it is built (the encoder turned, a tone played on the speaker, the LED
+cycled), without a terminal or a command. They can put what a run said with their next
+message, which comes to you in a `<bench>` block (your instructions say how it reads).
+
+They are part of the firmware, not an extra: a firmware is not done until each thing it
+drives on the board has its test. Write them as you go:
+
+- **A new firmware**: with each input, output and connection the code drives (a button,
+  the encoder, the LED, the speaker, the display, Wi-Fi joined, the server reached), in
+  the turn that adds it.
+- **A ported firmware**: for what it did, at the end of stage 2, once it does on the
+  board what the original did.
+- **When the user asks** ("add a test for the LED", "make me a test for the speaker").
+- **A change** to what a test tries (a pin, a command, what the board says) changes
+  the test with it. A test that has stopped meaning anything (the LED is gone) is
+  removed.
+
+**Watch** is always first on the card, and the app's own: what the board says, as it
+says it. Never write one called watch.
+
+### A test's file
+
+A file each, in `bench/`, which is no part of the code (a release does not keep it, and
+changing it makes no draft). The file's name is its id, in lower case, figures and
+hyphens; the card lists them in the order of the names, 24 at most.
+
+```
+firmware/main/bench/led.json
+{
+  "name": "Cycle the LED",
+  "about": "Red, green, then blue, a second each.",
+  "send": ["led cycle"],
+  "until": "led: done",
+  "seconds": 10
+}
+```
+
+- **name**: what the card lists it as, and all it shows there: two or three plain words
+  that say what it tries, in the user's words, 24 characters at most ("Play the tone",
+  "Turn the dial", "Rejoin Wi-Fi"; not "Show the speaker's network status"). **about**:
+  what it does and what to look or listen for, a plain line, 200 at most ("Plays a
+  second of 440 Hz: you should hear it from the speaker"). It is shown where the
+  pointer is on the name, and as the first line of the run, as it begins.
+- **A test that talks to the board**: `send`, the lines written to it as the run begins,
+  each a command (see below); `until`, words in a line of the board's that end the run,
+  done; and `seconds`, how long it is given (10 where it says nothing, 600 at most).
+  Without `until`, it runs that long and is done. With it, the run says the board did
+  not answer in time. `until` is matched in each line as the log writes it, so
+  `[I] led: done` is ended by `led: done`.
+- **A test that waits for the user**: send nothing, and wait. "Press the button", with
+  `until: "button: pressed"` and 30 seconds; "Turn the dial", with `until: "volume"`.
+  Say in `about` what they are to do.
+- **A test that runs a script on this computer**, for what the board cannot do alone:
+  audio sent to the speaker over Wi-Fi, a request to its web server, a reading checked
+  against a sum. `run` is the command and its words, run in `bench/`:
+  `["{python}", "tone.py", "--seconds", "3"]`. `{python}` is PlatformIO's own Python,
+  which has pyserial and the standard library and nothing else; `{port}` is the board's
+  port, also in `ENCLOSE_PORT`. Keep its files in `bench/`.
+  - What it prints is shown, a line at a time, beside what the board says: print plain
+    lines a person can read ("sent 1.0 s of 440 Hz to 192.168.1.40"), never progress
+    bars or colours.
+  - It ends with 0 where it worked and anything else where it did not, which the run
+    says. It is given 60 seconds, unless `seconds` says otherwise, and is stopped then.
+  - What the board says is shown beside it. Where the script talks to the board on the
+    port itself, say `"watch": false`, or the two get in each other's way: the script
+    then prints what the board said that matters.
+  - Where it needs the board's address on the network, have the firmware say it in the
+    log when it joins, and a command answer it, and read it on the port (`"watch":
+    false`), rather than having the user type it.
+  - The user is asked before it first runs, and again whenever it or a file of `bench/`
+    it names changes: it is code you wrote, run on their computer.
+
+The board is read at the firmware's `monitor_speed` (115200 where it has none).
+
+### Commands on the board
+
+A test has the board do something with a command, a line on the serial port. Where the
+firmware already answers lines of its own on the port (a menu: `t` for a tone, `h` for
+help), a test sends those, and nothing is added. Otherwise register each with Enclose's
+library, in `setup()`:
+
+```cpp
+enclose::command("led", led, "led cycle: red, green, then blue");
+
+static void led(const char* args) {
+  if (strcmp(args, "cycle") == 0) ring.cycle();  // begun here, done by the module
+  else ENCLOSE_WARN("led", "say led cycle");
+}
+```
+
+- The function gets the rest of the line after the command's name. It returns at once,
+  as a tick does: it begins what takes a while (a module's state), and the module says
+  in the log when it is done, in the words the test waits for (`ENCLOSE_INFO("led",
+  "done")` is `[I] led: done`). It never blocks, nor waits in a loop.
+- Keep the commands to what the tests need the board to do and say. `help` lists them,
+  with what each does. A line that names none is answered with a warning that says so.
+- A firmware that reads the serial port itself (built with `-DENCLOSE_ANSWERS=0`) gives
+  each byte to `enclose::heard()`, and commands still work.
+- Say what each thing on the board does in the log, as it happens (`[I] button:
+  pressed`, `[I] wifi: joined home, 192.168.1.40`): it is what a test waits for, and what
+  Watch shows the user.
+
+### Trying them
+
+`bench main` lists the tests and says what is wrong with any file, as the app reads it.
+Mend what it says. Then, with the firmware that answers the commands written to the
+board, `bench main run led --port <p>` runs one as the card does and shows what came of
+it: try each new test so. The card shows a test as soon as its file is there, whatever
+the board runs: where the board has not been written with the firmware a test needs,
+say so in the reply ("Flash, then try it from the Test card"). Say in a line which tests
+there are now.
+
 ## Bringing a firmware in, and porting it
 
 When the user has firmware already (a sketch, a PlatformIO project, ESP-IDF, Zephyr, the
@@ -342,8 +468,10 @@ Pico SDK, STM32Cube), port the whole of it, in four stages. Never skip one.
    where that matters. This stage is done when the port builds, its tests pass, `check`
    passes (the pattern kept, the code formatted), and it does on the board what the
    original did (the monitor's output compared). Change nothing it does yet: a `delay()`
-   the original waited with becomes a state that waits as long. Release it then, as
-   0.0.1, whatever version it called itself before: it is Enclose's now, and begins here.
+   the original waited with becomes a state that waits as long. Write its tests for the
+   board, one for each thing it drives (see Tests for the board), using the commands it
+   answers already where it has any. Release it then, as 0.0.1, whatever version it
+   called itself before: it is Enclose's now, and begins here.
 3. **Make it the best version of itself, one change at a time,** each with its own line
    in the changelog, in this order:
    1. bugs: overruns, races with interrupts, overflows, unchecked returns
@@ -361,7 +489,7 @@ Pico SDK, STM32Cube), port the whole of it, in four stages. Never skip one.
 End with three lines and no more. Put the details in the changelog.
 
 ```
-Ported: does what it did before, in the Enclose pattern ✓ (v0.0.1)
+Ported: does what it did before, in the Enclose pattern, with 5 tests for the board ✓ (v0.0.1)
 Fixed: 7 issues (3 bugs, 4 robustness) (v0.1.0)
 Needs you: 2 board changes
 ```
