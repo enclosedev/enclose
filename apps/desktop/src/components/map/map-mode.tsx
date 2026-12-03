@@ -656,7 +656,7 @@ const NAMED = "shrink-0 text-foreground/55"
 
 /** What a card asks the agent with, in the user's name: a button the width of the card. */
 const ASK =
-  "inline-flex h-9 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-foreground/10 bg-foreground/5 text-[13px] font-medium outline-none transition-colors select-none hover:bg-foreground/10 focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:border-[#2b2b2b] dark:bg-[#1e1e1e] dark:hover:bg-[#2a2a2a] [&_svg]:size-4 [&_svg]:shrink-0"
+  "inline-flex h-9 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-foreground/10 bg-foreground/5 text-[13px] font-medium outline-none transition-colors select-none hover:bg-foreground/10 focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:border-[#2b2b2b] dark:bg-[#1e1e1e] dark:hover:bg-[#2a2a2a] [&_svg]:size-3.5 [&_svg]:shrink-0"
 
 /**
  * One card: the model, a board, or a firmware (its release, or its draft), with what
