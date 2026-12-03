@@ -16,18 +16,19 @@
 // It is read again as the projects change, and every few seconds while it is up: what
 // the agent does to firmware says nothing to the app until it is read.
 import * as React from "react"
+import { Dialog } from "@base-ui/react/dialog"
 import { cn } from "cn"
 import {
   BluetoothIcon,
   ArrowUpRightIcon,
   BoxIcon,
   CableIcon,
-  ChevronDownIcon,
   ChevronRightIcon,
   CircleAlertIcon,
   CpuIcon,
   GitMergeIcon,
   LinkIcon,
+  ListIcon,
   PuzzleIcon,
   RadioIcon,
   Trash2Icon,
@@ -85,6 +86,7 @@ import {
   type Camera,
   type Edges,
 } from "@/components/inspiration/layout"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import { Spinner } from "@/components/ui/spinner"
 import {
   Tooltip,
@@ -1038,8 +1040,6 @@ function FirmwareCard({
     send(project.id, firmware.name, firmware.board, choice)
   }
   const sendMerge = useStore((state) => state.mergeDraft)
-  // the menu of earlier releases is open (its button's tooltip is put away meanwhile)
-  const [earlier, setEarlier] = React.useState(false)
   const explainFlags = useStore((state) => state.explainFlags)
   const tag = firmwareTag(firmware)
   // what this card is of: the draft, or the release (the last, under a draft)
@@ -1225,41 +1225,10 @@ function FirmwareCard({
             )}
           </button>
         )}
-        {/* an earlier release of it, where it has any (not while the agent is at it:
-            nothing else is to be asked of the firmware meanwhile) */}
+        {/* the releases before the last, where it has any (not while the agent is at
+            it: nothing else is to be asked of the firmware meanwhile) */}
         {!busy && choices.length > 1 && (
-          <DropdownMenu open={earlier} onOpenChange={setEarlier}>
-            <Tooltip disableHoverablePopup>
-              <TooltipTrigger
-                render={
-                  <DropdownMenuTrigger
-                    render={
-                      <button
-                        type="button"
-                        className={cn(ASK, "w-9 shrink-0")}
-                        aria-label="Flash an earlier release"
-                      />
-                    }
-                  />
-                }
-              >
-                <ChevronDownIcon />
-              </TooltipTrigger>
-              {!earlier && (
-                <TooltipContent>Flash an earlier release</TooltipContent>
-              )}
-            </Tooltip>
-            <DropdownMenuContent align="end" className="w-auto min-w-44">
-              {choices.map((choice) => (
-                <DropdownMenuItem
-                  key={choice.version}
-                  onClick={() => flash(choice)}
-                >
-                  Flash {label(choice)}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <PreviousReleases choices={choices.slice(1)} onFlash={flash} />
         )}
       </div>
     </>
@@ -1518,7 +1487,94 @@ function LastFlashed({
   )
 }
 
-/** A version that can be written to a board, as its menu says it. */
+/**
+ * Keeps a press in the dialog to itself: the dialog is drawn over everything, but its
+ * presses would otherwise reach the map it was opened from, which would take them for
+ * its own and move under the pointer.
+ */
+const KEEP = {
+  onPointerDown: (event: React.PointerEvent) => event.stopPropagation(),
+  onDoubleClick: (event: React.MouseEvent) => event.stopPropagation(),
+}
+
+/**
+ * The releases of a firmware before its last, newest first, in a dialog its button opens:
+ * each with a Flash of its own, which asks the agent to write it to the board plugged in.
+ * Always as tall, few or many, and scrolled where they are many.
+ */
+function PreviousReleases({
+  choices,
+  onFlash,
+}: {
+  choices: FlashChoice[]
+  onFlash: (choice: FlashChoice) => void
+}) {
+  const [open, setOpen] = React.useState(false)
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Tooltip disableHoverablePopup>
+        <TooltipTrigger
+          render={
+            <Dialog.Trigger
+              render={
+                <button
+                  type="button"
+                  className={cn(ASK, "w-9 shrink-0")}
+                  aria-label="Previous releases"
+                />
+              }
+            />
+          }
+        >
+          <ListIcon />
+        </TooltipTrigger>
+        {!open && <TooltipContent>Previous releases</TooltipContent>}
+      </Tooltip>
+      <Dialog.Portal>
+        <Dialog.Backdrop
+          {...KEEP}
+          className="fixed inset-0 z-50 bg-black/40 duration-150 dark:bg-black/60 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0"
+        />
+        <Dialog.Popup
+          {...KEEP}
+          className="no-drag fixed top-1/2 left-1/2 z-50 flex h-[26rem] w-96 -translate-1/2 flex-col rounded-3xl bg-card pt-6 shadow-2xl ring-1 ring-foreground/10 duration-150 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0"
+        >
+          <Dialog.Title className="px-6 pb-3 text-base font-semibold">
+            Previous releases
+          </Dialog.Title>
+          <ScrollArea className="min-h-0 flex-1">
+            <ul className="flex flex-col px-3 pb-3">
+              {choices.map((choice) => (
+                <li
+                  key={choice.version}
+                  className="flex items-center justify-between gap-3 rounded-2xl py-2 pr-2 pl-3 hover:bg-foreground/5"
+                >
+                  <span className="text-sm font-medium tabular-nums">
+                    {label(choice)}
+                  </span>
+                  <button
+                    type="button"
+                    className={cn(ASK, "h-8 px-3")}
+                    title={`Have your agent write ${label(choice)} to the board plugged in`}
+                    onClick={() => {
+                      setOpen(false)
+                      onFlash(choice)
+                    }}
+                  >
+                    Flash
+                    <ArrowUpRightIcon />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </ScrollArea>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+/** A version that can be written to a board, as the card and its dialog say it. */
 const label = (choice: FlashChoice) =>
   choice.draft ? `v${choice.version} draft` : `v${choice.version}`
 

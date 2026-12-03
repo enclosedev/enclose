@@ -427,8 +427,8 @@ project where they already do, in the folder of the project it is at work on.
 - **Flash** on either card asks the agent, in your name, to write that one to the board
   that is plugged in: the release as it was kept, or the draft as the code is now. It is
   there whether or not a board is: the agent finds the board, a new one never written
-  to as well, and says so where none is plugged in. The arrow beside a release's Flash
-  writes an earlier release. **Merge**, beside a draft's Flash, asks the agent to
+  to as well, and says so where none is plugged in. The list button beside a release's
+  Flash opens **Previous releases**, each with a Flash of its own. **Merge**, beside a draft's Flash, asks the agent to
   release the draft as the version its card says; it releases it once its checks pass.
   The bin at the head of a draft's card discards the draft, asked again before it is
   done: the code goes back to the last release. The head turns red while the pointer is
