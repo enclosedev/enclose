@@ -636,6 +636,13 @@ const HEAD =
 const HEAD_DRAFT =
   "[--head:#ffedd5] [--head-words:#c2410c] hover:[--head:#fed7aa] dark:[--head:#2e1a06] dark:[--head-words:#ff9a3d] dark:hover:[--head:#3d2308]"
 /**
+ * And a device's: in dark green, the plugged-in board told at a glance from the cards of
+ * what is designed. A dark green strip in the dark, a pale one in the light, under words
+ * in the theme's green.
+ */
+const HEAD_DEVICE =
+  "[--head:#dcfce7] [--head-words:var(--finished)] hover:[--head:#bbf7d0] dark:[--head:#0c2616] dark:hover:[--head:#123420]"
+/**
  * A head with a discard bin in it, while the pointer is on the bin or what it opens is
  * open: dark red, under the words and the bin in the red of what cannot be undone.
  */
@@ -745,7 +752,11 @@ function Card({
         "absolute flex flex-col overflow-hidden rounded-[10px] bg-white text-foreground shadow-sm ring-1 ring-foreground/10 dark:bg-black dark:ring-transparent",
         opens &&
           "cursor-pointer hover:ring-foreground/20 dark:hover:ring-foreground/10",
-        node.kind === "draft" ? HEAD_DRAFT : HEAD,
+        node.kind === "draft"
+          ? HEAD_DRAFT
+          : node.kind === "device"
+            ? HEAD_DEVICE
+            : HEAD,
         working && "at-work"
       )}
       style={{
