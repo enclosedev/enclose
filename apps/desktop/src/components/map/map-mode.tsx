@@ -844,16 +844,17 @@ function Pictured({
   return (
     <div className="relative flex min-h-0 flex-1 flex-col items-center px-3.5">
       {tag && (
-        <div className="absolute top-5 right-[18px] flex gap-1.5">{tag}</div>
+        <div className="absolute top-5 right-5 z-10 flex gap-1.5">{tag}</div>
       )}
-      {/* all of it, not cropped: as the view opens on a model, as a board is listed */}
-      <div className="flex h-[218px] w-full shrink-0 items-center justify-center pt-9">
+      {/* all of it, not cropped: as the view opens on a model, as a board is listed; a
+          square, the tag over its corner */}
+      <div className="mt-3.5 mb-1 flex aspect-square w-full shrink-0 items-center justify-center">
         {picture ? (
           <img
             src={picture}
             alt=""
             draggable={false}
-            className="h-[170px] w-full object-contain"
+            className="size-4/5 object-contain"
           />
         ) : (
           <span className="text-foreground/30 [&_svg]:size-7">{blank}</span>

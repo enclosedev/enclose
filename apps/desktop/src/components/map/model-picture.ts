@@ -16,8 +16,8 @@ import { frame, stage, standing } from "@/components/viewport/thumbnails"
 import { useThemeColors } from "@/lib/css-color"
 import { useStore } from "@/lib/store"
 
-/** Pixels a side: twice the size it is shown at, for sharp screens. */
-const PICTURE = 240
+/** Pixels a side: twice the size it is shown at (200), for sharp screens. */
+const PICTURE = 400
 /** How much of its picture the model fills. */
 const FILL = 0.9
 /** Where it is seen from, as the view opens on it. */
@@ -30,6 +30,57 @@ const FROM = toWorld(HOME_DIRECTION).normalize()
 const pictured = keptPictures(24)
 /** They are drawn one at a time: loading a model is no small thing. */
 let drawing: Promise<void> = Promise.resolve()
+
+/**
+ * Puts the model in the middle of its picture as it is seen, filling it: what `frame`
+ * does by the box around it, which a model that is mostly empty space (a pole with a
+ * cable along the floor) fills only in a corner. The camera, turned as `frame` turns it,
+ * is moved across to the middle of every point of the model as it lands in the picture,
+ * and its picture made as wide as they reach.
+ */
+function fitSeen(
+  camera: THREE.OrthographicCamera,
+  root: THREE.Object3D,
+  fill: number
+) {
+  const seen = new THREE.Box2(
+    new THREE.Vector2(Infinity, Infinity),
+    new THREE.Vector2(-Infinity, -Infinity)
+  )
+  const point = new THREE.Vector3()
+  const flat = new THREE.Vector2()
+  const toCamera = new THREE.Matrix4()
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh || object instanceof THREE.LineSegments))
+      return
+    const at = (object.geometry as THREE.BufferGeometry).getAttribute(
+      "position"
+    )
+    if (!at) return
+    toCamera.multiplyMatrices(camera.matrixWorldInverse, object.matrixWorld)
+    for (let i = 0; i < at.count; i++) {
+      point.fromBufferAttribute(at, i).applyMatrix4(toCamera)
+      seen.expandByPoint(flat.set(point.x, point.y))
+    }
+  })
+  if (seen.isEmpty()) return
+  const middle = seen.getCenter(new THREE.Vector2())
+  const size = seen.getSize(new THREE.Vector2())
+  const half = Math.max(size.x, size.y, 1e-6) / 2 / fill
+  // (across, in the picture's own right and up: how far the camera is is left as it was)
+  camera.position
+    .addScaledVector(
+      new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0),
+      middle.x
+    )
+    .addScaledVector(
+      new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1),
+      middle.y
+    )
+  Object.assign(camera, { left: -half, right: half, top: half, bottom: -half })
+  camera.updateMatrixWorld(true)
+  camera.updateProjectionMatrix()
+}
 
 /** A picture of a project's model, as a data URL: null where it would not load. */
 async function draw(project: Project, dark: boolean): Promise<string | null> {
@@ -53,6 +104,7 @@ async function draw(project: Project, dark: boolean): Promise<string | null> {
     root.updateMatrixWorld(true)
     const camera = new THREE.OrthographicCamera()
     frame(camera, new THREE.Box3().setFromObject(root), FROM, FILL)
+    fitSeen(camera, root, FILL)
     renderer.render(scene, camera)
     return renderer.domElement.toDataURL("image/png")
   } finally {
