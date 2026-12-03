@@ -532,6 +532,17 @@ function World({
       ...atWork(project, talks(project), asked, about[at] ?? [], now),
     ])
   )
+  // the drafts the agent was asked to release with their Merge, while it is at that
+  const merging = new Set(
+    map.projects.flatMap((project) =>
+      project.firmware.flatMap((firmware) => {
+        const one = asked[flashKey(project.id, firmware.name)]
+        return one?.what === "merge" && flashingStill(one, talks(project), now)
+          ? [nodeId(project.id, "draft", firmware.name)]
+          : []
+      })
+    )
+  )
   // what a Flash asked for is forgotten once the turn it began is over
   React.useEffect(() => {
     for (const project of map.projects)
@@ -558,7 +569,7 @@ function World({
           }}
         />
       ))}
-      <Lines layout={layout} working={working} />
+      <Lines layout={layout} working={working} merging={merging} />
     </>
   )
 }
@@ -1506,10 +1517,13 @@ const DOT = 2
 function Lines({
   layout,
   working,
+  merging,
 }: {
   layout: MapLayout
   /** the cards an agent is at work on just now, by their ids */
   working: Set<string>
+  /** the drafts' cards the agent was asked to make releases of, by their ids */
+  merging: Set<string>
 }) {
   const drawn = routes(layout)
   return (
@@ -1544,18 +1558,31 @@ function Lines({
         })}
       </svg>
       {/* from a firmware an agent is at work on to the board plugged in, a light goes
-          along the line, over and over (`.flowing`): what is made there is on its way */}
-      {drawn.map(
-        ({ edge, ends: [[x1, y], [x2]] }) =>
+          along the line, over and over (`.flowing`): what is made there is on its way.
+          From a draft being made a release, it goes back along the line to the
+          release's card instead: that is where the draft is going */}
+      {drawn.map(({ edge, ends: [[x1, y], [x2]] }) => {
+        const merged = edge.kind === "draft" && merging.has(edge.to)
+        const written =
           edge.kind === "plugged" &&
-          working.has(edge.from) && (
+          working.has(edge.from) &&
+          !merging.has(edge.from)
+        return (
+          (merged || written) && (
             <div
               key={edge.id}
               className="flowing pointer-events-none absolute -z-10 h-0.5 rounded-full"
-              style={{ left: x1, top: y - 1, width: x2 - x1 }}
+              style={{
+                left: x1,
+                top: y - 1,
+                width: x2 - x1,
+                // (the light runs left to right: turned round, right to left)
+                transform: merged ? "scaleX(-1)" : undefined,
+              }}
             />
           )
-      )}
+        )
+      })}
       {drawn.map(
         ({ edge, mid }) =>
           // (a board plugged in is joined by the line alone: it says how itself)

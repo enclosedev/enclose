@@ -442,7 +442,9 @@ project where they already do, in the folder of the project it is at work on.
   before anything is changed. A board it is building or has just written lights too, and
   a firmware it has changed, built or flashed in that turn keeps its light until the
   turn is over (the draft's card, where there is one), with a light along the line from
-  it to the board plugged in. Where a turn is about none of them, the model lights.
+  it to the board plugged in. While a draft is being merged, the light runs the other
+  way instead, from the draft back to the release's card. Where a turn is about none of
+  them, the model lights.
 - A click on the model goes back to it, and one on a board opens it in PCB mode. A
   click on another project opens that project, on its map.
 - Drag, or move two fingers, to move over it; pinch or scroll a wheel to zoom. A double
