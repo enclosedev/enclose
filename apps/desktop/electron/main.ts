@@ -111,6 +111,7 @@ import { isRepository } from "./backup"
 import { Backups } from "./backups"
 import { Account, ENCLOSE_SERVER, SCHEME } from "./account"
 import { CloudBackup } from "./cloud"
+import { downloadShare, SHARE_ID, Sharing } from "./share"
 import { git } from "./git"
 import { MESH_FORMATS, meshFile, trianglesOf, type MeshFormat } from "./meshes"
 import { followRename, listCommands, lookAtClaude } from "./claude"
@@ -324,6 +325,10 @@ let updatesLog: Log | null = null
 let account: Account | undefined
 /** the projects backed up on Enclose Cloud, for that account */
 let cloud: CloudBackup | undefined
+/** the groups shared on Enclose Cloud, from that account */
+let sharing: Sharing | undefined
+/** shares the app was handed (enclose://add) before it was ready to add them */
+const sharesWaiting: string[] = []
 /** an enclose:// link the app was opened by before the account was there to be told */
 let linkWaiting: string | null = null
 /** files a Mac handed the app to open before it was ready to (an Enclose file, double-clicked) */
@@ -560,6 +565,14 @@ function broadcastSoon() {
  */
 function linked(url: string) {
   if (!url.startsWith(`${SCHEME}://`)) return
+  // a share's Add to Enclose, from its page
+  const add = /^enclose:\/\/add\/([^/?#]+)\/?$/.exec(url)
+  if (add) {
+    if (!SHARE_ID.test(add[1])) return
+    if (opening) void addShared(add[1])
+    else sharesWaiting.push(add[1])
+    return
+  }
   if (!account) {
     linkWaiting = url
     return
@@ -569,6 +582,54 @@ function linked(url: string) {
     win.focus()
   }
   void account.link(url)
+}
+
+/**
+ * A group shared on Enclose Cloud, added to the app (by its page's Add to Enclose): its
+ * Enclose file downloaded, and opened as one would be. What went wrong is said.
+ */
+async function addShared(id: string) {
+  if (win && !win.isDestroyed()) {
+    if (win.isMinimized()) win.restore()
+    win.focus()
+  }
+  let scratch: string | null = null
+  try {
+    const got = await downloadShare(ACCOUNT_SERVER, id, toEnclose)
+    scratch = got.scratch
+    const first = await openEnclosed(got.file, "share link")
+    showProject(first)
+  } catch (error) {
+    console.error("[share]", error)
+    if (win && !CAPTURE)
+      await dialog.showMessageBox(win, {
+        type: "info",
+        message: "The shared project could not be added",
+        detail: error instanceof Error ? error.message : String(error),
+      })
+  } finally {
+    if (scratch) fs.rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
+/** A group's projects, as sharing it has them: null where it has none here. */
+function groupToShare(id: string) {
+  const together = list().filter(
+    (one) => one.group.id === id && projects.get(one.id)
+  )
+  if (together.length === 0) return null
+  return {
+    name: together[0].group.name,
+    projects: together.map((one) => {
+      const project = projects.get(one.id)!
+      return {
+        id: one.id,
+        name: one.name,
+        path: project.path,
+        manifest: project.manifest,
+      }
+    }),
+  }
 }
 
 /** The projects as backing them up has them. */
@@ -1189,7 +1250,10 @@ function open(paths: string[]): {
  * Each is a project made here, with its history kept from now on; nothing of it is run
  * (`received`): no build starts until the user asks for something. Returns the first.
  */
-async function openEnclosed(file: string): Promise<string> {
+async function openEnclosed(
+  file: string,
+  from: "enclose file" | "share link" = "enclose file"
+): Promise<string> {
   const read = await readEncloseFile(file)
   const { projectsFolder } = settings.get()
   const written = writeProjects(read, projectsFolder)
@@ -1209,7 +1273,7 @@ async function openEnclosed(file: string): Promise<string> {
   for (const id of ids.values())
     void backups.prepare(id, `Opened from ${path.basename(file)}`)
   analytics?.record("project added", {
-    from: "enclose file",
+    from,
     projects: written.length,
   })
   return ids.get(written[0].was)!
@@ -1807,6 +1871,20 @@ function wire() {
   ipcMain.handle(CHANNEL.accountRefresh, () => account!.refresh())
   ipcMain.handle(CHANNEL.accountSignOut, () => account!.signOut())
   ipcMain.handle(CHANNEL.accountRemove, () => account!.remove())
+  ipcMain.handle(CHANNEL.sharesGet, () => sharing!.state)
+  ipcMain.handle(CHANNEL.sharesPublish, (_, group: unknown) =>
+    typeof group === "string" ? sharing!.publish(group) : undefined
+  )
+  ipcMain.handle(CHANNEL.sharesStop, (_, group: unknown) =>
+    typeof group === "string" ? sharing!.stop(group) : null
+  )
+  ipcMain.handle(CHANNEL.sharesDismiss, () => sharing!.dismiss())
+  ipcMain.handle(CHANNEL.sharesOpen, (_, group: unknown) => {
+    const share = typeof group === "string" && sharing!.state.shares[group]
+    if (!share || !/^https?:\/\//.test(share.url)) return
+    if (CAPTURE) console.log(`[open] ${share.url}`)
+    else void shell.openExternal(share.url)
+  })
   ipcMain.handle(CHANNEL.cloudGet, () => cloud!.state)
   ipcMain.handle(CHANNEL.cloudBackUp, () => cloud!.backUp())
   ipcMain.handle(CHANNEL.cloudStop, () => cloud!.stop())
@@ -3200,6 +3278,7 @@ if (!app.requestSingleInstanceLock()) {
       trash: (file) => shell.trashItem(file),
       onChange: (id, state) => send(CHANNEL.inspirationChanged, id, state),
     })
+    let signedIn = false
     account = new Account({
       server: ACCOUNT_SERVER,
       saved: () => settings.account(ACCOUNT_SERVER),
@@ -3215,6 +3294,14 @@ if (!app.requestSingleInstanceLock()) {
         // (backed up by itself, once the account has backups; nothing, signed out)
         if (state.state !== "in") cloud?.signedOut()
         else if (state.backup?.at) cloud?.keepUp(true)
+        // (what the account shares, asked once it is signed in to)
+        if (state.state !== "in") {
+          signedIn = false
+          sharing?.signedOut()
+        } else if (!signedIn) {
+          signedIn = true
+          void sharing?.refresh()
+        }
       },
       // (from the browser, where the person signed in: the app is brought in front of it)
       focus: () => {
@@ -3267,6 +3354,19 @@ if (!app.requestSingleInstanceLock()) {
         makeModel(projects.add(dir, { name }, null, id)),
       record: (event, properties) => analytics?.record(event, properties),
     })
+    sharing = new Sharing({
+      server: ACCOUNT_SERVER,
+      token: () => account?.token ?? null,
+      get: toEnclose,
+      group: groupToShare,
+      onChange: (state) => send(CHANNEL.sharesChanged, state),
+      done: () => void account?.refresh(),
+      record: (event, properties) => analytics?.record(event, properties),
+    })
+    if (account.state.state === "in" && !signedIn) {
+      signedIn = true
+      void sharing.refresh()
+    }
     backups = new Backups({
       git,
       projects: backed,
@@ -3557,6 +3657,7 @@ if (!app.requestSingleInstanceLock()) {
     opening = true
     const waiting = [...handed, ...filesWaiting.splice(0)]
     if (waiting.length > 0) void openHanded(waiting)
+    for (const id of sharesWaiting.splice(0)) void addShared(id)
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow(null)

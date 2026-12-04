@@ -205,6 +205,28 @@ Inside, it is a tar archive squeezed with Brotli, as the examples are, with an
 `enclose-file.json` first that says what group it is and which folder holds each
 project ([`electron/enclose-file.ts`](../apps/desktop/electron/enclose-file.ts)).
 
+## Sharing a group
+
+A group can also be shared on Enclose Cloud, as a page with a link of its own
+(`cloud.enclose.dev/p/…`): the share button by its name, over its cards, or right-click
+any of its cards for **Share group** (**Share**, for a project on its own). The button
+stays lit while the group is shared. It asks first, since anybody with the link can then look at
+its models and add it to Enclose, then sends it and copies the link. Signed out, it
+signs in first. What is shared is what its Enclose file holds, left out the same way, and
+the files its page draws the models from. It counts toward the account's storage.
+
+The page has **Add to Enclose**, which opens the app (an `enclose://add/…` link) and adds
+the group as an Enclose file is opened: in a group of its own, untrusted until you trust
+it. Without the app, the page downloads the Enclose file instead.
+
+The link stays the same as the group changes: **Shared** on its cards' menu has it to
+copy (click it) or open, **Update** to share the projects as they are now, and **Stop
+sharing**, after which the link says nothing is shared there (sharing it again gives a
+new one). A page can be reported by anybody who has it; one taken down after a report
+says so, and the group cannot be shared again
+([`electron/share.ts`](../apps/desktop/electron/share.ts),
+[`apps/cloud/src/share.ts`](../apps/cloud/src/share.ts)).
+
 ## Starting from CAD files
 
 Open a STEP file (`.step`, `.stp`), a mesh (`.stl`, `.obj`), several at once, or a

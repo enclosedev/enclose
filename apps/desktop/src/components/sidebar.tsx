@@ -6,6 +6,7 @@ import {
   GitBranchIcon,
   PinIcon,
   PlusIcon,
+  ForwardIcon,
   XIcon,
 } from "lucide-react"
 
@@ -48,6 +49,7 @@ import {
 } from "@/components/ui/tooltip"
 import { useControlHeld } from "@/lib/keys"
 import { sizeOf } from "@/lib/model"
+import { ShareDialog } from "@/components/share-dialog"
 import { MAC } from "@/lib/platform"
 import { usePreferences } from "@/lib/preferences"
 import { inOrder } from "@/lib/project-order"
@@ -342,16 +344,22 @@ const OVER_VIEW = "text-white/70 mix-blend-difference"
 /**
  * Over the projects of a group, as wide as their cards: what the group goes by, which is
  * renamed by clicking it, a line out to what is done with the group: a new project in it,
- * and pinning all of it to the top of the list.
+ * sharing it (lit while it is shared, turning while it goes up), and pinning all of it
+ * to the top of the list.
  */
 function GroupHeading({ group }: { group: Project["group"] }) {
   const createProject = useStore((state) => state.createProject)
+  const setSharing = useStore((state) => state.setSharing)
+  const shared = useStore((state) => Boolean(state.shares.shares[group.id]))
+  const uploading = useStore(
+    (state) => state.shares.working?.group === group.id
+  )
   const [renaming, setRenaming] = React.useState(false)
   const name = group.name ?? NEW_GROUP
   return (
     <div
       data-group-heading
-      className={cn(OVER_VIEW, "flex w-49 items-center gap-1", FADES)}
+      className={cn(OVER_VIEW, "flex w-49 items-center", FADES)}
     >
       <button
         type="button"
@@ -364,7 +372,7 @@ function GroupHeading({ group }: { group: Project["group"] }) {
       >
         {name}
       </button>
-      <span aria-hidden className="mx-1 h-px min-w-4 flex-1 bg-white/10" />
+      <span aria-hidden className="mx-2 h-px min-w-4 flex-1 bg-white/10" />
       <Tooltip disableHoverablePopup>
         <TooltipTrigger
           render={
@@ -380,6 +388,30 @@ function GroupHeading({ group }: { group: Project["group"] }) {
           <span className="sr-only">New project in {name}</span>
         </TooltipTrigger>
         <TooltipContent side="right">New project in {name}</TooltipContent>
+      </Tooltip>
+      <Tooltip disableHoverablePopup>
+        <TooltipTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-pressed={shared}
+              className={cn(
+                "pointer-events-auto hover:bg-white/15 hover:text-white dark:hover:bg-white/15",
+                shared && "text-white"
+              )}
+              onClick={() => setSharing(group.id)}
+            />
+          }
+        >
+          {uploading ? <Spinner /> : <ForwardIcon />}
+          <span className="sr-only">
+            {shared ? `${name} is shared` : `Share ${name}`}
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="right">
+          {uploading ? "Sharing…" : shared ? "Shared" : "Share"}
+        </TooltipContent>
       </Tooltip>
       <Tooltip disableHoverablePopup>
         <TooltipTrigger
@@ -767,6 +799,10 @@ function ProjectMenu({
 }) {
   const removeProject = useStore((state) => state.removeProject)
   const recolour = useStore((state) => state.recolour)
+  const setSharing = useStore((state) => state.setSharing)
+  const shared = useStore((state) =>
+    Boolean(state.shares.shares[project.group.id])
+  )
   const [card, ...inside] = children
   // the groups it can go in, and whether it has others with it where it is
   const groups = useListed()
@@ -795,6 +831,9 @@ function ProjectMenu({
             onClick={() => void window.cad.projects.export(project.id)}
           >
             {alone ? "Save as Enclose file…" : "Save group as Enclose file…"}
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => setSharing(project.group.id)}>
+            {shared ? "Shared…" : alone ? "Share…" : "Share group…"}
           </ContextMenuItem>
           <ContextMenuItem onClick={onRename}>Rename</ContextMenuItem>
           {project.manifest && (
@@ -1254,6 +1293,8 @@ export function Sidebar({ children }: { children: React.ReactNode }) {
   return (
     // wider than a card, by as far as the ones spread out from under it are set in
     <aside className="pointer-events-none absolute inset-y-0 left-0 flex w-68 flex-col">
+      {/* (a group's, opened from its cards' menu: drawn over the window) */}
+      <ShareDialog />
       {/* room for the window's traffic lights, and something to drag it by */}
       <div className="drag pointer-events-auto h-12 w-58 shrink-0" />
       {/* a list that scrolls cuts off whatever is outside it, and a card's edge is drawn

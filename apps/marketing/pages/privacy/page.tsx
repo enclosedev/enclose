@@ -25,11 +25,16 @@ export default function Privacy() {
         <li>that the app was opened;</li>
         <li>
           that a project was added or removed, and whether it was new, an example, CAD files,
-          a folder or an Enclose file, and how many projects an Enclose file held;
+          a folder, an Enclose file or a shared group&rsquo;s link, and how many projects it
+          held;
         </li>
         <li>
           that a group was saved as an Enclose file: how many projects and files went in it,
           and how big it came to; and that the code of projects opened from one was trusted;
+        </li>
+        <li>
+          that a group was shared on Enclose Cloud or stopped being: whether it worked, whether
+          it was an update, how many projects, how many megabytes and how long it took;
         </li>
         <li>
           that a project was moved to another group, a group renamed, or a change handed
@@ -204,6 +209,18 @@ export default function Privacy() {
         Linux with its password store, such as GNOME Keyring or KWallet. Deleting
         your account, in Settings, Account, deletes all of it and everything backed up with
         it, at once.
+      </p>
+
+      <h2>Shared projects</h2>
+      <p>
+        A group you share is kept on Enclose Cloud with your account, as your backups are:
+        its projects&rsquo; files, but for what never leaves your machine (their history and
+        conversations, <code>.env</code> files and firmware secrets), and the files its page
+        draws the models from. Anybody with its link can see the page and download it. The
+        page shows the group&rsquo;s and projects&rsquo; names, never your email or name.
+        Stopping sharing, or deleting your account, deletes it. Reporting a page sends what
+        is written in the report, with an email address if one is given, to Enclose, to look
+        into; it is kept with the page and deleted with it.
       </p>
 
       <h2>Firmware secrets</h2>
