@@ -199,7 +199,7 @@ function Said({
   const start = lines[0]?.at ?? 0
   return (
     <div
-      className="relative flex min-w-0 flex-col bg-[#f7f7f7] dark:bg-[#0b0b0b]"
+      className="relative flex min-w-0 flex-col bg-(--map-log)"
       style={{ width: BENCH.said }}
     >
       <div

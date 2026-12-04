@@ -112,7 +112,7 @@ import { useModelPicture } from "./model-picture"
 /** What floats over the map, kept clear: its title, the buttons down the right. */
 const EDGES: Edges = { top: 64, right: 72, bottom: 72, left: 24 }
 /** The ground the map is drawn on, plain: what a link's symbol stands on too. */
-const GROUND = "bg-[#f3f3f3] dark:bg-[#0e0e0e]"
+const GROUND = "bg-(--map-ground)"
 /** How often it is read again while it is up, ms. */
 const READ_EVERY_MS = 4000
 /** How far a press has to go, in pixels, before it is a drag and no longer a click. */
@@ -655,24 +655,22 @@ const KIND: Record<MapNodeKind, { label: string; icon: React.ReactNode }> = {
  * A card's head, the same on every kind: a strip of grey a little off the card's own
  * colour (`--head`: near black in the dark, near white in the light), under words and a
  * symbol that stand out on it (`--head-words`). While the pointer is on the card, the
- * strip is a little further off: lighter in the dark, darker in the light.
+ * strip is a little further off: lighter in the dark, darker in the light. A theme can
+ * colour each kind's (see src/index.css).
  */
-const HEAD =
-  "[--head:#f0f0f0] [--head-words:black] hover:[--head:#e2e2e2] dark:[--head:#171717] dark:[--head-words:white] dark:hover:[--head:#272727]"
+const HEAD = "map-head"
 /**
  * And a draft's: in orange, for it to be told at a glance from the release beside it. A
  * dark orange strip under orange words in the dark, a pale one under dark orange words
  * in the light.
  */
-const HEAD_DRAFT =
-  "[--head:#ffedd5] [--head-words:#c2410c] hover:[--head:#fed7aa] dark:[--head:#2e1a06] dark:[--head-words:#ff9a3d] dark:hover:[--head:#3d2308]"
+const HEAD_DRAFT = "map-head-draft"
 /**
  * And a device's: in dark green, the plugged-in board told at a glance from the cards of
  * what is designed. A dark green strip in the dark, a pale one in the light, under words
  * in the theme's green.
  */
-const HEAD_DEVICE =
-  "[--head:#dcfce7] [--head-words:var(--finished)] hover:[--head:#bbf7d0] dark:[--head:#0c2616] dark:hover:[--head:#123420]"
+const HEAD_DEVICE = "map-head-device"
 /**
  * A head with a discard bin in it, while the pointer is on the bin or what it opens is
  * open: dark red, under the words and the bin in the red of what cannot be undone.
@@ -781,7 +779,7 @@ function Card({
     <div
       data-node={node.id}
       className={cn(
-        "absolute flex flex-col overflow-hidden rounded-[10px] bg-white text-foreground shadow-sm ring-1 ring-foreground/10 dark:bg-black dark:ring-transparent",
+        "absolute flex flex-col overflow-hidden rounded-[10px] bg-(--map-card) text-foreground shadow-sm ring-1 ring-foreground/10 dark:ring-transparent",
         opens &&
           "cursor-pointer hover:ring-foreground/20 dark:hover:ring-foreground/10",
         node.kind === "draft"

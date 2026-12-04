@@ -54,8 +54,11 @@ part in each of the palette's colours, and a conversation. A click on one of tho
 picks its colour to be changed. The window's own colours are under **General**; a
 circuit board's under **PCB**, where the window is drawn in PCB mode with a board of its
 own: it turns to the view whose colour you are picking, and PCB mode's buttons down its
-right change the view too; and the settings' under **Settings**, where the window has
-them open over it. **Light** and **Dark**, at the top right, say which look
+right change the view too; the project map's under **Project Map**, where the window
+shows the map, with a board, its firmware's release and draft, the board plugged in,
+and its Test card mid-run: the background, the cards, each kind of card's head and its
+words, and behind a test's output; and the settings' under **Settings**, where the
+window has them open over it. **Light** and **Dark**, at the top right, say which look
 is being made, and what is picked in one is that look's alone: the other keeps the
 app's colours until you pick some for it too. The title is the theme's name, up to 20
 characters: click it to name the theme. **Save theme**, which comes up once the theme

@@ -147,6 +147,17 @@
   /* the conversation's ground, and the bubble of what the user says in it: of their own,
        for a theme to colour them and nothing else */
   --chat: var(--background);
+  /* the project map: what its cards stand on, a card, and each kind of card's head with
+     its words (components/map/map-mode.tsx); and behind what a test run says */
+  --map-ground: #f3f3f3;
+  --map-card: #ffffff;
+  --map-head: #f0f0f0;
+  --map-head-words: #000000;
+  --map-draft: #ffedd5;
+  --map-draft-words: #c2410c;
+  --map-device: #dcfce7;
+  --map-device-words: var(--finished);
+  --map-log: #f7f7f7;
   --user-message: var(--muted);
   /* the line round a project's card, the open one's (the others' is fainter): of the
        words' colour, as it shows over the view; and the light that runs across what is
@@ -263,6 +274,15 @@
     from var(--tool) calc(l + 0.066) calc(c - 0.056) calc(h + 2)
   );
   --chat: var(--background);
+  --map-ground: #0e0e0e;
+  --map-card: #000000;
+  --map-head: #171717;
+  --map-head-words: #ffffff;
+  --map-draft: #2e1a06;
+  --map-draft-words: #ff9a3d;
+  --map-device: #0c2616;
+  --map-device-words: var(--finished);
+  --map-log: #0b0b0b;
   --user-message: var(--muted);
   --card-outline: color-mix(in oklab, var(--foreground) 15%, var(--sidebar));
   /* (lighter than what is going on, in the dark) */
@@ -484,6 +504,34 @@
   .at-work::after {
     animation: none;
     opacity: 0;
+  }
+}
+
+/* A card's head on the project map, by the kind of card (components/map/map-mode.tsx):
+   its strip (`--head`) and its words (`--head-words`), a theme's where it has them; and,
+   while the pointer is on the card, the strip a little toward its words. In a layer, for
+   what a head says while its discard bin is pressed to win over it. */
+@layer components {
+  .map-head {
+    --head: var(--map-head);
+    --head-words: var(--map-head-words);
+  }
+  .map-head:hover {
+    --head: color-mix(in oklab, var(--map-head), var(--map-head-words) 6%);
+  }
+  .map-head-draft {
+    --head: var(--map-draft);
+    --head-words: var(--map-draft-words);
+  }
+  .map-head-draft:hover {
+    --head: color-mix(in oklab, var(--map-draft), var(--map-draft-words) 10%);
+  }
+  .map-head-device {
+    --head: var(--map-device);
+    --head-words: var(--map-device-words);
+  }
+  .map-head-device:hover {
+    --head: color-mix(in oklab, var(--map-device), var(--map-device-words) 10%);
   }
 }
 

@@ -60,6 +60,7 @@ const AREAS = ["Sidebar", "Viewer", "Chat", "Tools"] as const
 const TABS = [
   { value: "general", label: "General", areas: AREAS },
   { value: "pcb", label: "PCB", areas: PCB_AREAS },
+  { value: "map", label: "Project Map", areas: ["Project Map"] },
   { value: "settings", label: "Settings", areas: ["Settings"] },
 ] as const
 type Tab = (typeof TABS)[number]["value"]
@@ -675,6 +676,7 @@ export function ThemeCreator({
                   }
                 : null
             }
+            map={tab === "map"}
             settings={tab === "settings"}
             picked={part}
             onPick={(name) => {
