@@ -12,6 +12,8 @@ import { Input } from "@/components/ui/input"
  * A secret a firmware reads, asked for by the agent: a box to paste it in, which the app
  * keeps, encrypted on this computer, and sends to the board over USB. What is put in goes
  * to the app alone: the agent hears only that it was kept, and it is never shown again.
+ * What the agent wrote of it (`about`) is shown with what the app says itself, which no
+ * agent can change: what a secret is for, and what the app does with it.
  */
 export function SecretCard({
   item,
@@ -70,6 +72,16 @@ export function SecretCard({
         <span className="text-xs text-muted-foreground">
           {item.name} · {scope}
         </span>
+        <span className="text-xs text-muted-foreground">
+          {item.readBy?.length
+            ? `Read by ${item.readBy.join(", ")}.`
+            : "No code of the firmware reads it yet."}
+        </span>
+        {/* (said by the app, whatever the agent asked: what it is put in for) */}
+        <span className="text-xs text-muted-foreground">
+          Only what this firmware needs, such as a Wi-Fi password or a device's
+          key. Never a password to one of your accounts.
+        </span>
       </div>
       <div className="relative">
         <Input
@@ -102,8 +114,9 @@ export function SecretCard({
       </div>
       {wrong && <div className="text-xs text-destructive">{wrong}</div>}
       <div className="text-xs text-muted-foreground">
-        Kept encrypted on this computer and sent to the board over USB. Your
-        agent never sees it.
+        Kept encrypted on this computer and sent only to the board, over USB.
+        The app never shows it to your agent, but your agent writes the code
+        that uses it.
       </div>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" type="submit" disabled={sending || !value}>

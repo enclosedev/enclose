@@ -1057,13 +1057,35 @@ export const MAIN_LINES = 60;
 const ALLOW = /enclose:\s*allow\s+([a-z-]+)(?:\s*[:—–-]\s*(.*))?/;
 
 /**
+ * The chip's own debug log turned up in platformio.ini, which says what the Wi-Fi and the
+ * network are sent (a password, a header) as it is, out of reach of the library's
+ * [secret].
+ */
+const VERBOSE_LOG =
+  /(?:\b|-D)(?:CORE_DEBUG_LEVEL\s*=\s*[45]\b|ARDUHAL_LOG_LEVEL_(?:DEBUG|VERBOSE)\b|LOG_LOCAL_LEVEL\s*=\s*ESP_LOG_(?:DEBUG|VERBOSE)\b|(?:CONFIG_)?LOG_DEFAULT_LEVEL_(?:DEBUG|VERBOSE)\b)/;
+
+/**
  * Where a firmware's own code is not as the pattern has it: each problem's rule, file,
  * line and what to do; and the lines let off a rule, with why. `files` are the firmware's
- * own code (isOwnCode) with what each says; `tests` the folders in its test/.
+ * own code (isOwnCode) with what each says; `tests` the folders in its test/; `ini` what
+ * its platformio.ini says.
  */
-export function patternProblems(files, tests) {
+export function patternProblems(files, tests, ini = "") {
   const problems = [];
   const allowed = [];
+  if (files.some(({ text }) => secretsOf(text).length > 0)) {
+    const lines = ini.split("\n");
+    const at = lines.findIndex(
+      (line) => !/^\s*[;#]/.test(line) && VERBOSE_LOG.test(line),
+    );
+    if (at >= 0)
+      problems.push({
+        rule: "secret-debug",
+        file: "platformio.ini",
+        line: at + 1,
+        says: "the chip's own debug log is turned up, and it says what the Wi-Fi and the network are sent (a password, a header) as it is, past the library's [secret]: the firmware reads secrets, so keep it at warnings (CORE_DEBUG_LEVEL=2) or below",
+      });
+  }
   for (const { file, text } of files) {
     const name = path.posix.basename(file);
     if (!/^[a-z0-9_]+\.[a-z]+$/.test(name))
@@ -1085,6 +1107,23 @@ export function patternProblems(files, tests) {
           file,
           line: at + 1,
           says: `${found[1]} is compiled into every build, and every copy of one: read each secret with enclose::secret("NAME") instead, which the app sends to the board (kit/firmware.md, Secrets), and take ${found[1]} away`,
+        });
+      // (how long one is may be said: strlen of it)
+      const shown = line.replace(
+        /\bstrlen\s*\(\s*enclose::secret\s*\([^)]*\)\s*\)/g,
+        "",
+      );
+      if (
+        /\benclose::secret\s*\(/.test(shown) &&
+        /\b(Serial\d?\s*\.\s*(print|println|printf|write)|printf|puts|ENCLOSE_(ERROR|WARN|INFO|DEBUG)|ESP_LOG[EWIDV]|log_[ewidv])\s*\(/.test(
+          shown,
+        )
+      )
+        problems.push({
+          rule: "secret-shown",
+          file,
+          line: at + 1,
+          says: "a secret read straight into a print or the log: a secret's value is never shown; say only whether it is there, or how long it is",
         });
       for (const name of secretsOf(line))
         if (!SECRET_NAME.test(name))
@@ -1881,7 +1920,11 @@ async function build(
     unpinned,
     pattern: (() => {
       const own = ownCode(dir);
-      return patternProblems(own.files, own.tests).problems.length;
+      return patternProblems(
+        own.files,
+        own.tests,
+        readText(path.join(dir, "platformio.ini")),
+      ).problems.length;
     })(),
     pins: pins.ok ? pins.map.pins.length : null,
     files:
@@ -2278,7 +2321,11 @@ async function main(args) {
       const env = option(rest, "env") || config.env;
       writeOwn(dir);
       const own = ownCode(dir);
-      const pattern = patternProblems(own.files, own.tests);
+      const pattern = patternProblems(
+        own.files,
+        own.tests,
+        readText(path.join(dir, "platformio.ini")),
+      );
       const notFormatted = await unformatted(dir);
       const ran = await pio(
         dir,

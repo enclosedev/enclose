@@ -3,8 +3,9 @@
 // Keychain on a Mac, the keyring on Linux, DPAPI on Windows), in one file of the app's
 // that only its user may read; a machine with nowhere safe to keep them keeps none. What
 // is sent goes to the board over its serial port, a line at a time, through a script run
-// with the Python the firmware's script set up, and is read off stdin, never off its
-// command line, which anything on the machine may see.
+// with the Python the firmware's script set up (isolated: -I), and is read off stdin,
+// never off its command line, which anything on the machine may see; only to a board
+// plugged in over USB, and only once it says it runs the firmware they are for.
 import { spawn } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
@@ -26,6 +27,12 @@ import type { Vault } from "./settings"
 const FORMAT = 1
 
 type Kept = KeptSecret & { project: string; sealed: string }
+/**
+ * One the user took away: taken off each board of the firmware it is sent to (or the one
+ * board, for its own), until one of its name is kept again. Only these are ever erased
+ * from a board: one the app merely does not have is left where it is.
+ */
+type Removed = KeptSecret & { project: string }
 
 /** What a firmware is called, as the store has it: the name of its folder. */
 const FIRMWARE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
@@ -36,6 +43,7 @@ export const NO_KEEPING =
 
 export class Secrets {
   private kept: Kept[] | null = null
+  private removed: Removed[] = []
   private readonly file: string
   private readonly vault: Vault | null
 
@@ -58,27 +66,33 @@ export class Secrets {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT")
         setAside(this.file)
     }
-    const list = (read as { kept?: unknown } | null)?.kept
-    this.kept = Array.isArray(list)
-      ? list.filter(
-          (one): one is Kept =>
-            typeof one === "object" &&
-            one !== null &&
-            typeof one.project === "string" &&
-            typeof one.firmware === "string" &&
-            typeof one.name === "string" &&
-            (one.board === null || typeof one.board === "string") &&
-            typeof one.sealed === "string" &&
-            typeof one.at === "number"
-        )
-      : []
+    const file = read as { kept?: unknown; removed?: unknown } | null
+    const listed = (list: unknown) =>
+      Array.isArray(list)
+        ? list.filter(
+            (one): one is Removed =>
+              typeof one === "object" &&
+              one !== null &&
+              typeof one.project === "string" &&
+              typeof one.firmware === "string" &&
+              FIRMWARE.test(one.firmware) &&
+              typeof one.name === "string" &&
+              secretNameProblem(one.name) === null &&
+              (one.board === null || typeof one.board === "string") &&
+              typeof one.at === "number"
+          )
+        : []
+    this.removed = listed(file?.removed)
+    this.kept = listed(file?.kept).filter(
+      (one): one is Kept => typeof (one as Kept).sealed === "string"
+    )
     return this.kept
   }
 
   private write() {
     writeWhole(
       this.file,
-      `${JSON.stringify({ format: FORMAT, kept: this.all() }, null, 1)}\n`,
+      `${JSON.stringify({ format: FORMAT, kept: this.all(), removed: this.removed }, null, 1)}\n`,
       0o600
     )
   }
@@ -112,6 +126,9 @@ export class Secrets {
       throw new Error(
         `A firmware has ${MOST_SECRETS} secrets at most: a board keeps no more.`
       )
+    this.removed = this.removed.filter(
+      (one) => !same(one, project, firmware, name, board)
+    )
     this.kept = [
       ...others,
       {
@@ -126,12 +143,16 @@ export class Secrets {
     this.write()
   }
 
-  /** Take a secret away: whether there was one. */
+  /**
+   * Take a secret away: whether there was one. It is taken off the boards it was sent to
+   * as they are next sent theirs.
+   */
   remove(
     project: string,
     firmware: string,
     name: string,
-    board: string | null
+    board: string | null,
+    now = Date.now()
   ): boolean {
     const before = this.all()
     const after = before.filter(
@@ -139,17 +160,50 @@ export class Secrets {
     )
     if (after.length === before.length) return false
     this.kept = after
+    this.removed = [
+      ...this.removed.filter(
+        (one) => !same(one, project, firmware, name, board)
+      ),
+      { project, firmware, name, board, at: now },
+    ]
     this.write()
     return true
   }
 
-  /** Every secret of a project's, gone with it. */
+  /** Every secret of a project's, gone with it (what its boards keep is left on them). */
   forget(project: string) {
     const before = this.all()
     const after = before.filter((one) => one.project !== project)
-    if (after.length === before.length) return
+    const removed = this.removed.filter((one) => one.project !== project)
+    if (
+      after.length === before.length &&
+      removed.length === this.removed.length
+    )
+      return
     this.kept = after
+    this.removed = removed
     this.write()
+  }
+
+  /** The names the user took away of a firmware's, for a board (its USB serial number). */
+  removedFor(
+    project: string,
+    firmware: string,
+    board: string | null
+  ): string[] {
+    this.all()
+    return [
+      ...new Set(
+        this.removed
+          .filter(
+            (one) =>
+              one.project === project &&
+              one.firmware === firmware &&
+              (one.board === null || one.board === board)
+          )
+          .map((one) => one.name)
+      ),
+    ]
   }
 
   /** What is kept for a project, by name: never a value. */
@@ -167,6 +221,23 @@ export class Secrets {
           a.name.localeCompare(b.name) ||
           (a.board ?? "").localeCompare(b.board ?? "")
       )
+  }
+
+  /**
+   * Every value kept for a firmware, its boards' own among them: what is put out of what
+   * its boards say before it is shown (see redactSecrets). None where none can be read.
+   */
+  everyValue(project: string, firmware: string): string[] {
+    if (!this.vault) return []
+    const values: string[] = []
+    for (const one of this.all())
+      if (one.project === project && one.firmware === firmware)
+        try {
+          values.push(this.vault.unseal(one.sealed))
+        } catch {
+          // (sealed on another machine, or under another key: nothing to put out)
+        }
+    return values
   }
 
   /**
@@ -193,7 +264,7 @@ export class Secrets {
 }
 
 const same = (
-  one: Kept,
+  one: Removed,
   project: string,
   firmware: string,
   name: string,
@@ -217,7 +288,6 @@ export type SecretLink = {
 /** What sending a board its secrets came to: each name, by what was done with it. */
 export type SecretsSent = {
   set: string[]
-  same: string[]
   erased: string[]
   /** the board restarted, to read what changed */
   restarted: boolean
@@ -228,27 +298,31 @@ const ANSWER_MS = 3000
 const LISTENING_MS = 12_000
 
 /**
- * Give a board the secrets it is to have (`wanted`, each name's value): those it has
- * already, by their hashes, are left as they are; those that differ are set; those the
- * app no longer keeps are taken off it. Then it restarts, where anything changed.
+ * Give a board of `firmware` the secrets it is to have (`wanted`, each name's value),
+ * which it writes where they differ from what it keeps; and take off it those the user
+ * took away (`removed`). Then it restarts, where anything changed. Nothing is sent to a
+ * board that does not say it runs `firmware`.
  */
 export async function sendSecrets(
   link: SecretLink,
-  wanted: Record<string, string>
+  firmware: string,
+  wanted: Record<string, string>,
+  removed: string[] = []
 ): Promise<SecretsSent> {
   // asked what it has again every second or so, until it says: one just written to is
   // still starting
-  const had: Record<string, string> = {}
-  let listed = false
+  const had = new Set<string>()
+  let listed: Extract<SecretAnswer, { kind: "listed" }> | null = null
   const began = Date.now()
   while (!listed && Date.now() - began < LISTENING_MS) {
+    had.clear()
     link.send("enclose-secret list")
     for (;;) {
       const answer = await link.next(1200)
       if (!answer) break
-      if (answer.kind === "has") had[answer.name] = answer.hash
+      if (answer.kind === "has") had.add(answer.name)
       else if (answer.kind === "listed") {
-        listed = true
+        listed = answer
         break
       } else if (answer.kind === "no") throw new Error(refused(answer.why))
     }
@@ -256,6 +330,14 @@ export async function sendSecrets(
   if (!listed)
     throw new Error(
       "The board did not answer about secrets: it runs firmware built on Enclose's library before 1.3.0, which has none (status says which it is on). Ask the user, with a question of its own, whether to move the firmware on to the app's library, which a build and a flash do; on a yes, do that and send them again."
+    )
+  if (listed.firmware === null)
+    throw new Error(
+      "The board did not say which firmware it runs: it was built on Enclose's library before 1.3.0 was out. Nothing was sent. Ask the user, with a question of its own, whether to build and flash it on the app's library; on a yes, do that and send them again."
+    )
+  if (listed.firmware !== firmware)
+    throw new Error(
+      `The board runs ${listed.firmware}, not ${firmware}: nothing was sent to it. Send a firmware's secrets only to a board it is flashed on.`
     )
 
   const told = async (line: string, wanted: SecretAnswer["kind"][]) => {
@@ -272,7 +354,7 @@ export async function sendSecrets(
       if (wanted.includes(answer.kind)) return answer
     }
   }
-  const plan = secretsPlan(had, wanted)
+  const plan = secretsPlan([...had], wanted, removed)
   for (const name of plan.set) {
     await told(`enclose-secret set ${name}`, ["ok"])
     for (const chunk of secretChunks(wanted[name]))
@@ -284,7 +366,6 @@ export async function sendSecrets(
   const done = await told("enclose-secret done", ["restarting", "unchanged"])
   return {
     set: plan.set,
-    same: plan.same,
     erased: plan.erase,
     restarted: done.kind === "restarting",
   }
@@ -308,11 +389,31 @@ def say(what):
     sys.stdout.write(json.dumps(what) + "\\n")
     sys.stdout.flush()
 
+# only a board plugged in over USB, as the system lists it, by its own name: never a
+# Bluetooth port, a file, nor a port made up by a program
+NOT_USB = "it is not a board plugged in over USB (devices lists the ones that are)"
+
+def listed():
+    try:
+        from serial.tools import list_ports
+        for one in list_ports.comports():
+            if one.device == port and one.vid is not None:
+                return one
+    except Exception:
+        pass
+    return None
+
 s = None
+usb = None
 error = None
 end = time.time() + 10
 # (kept at for a while: a board just written to is off USB as it restarts)
 while time.time() < end:
+    usb = listed()
+    if usb is None:
+        error = NOT_USB
+        time.sleep(0.3)
+        continue
     s = serial.Serial()
     s.port = port
     s.baudrate = baud
@@ -332,15 +433,7 @@ while time.time() < end:
 if s is None:
     say({"error": error or "the port could not be opened"})
     sys.exit(1)
-serial_number = None
-try:
-    from serial.tools import list_ports
-    for one in list_ports.comports():
-        if one.device == port:
-            serial_number = one.serial_number
-except Exception:
-    pass
-say({"open": True, "serial": serial_number})
+say({"open": True, "serial": usb.serial_number})
 
 def hear():
     kept = b""
@@ -385,7 +478,9 @@ export function openLink(
   return new Promise((resolve, reject) => {
     let child: ReturnType<typeof spawn>
     try {
-      child = spawn(python, ["-u", "-c", RELAY, port, String(baud)], {
+      // (-I: none of Python's settings from the environment, nor modules from where
+      // it is run)
+      child = spawn(python, ["-I", "-u", "-c", RELAY, port, String(baud)], {
         stdio: ["pipe", "pipe", "ignore"],
         windowsHide: true,
       })
@@ -442,8 +537,7 @@ export function openLink(
         }
         if (said.open && !opened) {
           opened = true
-          link.serial =
-            typeof said.serial === "string" && said.serial ? said.serial : null
+          link.serial = ownSerial(said.serial)
           resolve(link)
         } else if (typeof said.error === "string")
           reject(
@@ -475,8 +569,16 @@ export function openLink(
 const CODE = /\.(c|cc|cpp|cxx|h|hh|hpp|ino)$/i
 
 /** The secrets a firmware's own code reads (not Enclose's library), by name. */
-export function secretsRead(firmwareDir: string): string[] {
-  const texts: string[] = []
+export const secretsRead = (firmwareDir: string): string[] => [
+  ...secretReaders(firmwareDir).keys(),
+]
+
+/**
+ * The secrets a firmware's own code reads, each with the files that read it, within the
+ * firmware's folder: what the user is shown as they are asked for one.
+ */
+export function secretReaders(firmwareDir: string): Map<string, string[]> {
+  const readers = new Map<string, string[]>()
   let bytes = 0
   const walk = (dir: string, depth: number) => {
     let entries: fs.Dirent[]
@@ -494,7 +596,9 @@ export function secretsRead(firmwareDir: string): string[] {
         try {
           const text = fs.readFileSync(at, "utf8")
           bytes += text.length
-          texts.push(text)
+          const file = path.relative(firmwareDir, at).split(path.sep).join("/")
+          for (const name of secretsInCode([text]))
+            readers.set(name, [...(readers.get(name) ?? []), file])
         } catch {
           // (gone meanwhile)
         }
@@ -505,7 +609,26 @@ export function secretsRead(firmwareDir: string): string[] {
     walk(path.join(firmwareDir, folder), 0)
   // (lib/enclose is Enclose's own: depth 1 under lib is each library's folder)
   walk(path.join(firmwareDir, "lib"), 1)
-  return secretsInCode(texts)
+  return new Map(
+    [...readers]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([name, files]) => [name, files.sort()])
+  )
+}
+
+/**
+ * A USB serial number, where it is a board's own: null where there is none, or where it
+ * is one a USB chip gives every board it is on (0001, 1234567890), which would let a
+ * secret kept for one board go to others.
+ */
+export function ownSerial(serial: unknown): string | null {
+  if (typeof serial !== "string") return null
+  const said = serial.trim()
+  if (said.length < 6) return null
+  if (/^(.)\1*$/.test(said)) return null
+  if (/^0*123456789?0?$/.test(said) || /^(0123456789|1234567890)/.test(said))
+    return null
+  return said
 }
 
 /** The board on a port, as its system lists it: its USB serial number, where it has one. */
@@ -523,7 +646,7 @@ print(json.dumps(found))
     let out = ""
     let child: ReturnType<typeof spawn>
     try {
-      child = spawn(python, ["-c", script, port], {
+      child = spawn(python, ["-I", "-c", script, port], {
         stdio: ["ignore", "pipe", "ignore"],
         windowsHide: true,
       })
@@ -546,9 +669,7 @@ print(json.dumps(found))
         return reject(
           new Error(`Nothing is plugged in on ${port}: devices lists what is.`)
         )
-      resolve(
-        typeof found.serial === "string" && found.serial ? found.serial : null
-      )
+      resolve(ownSerial(found.serial))
     })
   })
 }
@@ -564,6 +685,8 @@ export const serialLabel = (serial: string) =>
 /** What an agent's tools have of a project's firmware secrets (see firmwareTools). */
 export type FirmwareSecrets = {
   unavailable(): string | null
+  /** the files of a firmware's code that read a secret, within its folder */
+  readers(firmwareDir: string, name: string): string[]
   /** the board on a port: what the user knows it by, and its USB serial number */
   board(port: string): Promise<{ label: string; serial: string | null }>
   keep(
@@ -600,6 +723,7 @@ export function firmwareSecrets(
   }
   return {
     unavailable: () => store.unavailable(),
+    readers: (firmwareDir, name) => secretReaders(firmwareDir).get(name) ?? [],
     board: async (port) => ({
       label: portLabel(port),
       serial: await serialOf(needPython(), port),
@@ -644,7 +768,9 @@ export function firmwareSecrets(
       try {
         sent = await sendSecrets(
           opened,
-          store.values(projectId, firmware, opened.serial)
+          firmware,
+          store.values(projectId, firmware, opened.serial),
+          store.removedFor(projectId, firmware, opened.serial)
         )
       } finally {
         opened.close()
@@ -656,16 +782,13 @@ export function firmwareSecrets(
       const list = (names: string[]) => names.join(", ")
       return [
         `Sent ${firmware}'s secrets to the board on ${port}.`,
-        ...(sent.set.length ? [`Set: ${list(sent.set)}.`] : []),
-        ...(sent.same.length ? [`It had already: ${list(sent.same)}.`] : []),
+        ...(sent.set.length ? [`Sent: ${list(sent.set)}.`] : []),
         ...(sent.erased.length
-          ? [
-              `Taken off it, as the app keeps them no longer: ${list(sent.erased)}.`,
-            ]
+          ? [`Taken off it, as the user took them away: ${list(sent.erased)}.`]
           : []),
         sent.restarted
-          ? "It restarts now, to read them: wait for it before you watch what it says."
-          : "Nothing changed on it.",
+          ? "Something changed on it, so it restarts now to read them: wait for it before you watch what it says."
+          : "It had them all already: nothing changed on it.",
         ...(missing.length
           ? [
               `None is kept yet for ${list(missing)}, which its code reads: ask the user for each with ask_secret, then send them again.`,

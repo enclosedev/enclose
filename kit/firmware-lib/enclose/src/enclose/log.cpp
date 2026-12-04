@@ -4,6 +4,7 @@
 #include <stdio.h>
 
 #include "enclose/platform.h"
+#include "enclose/secret.h"
 
 namespace enclose {
 
@@ -19,6 +20,8 @@ void log(Level level, const char* tag, const char* format, ...) {
   va_start(args, format);
   vsnprintf(line + at, sizeof line - at, format, args);
   va_end(args);
+  // (a secret the code put in the log by mistake is not said there: see secret.h)
+  detail::redact(line, sizeof line);
   platform::write(line);
 }
 

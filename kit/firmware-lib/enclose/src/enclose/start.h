@@ -22,6 +22,8 @@ void start(uint32_t baud = 115200);
 
 /** Say what the board runs, in the line the app reads. */
 void hello();
+/** What the firmware is called (talk-speaker), as it was built. */
+const char* firmwareName();
 /**
  * A byte read from the serial port: answers with hello() at the end of "enclose?", and
  * runs a command at the end of a line that names one (see command.h).

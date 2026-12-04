@@ -11,6 +11,7 @@ import {
   protocol,
   safeStorage,
   shell,
+  clipboard,
 } from "electron"
 import electronUpdater from "electron-updater"
 
@@ -164,6 +165,7 @@ import {
   type Referenced,
 } from "./threads"
 import { firmwareSecrets, Secrets } from "./secrets"
+import { redactSecrets } from "../shared/secrets-format"
 import {
   listThemes,
   readDefaults,
@@ -1576,15 +1578,29 @@ function wire() {
     if (!project) return
     // What has been said about it goes with it, and cannot be had back: that is asked
     // about first. (A run with nobody at it has nobody to ask.)
+    // (and so are the secrets kept for its firmware, which the folder never had)
     const said = threads.count(project.id)
-    if (said > 0 && win && !CAPTURE) {
+    const kept = secrets.list(project.id).length
+    if ((said > 0 || kept > 0) && win && !CAPTURE) {
       const { name } = project
+      const gone = [
+        ...(said > 0
+          ? [said === 1 ? "its conversation" : `its ${said} conversations`]
+          : []),
+        ...(kept > 0
+          ? [
+              kept === 1
+                ? "the secret kept for its firmware"
+                : `the ${kept} secrets kept for its firmware`,
+            ]
+          : []),
+      ].join(" and ")
       const { response } = await dialog.showMessageBox(win, {
         type: "warning",
         message: `Remove “${name}” from Enclose?`,
-        detail: `${
-          said === 1 ? "Its conversation" : `Its ${said} conversations`
-        } will be forgotten. The folder stays where it is, with everything in it.`,
+        detail: `${gone[0].toUpperCase()}${gone.slice(1)} will be forgotten${
+          kept > 0 ? " (boards keep what was sent to them)" : ""
+        }. The folder stays where it is, with everything in it.`,
         buttons: ["Remove", "Cancel"],
         defaultId: 0,
         cancelId: 1,
@@ -1779,7 +1795,22 @@ function wire() {
   const bench: Bench = new Bench({
     may: () => !threads.inTurn(),
     asking: (port): boolean => devices.isAsking(port),
-    tell: (key, run, lines) => send(CHANNEL.benchLines, key, run, lines),
+    // (a secret the board says is never shown, nor put with a message: see secrets.ts)
+    tell: (key, run, lines) => {
+      const [project = "", firmware = ""] = key.split("\n")
+      const values = secrets.everyValue(project, firmware)
+      send(
+        CHANNEL.benchLines,
+        key,
+        run,
+        values.length
+          ? lines.map((line) => ({
+              ...line,
+              text: redactSecrets(line.text, values),
+            }))
+          : lines
+      )
+    },
     ended: (key, run, end) => send(CHANNEL.benchEnded, key, run, end),
     trustFile: path.join(app.getPath("userData"), "bench-allowed.json"),
   })
@@ -2552,11 +2583,23 @@ function wire() {
 
   ipcMain.handle(
     CHANNEL.threadKeepSecret,
-    (_, id: string, itemId: string, value: unknown) => {
+    async (_, id: string, itemId: string, value: unknown) => {
       if (typeof value !== "string")
         return { ok: false, why: "There is nothing in it." }
       const kept = threads.keepSecret(String(id), String(itemId), value)
-      if (kept.ok) analytics?.record("firmware secret kept")
+      if (kept.ok) {
+        analytics?.record("firmware secret kept")
+        // (not left where it was copied from, for anything on the machine to read: an
+        // agent's command among them; nor, on Linux, where it was selected)
+        for (const board of [clipboard, clipboard.selection])
+          if (board)
+            await board
+              .readText()
+              .then((text) =>
+                text.trim() === value.trim() ? board.clear() : undefined
+              )
+              .catch(() => {})
+      }
       return kept
     }
   )

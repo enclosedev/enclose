@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  redactSecrets,
   secretAnswerOf,
   secretChunks,
-  secretHash,
   secretNameProblem,
   secretsInCode,
   secretsPlan,
@@ -11,13 +11,6 @@ import {
 } from "./secrets-format"
 
 describe("secrets", () => {
-  it("hashes a value as the board does", () => {
-    // (the same as the library's own tests: FNV-1a, 32 bits)
-    expect(secretHash("")).toBe("811c9dc5")
-    expect(secretHash("a")).toBe("e40c292c")
-    expect(secretHash("é")).not.toBe(secretHash("e"))
-  })
-
   it("takes a name as the board does", () => {
     expect(secretNameProblem("WIFI_PASSWORD")).toBeNull()
     expect(secretNameProblem("K")).toBeNull()
@@ -52,15 +45,48 @@ describe("secrets", () => {
     ).toEqual(["WIFI_PASSWORD", "WIFI_SSID"])
   })
 
+  it("puts secrets out of what a board says", () => {
+    expect(
+      redactSecrets("joining home with hunter2!, hunter2! again", [
+        "hunter2!",
+        "abc",
+      ])
+    ).toBe("joining home with [secret], [secret] again")
+    // (the longer first, where one holds another)
+    expect(redactSecrets("key-12345678", ["12345678", "key-12345678"])).toBe(
+      "[secret]"
+    )
+    // (a key over lines, said a line at a time; one pasted with a space after it)
+    const key =
+      "-----BEGIN KEY-----\nMIIBVgIBADANBgkq\nhkiG9w0=\n-----END KEY-----"
+    expect(redactSecrets("key line: MIIBVgIBADANBgkq", [key])).toBe(
+      "key line: [secret]"
+    )
+    expect(redactSecrets("hkiG9w0= then", [key])).toBe("[secret] then")
+    expect(redactSecrets("joined with hunter22", ["hunter22 "])).toBe(
+      "joined with [secret]"
+    )
+  })
+
   it("reads what the board answers", () => {
-    expect(secretAnswerOf("enclose-secret has WIFI_SSID 0a1b2c3d\r")).toEqual({
+    expect(secretAnswerOf("enclose-secret has WIFI_SSID\r")).toEqual({
       kind: "has",
       name: "WIFI_SSID",
-      hash: "0a1b2c3d",
+    })
+    // (as a board said it before 1.3.0 was out: the hash let go)
+    expect(secretAnswerOf("enclose-secret has WIFI_SSID 0a1b2c3d")).toEqual({
+      kind: "has",
+      name: "WIFI_SSID",
+    })
+    expect(secretAnswerOf("enclose-secret listed 2 talk-speaker")).toEqual({
+      kind: "listed",
+      count: 2,
+      firmware: "talk-speaker",
     })
     expect(secretAnswerOf("enclose-secret listed 2")).toEqual({
       kind: "listed",
       count: 2,
+      firmware: null,
     })
     expect(secretAnswerOf("enclose-secret ok")).toEqual({ kind: "ok" })
     expect(secretAnswerOf("enclose-secret no that is not hex")).toEqual({
@@ -74,20 +100,18 @@ describe("secrets", () => {
     expect(secretAnswerOf("enclose-secret has wifi 0a1b2c3d")).toBeNull()
   })
 
-  it("sends only what differs, and takes away what is not kept", () => {
+  it("sends all that is kept, and takes away only what the user did", () => {
     expect(
       secretsPlan(
-        {
-          WIFI_SSID: secretHash("home"),
-          OLD_KEY: "00000000",
-          TOKEN: "ffffffff",
-        },
-        { WIFI_SSID: "home", TOKEN: "new", API_KEY: "k" }
+        ["WIFI_SSID", "OLD_KEY", "TOKEN", "UNKNOWN"],
+        { WIFI_SSID: "home", TOKEN: "new", API_KEY: "k" },
+        ["OLD_KEY", "TOKEN"]
       )
     ).toEqual({
-      set: ["API_KEY", "TOKEN"],
-      same: ["WIFI_SSID"],
+      set: ["API_KEY", "TOKEN", "WIFI_SSID"],
       erase: ["OLD_KEY"],
     })
+    // (with nothing kept at all, as when the file is lost, nothing is taken off)
+    expect(secretsPlan(["WIFI_SSID"], {}, [])).toEqual({ set: [], erase: [] })
   })
 })

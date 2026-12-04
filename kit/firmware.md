@@ -300,6 +300,8 @@ passes. It finds:
 | `file-name` | a file not named in lower case with underscores |
 | `secret-in-code` | a `secrets.h` included: a secret compiled in (see Secrets) |
 | `secret-name` | `enclose::secret` with a name the board does not take |
+| `secret-shown` | a secret read straight into a print or the log |
+| `secret-debug` | the chip's own debug log turned up (`CORE_DEBUG_LEVEL=4`) in a firmware that reads secrets |
 
 Where a line has to do one of these (a codec that needs 5 ms to wake, once, in `begin()`),
 let it off with why, in a comment on it or the line above. `check` lists each one let
@@ -386,12 +388,27 @@ if (!*password) return false;   // not sent yet: the log says so, once; begin() 
   for the board plugged in there alone (a key of that device's own), which is sent to it
   in place of the firmware's.
 - Send them to the board with the `send_secrets` tool right after each `flash` (it says
-  which the code reads), and whenever one is kept or changed. Only what changed is sent;
-  those the app no longer keeps are taken off the board; and the board restarts to read
-  them, so wait for it before you `monitor`. They stay on the board across restarts and
-  reflashes, apart from its settings.
+  which the code reads), and whenever one is kept or changed. Only what changed is written;
+  only those the user removed in the app are taken off the board; and the board restarts
+  to read them, so wait for it before you `monitor`. They stay on the board across
+  restarts and reflashes, apart from its settings. The app sends them only to a board
+  plugged in over USB that says it runs this firmware (built on the library of 1.3.0 or
+  later): to any other, it sends nothing and says why.
 - Where the user gives one in a message all the same, write it nowhere: ask for it with
   `ask_secret`, and say why.
+- A secret's value is never yours to see. Never write code that prints, logs or shows
+  one, or sends it anywhere but where it is for (the Wi-Fi password to the Wi-Fi, a key
+  to its own service, over TLS): say only whether it is there, or how long it is. The
+  library puts `[secret]` in a log line in place of one, and the Test card does the same,
+  but a `Serial.print` of one is said as it is: `check` finds one read straight into a
+  print. So is what the chip's own debug log says (the Wi-Fi's, an HTTP client's): keep
+  `CORE_DEBUG_LEVEL` at 2 or below in a firmware that reads secrets (`check` finds one
+  turned up). Never read one any other way: not off the board's flash (`esptool read_flash`),
+  the app's secrets file, the system's keychain or keyring, or the clipboard.
+- A board keeps its secrets in its flash, unencrypted: anyone with the board in hand can
+  read them, unless its flash is encrypted. Say so where the user asks how safe they are,
+  and never turn on flash encryption or secure boot unasked: they burn the chip's eFuses,
+  which cannot be undone.
 - A firmware that kept them in an `include/secrets.h` before: read each with
   `enclose::secret` instead, ask the user for them, and take `secrets.h` away (`check`
   finds it).

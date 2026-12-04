@@ -13,14 +13,21 @@
 // How the app sends them, a line at a time on the serial port, each answered with a line
 // that begins "enclose-secret " (never with a value):
 //
-//   enclose-secret list          has NAME 1a2b3c4d ... then listed <count>
+//   enclose-secret list          has NAME, a line each, then listed <count> <firmware>
 //   enclose-secret set NAME      ok: a value for NAME begins
 //   enclose-secret add 6869...   ok: up to 32 bytes of it, in hex
 //   enclose-secret keep          ok: kept, in place of what was
 //   enclose-secret erase NAME    ok
 //   enclose-secret done          restarting, where something changed; unchanged, where not
 //
-// and "no <why>" where it cannot. The hash is FNV-1a (32 bits) of the value.
+// and "no <why>" where it cannot. Nothing it answers says anything of a value, not even
+// a hash of it, which a short password could be found from: the app sends them all
+// each time, and only one that differs from what is kept is written.
+//
+// A secret is kept in the chip's flash, where anyone who has the board in hand can read
+// it unless the chip's flash is encrypted. A secret read here is never said in the log:
+// a line of it that has one in it says [secret] in its place. Never print one, nor send
+// it anywhere but where it is for (the Wi-Fi password to the Wi-Fi).
 #pragma once
 
 #include <stddef.h>
@@ -44,10 +51,11 @@ const char* secret(const char* name);
 void secretLine(const char* line);
 
 namespace detail {
-uint32_t fnv1a(const char* text);
 bool secretName(const char* name, size_t length);
 /** Every secret read, and one being sent, let go: for the tests, on this computer. */
 void forgetSecrets();
+/** A line of the log with each secret read put out of it: [secret] in its place. */
+void redact(char* line, size_t size);
 }  // namespace detail
 
 }  // namespace enclose

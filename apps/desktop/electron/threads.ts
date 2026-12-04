@@ -933,6 +933,7 @@ export function programming(
       ? `- Each time you work on a firmware, begin with node "${script}" status. Where it says the firmware is behind the app's Enclose library, ask the user with AskUserQuestion whether to move it on, saying in a few words what the newer library brings them (status says): a build, and a flash on their yes. Ask once in a conversation, and never only in your reply, where it is easily passed over.`
       : `- Each time you work on a firmware, begin with node "${script}" status. Where it says the firmware is behind the app's Enclose library, say so in a line of its own at the top of your reply, with what the newer library brings, and ask whether to move it on: a build, and a flash on their yes.`,
     `- A firmware never has a secret in its code or its files (a Wi-Fi password, an API key, a device's own key), nor one in your reply: it reads each with enclose::secret("NAME"), as the reference's Secrets says. Ask the user for one with ${tool(FIRMWARE, "ask_secret")} when the firmware first needs it (${tool(FIRMWARE, "secrets")} says which are kept), never in plain text, and send them to the board with ${tool(FIRMWARE, "send_secrets")} each time you flash it. Where the user pastes one in a message all the same, put it nowhere: ask them for it again with ${tool(FIRMWARE, "ask_secret")}, and say why.`,
+    "- A secret's value is the user's alone, and never yours to see: never write code that prints it, logs it, shows it, or sends it anywhere but where it is for (the Wi-Fi password to the Wi-Fi, a key to its own service, over TLS); say only whether one is there, or how long it is. Never read it by another way: not off the board's flash or its NVS (esptool read_flash and the like), the app's secrets file, the system's keychain or keyring, or the clipboard. Ask for a secret only as the firmware needs it, by a name that says what it is for, and never one for anything else.",
     `- A firmware's tests for the board are part of it: a file each in ${FIRMWARE_FOLDER}/<name>/bench/, which the user runs from the Test card beside the board on the project map, to try each thing the firmware drives (a button, the LED, the speaker, Wi-Fi) and see what the board says. Write them as you build or port a firmware, for each thing it drives, and whenever the user asks for one, as the reference's Tests for the board says: what a test may do, the commands the board answers, and how to try one with node "${script}" bench.`,
     `- Where the firmware finds that the board needs changing (a pin that decides how the chip starts, a pull-up missing, a level that does not match), change nothing on the board for it: raise it as a flag (node "${script}" flag <name> add), which the user sees as a card of a few words and decides on, and get round it in firmware meanwhile where that can be done. Say each in the reply in one line. What the user has decided of a flag, carry out the next time you work on that firmware, and mark it done.`,
     '- A firmware always has a version, its own, apart from the project\'s versions in the app, which the user sees on the project map. Its first release is 0.0.1: make it as soon as the firmware builds, its tests pass and check passes (a port: once it does what it did before), without being asked. What is changed after a release is its draft, the next version in the making ("v1.0.1 draft" on the map), while the release stays as it was kept. Release a draft when a change worth a version is done and works (something new it does, a fix that matters, a new board revision), or when the user asks: never for each step of getting there. Where the user names the version ("call it 1.0.0"), release that; otherwise the reference says how its number is chosen and what goes in its changelog.',
@@ -2381,7 +2382,7 @@ export class Threads {
     }
     return firmwareTools({
       ask: async ({ firmware, name, about, port }) => {
-        folder(firmware)
+        const dir = folder(firmware)
         const unavailable = secrets.unavailable()
         if (unavailable) throw new Error(unavailable)
         const wrong = secretNameProblem(name)
@@ -2401,6 +2402,7 @@ export class Threads {
             name,
             about: about.trim().slice(0, 200),
             board: board?.label ?? null,
+            readBy: secrets.readers(dir, name).slice(0, 8),
           }
           const settle = (answers: string[] | null) => {
             if (!run.asked.delete(item.id)) return

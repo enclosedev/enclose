@@ -241,11 +241,8 @@ static void a_secret_is_sent_kept_and_read() {
   TEST_ASSERT_EQUAL_STRING("enclose-secret ok", told(app, "enclose-secret add 65723221"));
   TEST_ASSERT_EQUAL_STRING("enclose-secret ok", told(app, "enclose-secret keep"));
   TEST_ASSERT_EQUAL_STRING("hunter2!", enclose::host::kept("WIFI_PASSWORD"));
-  char has[64];
-  snprintf(has, sizeof has, "enclose-secret has WIFI_PASSWORD %08lx",
-           static_cast<unsigned long>(enclose::detail::fnv1a("hunter2!")));
-  TEST_ASSERT_EQUAL_STRING("enclose-secret listed 1", told(app, "enclose-secret list"));
-  TEST_ASSERT_TRUE(enclose::host::wrote(has));
+  TEST_ASSERT_EQUAL_STRING("enclose-secret listed 1 firmware", told(app, "enclose-secret list"));
+  TEST_ASSERT_TRUE(enclose::host::wrote("enclose-secret has WIFI_PASSWORD"));
   // what changed restarts the board, once
   TEST_ASSERT_FALSE(enclose::host::restarted());
   TEST_ASSERT_EQUAL_STRING("enclose-secret restarting", told(app, "enclose-secret done"));
@@ -262,24 +259,18 @@ static void a_secret_is_sent_kept_and_read() {
   // and erased, it is gone, from the list too
   TEST_ASSERT_EQUAL_STRING("enclose-secret ok", told(app, "enclose-secret erase WIFI_PASSWORD"));
   TEST_ASSERT_NULL(enclose::host::kept("WIFI_PASSWORD"));
-  TEST_ASSERT_EQUAL_STRING("enclose-secret listed 0", told(app, "enclose-secret list"));
+  TEST_ASSERT_EQUAL_STRING("enclose-secret listed 0 firmware", told(app, "enclose-secret list"));
   TEST_ASSERT_EQUAL_STRING("enclose-secret restarting", told(app, "enclose-secret done"));
 }
 
-static void a_secret_is_listed_by_its_hash() {
+static void a_secret_is_listed_by_its_name_alone() {
   enclose::Loop app(50, 4000);
   app.begin();
   told(app, "enclose-secret set API_KEY");
   told(app, "enclose-secret add 6b6579");
   told(app, "enclose-secret keep");
-  char has[64];
-  snprintf(has, sizeof has, "enclose-secret has API_KEY %08lx",
-           static_cast<unsigned long>(enclose::detail::fnv1a("key")));
-  TEST_ASSERT_EQUAL_STRING("enclose-secret listed 1", told(app, "enclose-secret list"));
-  TEST_ASSERT_TRUE(enclose::host::wrote(has));
-  // (the hash the app works out too)
-  TEST_ASSERT_EQUAL_UINT32(0x811c9dc5u, enclose::detail::fnv1a(""));
-  TEST_ASSERT_EQUAL_UINT32(0xe40c292cu, enclose::detail::fnv1a("a"));
+  TEST_ASSERT_EQUAL_STRING("enclose-secret listed 1 firmware", told(app, "enclose-secret list"));
+  TEST_ASSERT_TRUE(enclose::host::wrote("enclose-secret has API_KEY"));
   // one that was never kept erases as well, as nothing
   TEST_ASSERT_EQUAL_STRING("enclose-secret restarting", told(app, "enclose-secret done"));
   TEST_ASSERT_EQUAL_STRING("enclose-secret ok", told(app, "enclose-secret erase NOT_KEPT"));
@@ -332,6 +323,35 @@ static void a_secret_sent_wrong_is_refused() {
   TEST_ASSERT_EQUAL_STRING("y", enclose::host::kept("S0"));
 }
 
+static void a_secret_is_never_said_in_the_log() {
+  enclose::Loop app(50, 4000);
+  app.begin();
+  told(app, "enclose-secret set WIFI_PASSWORD");
+  told(app, "enclose-secret add 68756e7465723221");  // hunter2!
+  told(app, "enclose-secret keep");
+  enclose::detail::forgetSecrets();
+  const char* password = enclose::secret("WIFI_PASSWORD");
+  ENCLOSE_INFO("wifi", "joining with %s, then %s.", password, password);
+  TEST_ASSERT_EQUAL_STRING("[I] wifi: joining with [secret], then [secret].",
+                           enclose::host::lastLine());
+  // nor the part of it there was room for, at the end of a line cut short
+  char padded[200];
+  memset(padded, 'x', 183);
+  padded[183] = 0;
+  ENCLOSE_INFO("w", "%s%s", padded, password);
+  TEST_ASSERT_NULL(strstr(enclose::host::lastLine(), "hunt"));
+  // (and the secret itself is as it was)
+  TEST_ASSERT_EQUAL_STRING("hunter2!", password);
+  // one over lines (a key), each line of it said on its own
+  told(app, "enclose-secret set DEVICE_KEY");
+  told(app, "enclose-secret add 424547494e2d4b45590a20204d494942566749424144414e0a454e442d4b4559");
+  told(app, "enclose-secret keep");
+  enclose::detail::forgetSecrets();
+  enclose::secret("DEVICE_KEY");
+  ENCLOSE_INFO("tls", "key line MIIBVgIBADAN read");
+  TEST_ASSERT_EQUAL_STRING("[I] tls: key line [secret] read", enclose::host::lastLine());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(every_is_due_at_once_then_each_period);
@@ -346,7 +366,8 @@ int main() {
   RUN_TEST(loop_says_what_the_board_runs_when_asked);
   RUN_TEST(loop_runs_a_command_a_line_names);
   RUN_TEST(a_secret_is_sent_kept_and_read);
-  RUN_TEST(a_secret_is_listed_by_its_hash);
+  RUN_TEST(a_secret_is_listed_by_its_name_alone);
+  RUN_TEST(a_secret_is_never_said_in_the_log);
   RUN_TEST(a_secret_sent_wrong_is_refused);
   return UNITY_END();
 }

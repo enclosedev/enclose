@@ -354,11 +354,23 @@ A secret a firmware needs (a Wi-Fi password, an API key, a key of one device's o
 never in its code, the project or what is built. When the firmware first needs one, the
 agent asks for it in the conversation, with a box of its own to paste it in: the app
 keeps it encrypted on your computer (the Keychain on a Mac, the keyring on Linux), and
-the agent is told only that it was kept. It is kept for every board of the firmware, or
-for one board alone where the agent asks for it so. After each flash the agent sends
-the board its secrets over USB, which it keeps across restarts and reflashes. The key
+the agent is told only that it was kept, and the clipboard you pasted it from is
+cleared. The card says which files of the firmware read it, so you can see where it
+goes. It is kept for every board of the firmware, or for one board alone where the agent
+asks for it so. Where a board says one (in its log, or on the Test card), `[secret]` is
+shown in its place, and the kit's check finds code that prints one. A board keeps its
+secrets unencrypted in its flash, as most do: anyone with the board in hand can read
+them, unless its chip's flash is encrypted. After each flash the agent sends
+the board its secrets over USB, which it keeps across restarts and reflashes: the app
+sends them only to a board plugged in over USB that says it runs that firmware. The key
 button on a firmware's card on the [project map](#the-project-map) lists those kept, by
-name, and removes one, which is taken off a board the next time it is sent its secrets.
+name, and removes one, which is taken off a board the next time it is sent its secrets;
+nothing else is ever taken off one.
+
+The app never gives a secret to the agent, but the agent writes the code that uses it, so
+give a secret only to a firmware you trust, and never a password to one of your accounts.
+On Linux, other programs you run can unseal what the keyring keeps, as they can anything
+else in it; on a Mac, only Enclose can without asking you.
 
 [`kit/firmware.md`](../kit/firmware.md) says how it is all done, and is what the agent
 reads before it works on firmware.

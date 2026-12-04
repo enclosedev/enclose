@@ -7,6 +7,7 @@
 
 #include "enclose/log.h"
 #include "enclose/platform.h"
+#include "enclose/start.h"
 
 namespace enclose {
 
@@ -25,15 +26,6 @@ __attribute__((weak)) bool secretErase(const char*) {
 }  // namespace platform
 
 namespace detail {
-
-uint32_t fnv1a(const char* text) {
-  uint32_t hash = 2166136261u;
-  for (; *text; ++text) {
-    hash ^= static_cast<uint8_t>(*text);
-    hash *= 16777619u;
-  }
-  return hash;
-}
 
 bool secretName(const char* name, size_t length) {
   if (length == 0 || length > kLongestSecretName) return false;
@@ -71,6 +63,14 @@ bool keeps() {
   return kMostSecrets > 0 && platform::hasSettings();
 }
 
+/** A secret's bytes zeroed before they are let go. */
+void wipe(char* value, size_t length) {
+  if (!value) return;
+  volatile char* each = value;
+  for (size_t i = 0; i < length; ++i) each[i] = 0;
+  free(value);
+}
+
 /** A value, read whole: null where there is none. Freed with wipe(). */
 char* loaded(const char* name) {
   const int size = platform::secretLoad(name, nullptr, 0);
@@ -78,18 +78,10 @@ char* loaded(const char* name) {
   char* value = static_cast<char*>(malloc(static_cast<size_t>(size) + 1));
   if (!value) return nullptr;
   if (platform::secretLoad(name, value, static_cast<size_t>(size) + 1) != size) {
-    free(value);
+    wipe(value, static_cast<size_t>(size) + 1);
     return nullptr;
   }
   return value;
-}
-
-/** A secret's bytes zeroed before they are let go. */
-void wipe(char* value, size_t length) {
-  if (!value) return;
-  volatile char* each = value;
-  for (size_t i = 0; i < length; ++i) each[i] = 0;
-  free(value);
 }
 
 void forgetPending() {
@@ -124,7 +116,9 @@ bool is(const char* word, size_t length, const char* name) {
 }
 
 void readIndex(char* into) {
-  if (platform::secretLoad(kIndex, into, kIndexRoom) < 0) into[0] = '\0';
+  // (one too long for the room is not read into it at all: none is kept, as for no index)
+  const int size = platform::secretLoad(kIndex, into, kIndexRoom);
+  if (size < 0 || static_cast<size_t>(size) >= kIndexRoom) into[0] = '\0';
 }
 
 /** Whether a name is in the index, and how many names there are. */
@@ -191,13 +185,13 @@ void list() {
     if (length > kLongestSecretName) continue;
     memcpy(name, each, length);
     name[length] = '\0';
-    char* value = loaded(name);
-    if (!value) continue;
-    reply("has %s %08lx", name, static_cast<unsigned long>(detail::fnv1a(value)));
-    wipe(value, strlen(value));
+    // (only whether there is one: its value is never read for it)
+    if (platform::secretLoad(name, nullptr, 0) < 0) continue;
+    reply("has %s", name);
     ++count;
   }
-  reply("listed %u", static_cast<unsigned>(count));
+  // (and the firmware it is, which the app checks before it sends a thing)
+  reply("listed %u %s", static_cast<unsigned>(count), firmwareName());
 }
 
 void add(const char* hex, size_t length) {
@@ -338,6 +332,58 @@ void secretLine(const char* line) {
 }
 
 namespace detail {
+
+/** Every `piece` (of `length` bytes) of a line put out of it, as redact() does. */
+static void redactPiece(char* line, size_t size, const char* piece, size_t length) {
+  static const char kSaid[] = "[secret]";
+  const size_t said = sizeof kSaid - 1;
+  for (size_t at = 0; line[at];) {
+    // the whole of it, or what of it there is room for at the line's end, cut short
+    const size_t rest = strlen(line + at);
+    const size_t match = rest < length ? rest : length;
+    if (match >= 4 && strncmp(line + at, piece, match) == 0) {
+      const size_t after = strlen(line + at + match);
+      if (at + said + after + 1 > size) {
+        // (no room for what comes after: the line ends where the secret began)
+        line[at] = '\0';
+        if (at + said + 1 <= size) memcpy(line + at, kSaid, said + 1);
+        return;
+      }
+      memmove(line + at + said, line + at + match, after + 1);
+      memcpy(line + at, kSaid, said);
+      at += said;
+    } else {
+      ++at;
+    }
+  }
+}
+
+static bool space(char each) {
+  return each == ' ' || each == '\t' || each == '\r' || each == '\n';
+}
+
+void redact(char* line, size_t size) {
+  for (size_t r = 0; r < readCount; ++r) {
+    const char* value = reads[r].value;
+    if (!value) continue;
+    const size_t length = strlen(value);
+    // (one of a few letters would be found everywhere, and is no secret to speak of)
+    if (length >= 4) redactPiece(line, size, value, length);
+    // and one over lines (a key, a certificate), a line of it at a time, as it would be
+    // said, each without the spaces around it, where it is 8 or more
+    if (!strchr(value, '\n')) continue;
+    for (const char* each = value; *each;) {
+      const char* end = strchr(each, '\n');
+      if (!end) end = value + length;
+      const char* from = each;
+      const char* to = end;
+      while (from < to && space(*from)) ++from;
+      while (to > from && space(to[-1])) --to;
+      if (to - from >= 8) redactPiece(line, size, from, static_cast<size_t>(to - from));
+      each = *end ? end + 1 : end;
+    }
+  }
+}
 
 void forgetSecrets() {
   for (size_t i = 0; i < readCount; ++i) {

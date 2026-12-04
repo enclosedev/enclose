@@ -207,9 +207,17 @@ export default function Privacy() {
         A secret a board’s firmware needs, such as a Wi-Fi password or a key, is pasted into
         a box of its own in the conversation when the agent asks for it. It stays on your
         machine, sealed by the system as above, and goes only to the board, over USB, which
-        keeps it in its own memory. It is never sent to the agent, to Enclose Cloud or to
-        Enclose, nor kept in the project. You can see which are kept, and remove them, from
-        the firmware’s card on the project map.
+        keeps it in its own memory: only a board plugged in over USB that runs the firmware
+        it is for. The app never gives it to the agent, and never sends it to Enclose Cloud
+        or to Enclose, nor keeps it in the project; once it is kept, it is cleared from the
+        clipboard it was pasted from, and where a board says it, the app shows [secret] in
+        its place. But the agent writes the code that uses it, so give a secret only to a
+        firmware you trust, and never a password to one of your accounts. On a Mac, only
+        Enclose may unseal it without asking you; on Linux, other programs you run can
+        unseal what the password store keeps, as they can anything else in it. A board
+        keeps it unencrypted, as most do: anyone with the board in hand can read it,
+        unless its chip’s flash is encrypted. You can see which are kept, and remove them,
+        from the firmware’s card on the project map.
       </p>
 
       <h2>Enclose Cloud</h2>

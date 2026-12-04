@@ -514,6 +514,8 @@ export type ThreadItem =
       about: string
       /** the board it is for alone, as the user knows it; null: every board of the firmware */
       board: string | null
+      /** the files of the firmware's code that read it, as it was asked for: where it goes */
+      readBy?: string[]
       state: "pending" | "kept" | "skipped"
     }
   | {
