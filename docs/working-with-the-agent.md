@@ -303,6 +303,173 @@ The [Table clock](projects.md#starting-from-an-example) example has a board to t
 this on: the one that keeps its time and steps its motor, built and fitted into the case
 behind the motor.
 
+## Firmware
+
+The chips on the thing's boards can have firmware, which the agent writes, ports and
+releases when you bring it up. It is kept as firmware is kept in industry: every platform
+and library pinned to one version, the version stamped into each build, tests run on
+your computer, a changelog, and releases with their files' hashes and an SBOM. The
+agent works on it only with the app's [`kit/firmware.mjs`](../kit/firmware.mjs), which
+uses [PlatformIO](https://platformio.org) and puts it in a Python of its own the first
+time. Each chip's tools are fetched the first time it is built for, some hundreds of MB.
+
+Each firmware is a folder in `firmware/` at the top of the project (`firmware/main`), and
+takes its pins from its board: name a net on the board (`BUTTON`), and the code has it
+as `PIN_BUTTON`, so that moving it on the board moves it in the code.
+
+Every firmware is laid out the same way, whichever agent writes it: the Enclose pattern.
+What it decides (a state machine, parsing a message) is plain code in `lib/`, tested on
+your computer; what touches the hardware is a module for each job in `src/` (the button,
+the speaker, Wi-Fi); and `main.cpp` only makes the modules and runs them. All of it is
+built on Enclose's own small library, the same in each, which keeps the log, the
+watchdog, settings kept across restarts, and retries for what fails. The code is
+formatted one way, and before a firmware is done or released the kit checks it against
+the pattern: nothing that waits with `delay()`, no pin by its number, no logic untested.
+[`kit/firmware.md`](../kit/firmware.md) has the whole of it.
+
+Firmware you have already is brought in as it was, kept in `original/`, and ported into
+the pattern in stages: first made to do what it did, then improved a change at a time.
+Once ported it is the project's own, and nothing refers to where it came from. Where the
+firmware finds that the board should change (a pin that decides how the chip starts, a
+pull-up missing), the agent does not change the board: it says so in a line, with what
+it would take on the board and how it gets round it in firmware meanwhile, and you
+decide. Nothing is written to a board you have plugged in unless you say yes, or press
+Flash on the [project map](#the-project-map).
+
+A firmware always has a version of its own, apart from the project's
+[versions](#versions). The agent releases the first, 0.0.1, as soon as the firmware
+builds and passes its checks (a port: once it does what it did before). A release is
+kept: the program that goes on the chip, as it was built, and the code it was built
+from. What is changed after it is the firmware's **draft**, the next version in the
+making: 1.0.1, after 1.0.0. Either can be written to a board at any time, so you can try
+a draft and go back to the release. The agent releases a draft when a change worth a
+version is done and works (something new it does, a fix that matters), and not for each
+step of getting there; or when you ask, as whatever version you say ("release it as
+1.0.0"), or press Merge on the draft's card. A draft you give up is discarded: the code goes back to what the last release
+was built from. Each release is tagged in the project's history.
+A board has a revision of its own too (A, B), which the agent moves on when the board
+changes so that its firmware has to change with it.
+
+[`kit/firmware.md`](../kit/firmware.md) says how it is all done, and is what the agent
+reads before it works on firmware.
+
+## The project map
+
+The map (Shift+M, or the button under the Inspiration Board's) shows the thing at its
+highest level, in the view's place: the project's model, the circuit boards that go in it,
+and the firmware that runs on each, as cards joined by lines. Each card says at its head
+what kind it is: Model, Board or Firmware. Where the project is
+one of a [group](projects.md#groups), the other projects' cards are there too, under its
+own, and two that connect (the mic's board to the speaker's) are joined, with a few words
+of how. So are two boards of
+one project that are wired together. In the middle of each such line is a symbol for what
+joins them: a wire, Bluetooth, Wi-Fi, another radio, USB, or one thing fitted to the
+other; all of them are drawn in dots. Hold the pointer on the symbol to read how. The
+agent writes these down when things come to connect, or the first time it works in a
+project where they already do, in the folder of the project it is at work on.
+
+- A model's card has its picture and its name, and the version of the project its
+  folder holds (V6 for Version 6). A board's has its picture, its name and its revision,
+  and says nothing more where it is ready to order. Where it has changed since it was
+  built it has **Rebuild**, and where it has never been built **Build**, each asking the
+  agent; a rough board has the **Unfinished** tag.
+- A board plugged into this computer over USB shows on the map within a second or two,
+  for as long as the map is open. A firmware's card has its **Status** first:
+  **Connected** where the board plugged in is its own, and its board's card has a
+  **Connected** tag in the corner. The app knows a board by asking it: a firmware made
+  with Enclose says what it runs (hold the pointer on Connected to read the version),
+  and one that does not answer is known by its USB serial number, where the agent wrote
+  to it before, or by having stayed plugged in since. A new board with nothing on it
+  shows as **New board** on each firmware it could be for, and any other board the app
+  does not know as **Unknown board**: Flash writes to either all the same. **Not
+  connected** says none is plugged in, and **Another board** that the one plugged in
+  has another chip than this firmware's board is designed with (hold the pointer on it
+  to read which).
+- A board that does not say what it runs is told from another by its chip. The app
+  reads which ESP32 it is and how much flash and PSRAM it has, and compares that with
+  the part the board's design names for the firmware's chip (an
+  `ESP32-S3-MINI-1-N4R2` has 4 MB of flash and 2 MB of PSRAM). So a new board shows
+  only beside the firmware whose board it fits. Where the design is not built yet, or
+  two designs use the same part, it still shows beside each.
+- The board plugged in has a card of its own, **Device**, beside the firmware and
+  joined to its Status row: its chip and the memory it has, where that was read, or
+  else what it is by its USB (an ESP32 on its own USB, or only the chip that gives the
+  board its port), its serial number, the port it is on, and how it stands (what it
+  runs, that it is empty, that its chip matches). It is what Flash on that firmware writes
+  to. The card comes once the board has been asked what it is (the firmware's Status
+  says **Checking…** until then). A board the app still does not know after that is
+  shown beside each firmware it could be for.
+- Asking a board opens its serial port, which restarts some boards. So the app asks
+  only a board you plug in while the map is open, one of a kind the agent has written
+  to before, or an ESP32 on its own USB, and never while an agent is at work, which may
+  be writing to it. Reading a board's chip restarts it too, into its bootloader and out
+  again, so it is done once for each time a board is plugged in, by the same rule.
+  Nothing is seen of boards until an agent has built a firmware on this computer once:
+  what lists them comes with that.
+- Where the firmware has tests for the board, a **Test** card stands beside the Device
+  card: the tests down one side, and what a run says in a square beside them. The tests
+  are the agent's, made as it builds the firmware (the LED cycled, a tone played on the
+  speaker, the button waited for), or when you ask for one, and the card and its line
+  light up while it writes them; **Watch**, first, is what the board says, as it says
+  it, until you stop it. Each is run with its play button and stopped with the same;
+  one runs at a time. What a test does, and what to do for it, is said where the
+  pointer is on its name, and as its run begins. The board's
+  own lines are in the card's text colour, a test script's in blue, and what the app
+  says of the run (what it sent, how it ended) fainter. **Add to chat** puts what the
+  run said on the message box, to go with your next message, so the agent sees what
+  the board did. A test that runs a script on this computer asks you first, and again
+  whenever anything in the firmware's `bench/` folder changes. Where the board's port
+  cannot be opened for want of leave to (on Linux, before you are in the `dialout`
+  group: see [Installing](install.md#what-it-needs)), the card says so. No test runs
+  while an agent is at work, which may be writing to the board: one going is stopped as
+  the agent begins.
+- Under it a firmware's card has its **Version**, the release (**1.0.0**), and when
+  that was **Last flashed** (**v0.9.0 · 2d ago** where it was an earlier release). Where
+  its code has been changed since the release, the draft has a card of its own beside
+  it, joined to it and headed **Firmware draft**: the version in the making (**1.0.1
+  draft**), and when the draft was last flashed. A firmware not yet released has only
+  the draft's card. A Last flashed that is fainter is not what the board runs now: it
+  has been written with the other since. What was written to a board is true of the
+  board, so it is known whichever conversation's version of the project is open, not
+  only the one it was flashed from. And a draft that was flashed and then released as
+  it was counts as that release: the board runs it, in all but name.
+- Then only what is worth knowing, a line each, on the draft's card where there is one:
+  **Settings do not read** where its own `firmware.json` (its version, and the board and
+  chip it is for) cannot be read, a build that failed (and its Flash says **Flash
+  again**), any board change it waits on you to decide, that the board has moved on
+  since the firmware was built for it, or **Changed since flashed** where the draft has
+  changed since it was written to a board. Click the board change line
+  and the agent explains, in the conversation, what is to be decided, what happens if
+  it is left, and what each choice would take. It works from a few sentences it wrote
+  down when it raised the change, so the explanation holds up days later and in a new
+  conversation.
+- **Flash** on either card asks the agent, in your name, to write that one to the board
+  that is plugged in: the release as it was kept, or the draft as the code is now. It is
+  there whether or not a board is: the agent finds the board, a new one never written
+  to as well, and says so where none is plugged in. The list button beside a release's
+  Flash opens **Previous releases**, each with a Flash of its own. **Merge**, beside a draft's Flash, asks the agent to
+  release the draft as the version its card says; it releases it once its checks pass.
+  The bin at the head of a draft's card discards the draft, asked again before it is
+  done: the code goes back to the last release. The head turns red while the pointer is
+  on the bin. A Flash or Merge that was pressed says **Flashing…** or **Merging…**, and
+  neither can be pressed until the agent's turn is over; while the agent is at work on a
+  firmware asked some other way, its Flash says **Working…** and both wait the same.
+- While the agent is at work, a light goes across the card of what it is at. That is
+  told from the conversation: a firmware or board you name, or ask about ("flash it",
+  a message written with a board open), and after that whichever the agent last read,
+  wrote or ran its tools on. So a firmware's card lights as soon as you ask about it,
+  before anything is changed. A board it is building or has just written lights too, and
+  a firmware it has changed, built or flashed in that turn keeps its light until the
+  turn is over (the draft's card, where there is one), with a light along the line from
+  it to the board plugged in. While a draft is being merged, the light runs the other
+  way instead, from the draft back to the release's card. Where a turn is about none of
+  them, the model lights.
+- A click on the model goes back to it, and one on a board opens it in PCB mode. A
+  click on another project's model or board opens that project, on its map. A
+  firmware's cards open nothing: their buttons do what is done with them.
+- Drag, or move two fingers, to move over it; pinch or scroll a wheel to zoom. A double
+  click on the ground, or Show all, shows all of it. Esc goes back to the model.
+
 ## The inspiration board
 
 **Inspiration Board** (Shift+I), beside the view, puts the project's board of pictures
@@ -387,7 +554,8 @@ is at work on it, and otherwise what was last said, which of a reply is the shor
 A message too long for that is summed up in a few words by the quickest of Claude Code's
 models, which is given the message and nothing else; with Claude switched off, the card
 shows as much of the message as fits. If the agent is at work in a conversation under
-the card, the edge of the card says so.
+the card, the card says **Working** and for how long, as it would of its own, and the
+edge under it says it is in an earlier chat.
 
 While the agent is at work, the card says **Working** and for how long. Where it has
 stopped to ask you something, or for a yes, a wait of more than five minutes for your
@@ -546,12 +714,12 @@ offers; "Default" leaves the model, and how hard it thinks, as the agent is set.
 The agent starts out on Auto: it does what is routine and asks about the rest. Full
 access, where it never asks leave, is yours to give it; once chosen, a choice is kept.
 
-| Access            | What the agent does                                              |
-| ----------------- | ---------------------------------------------------------------- |
-| Full access       | Never asks                                                       |
-| Auto              | Does what is routine and asks about the rest                     |
-| Auto-accept edits | Edits the project's files freely and asks before anything else   |
-| Supervised        | Asks before it changes a file or runs anything                   |
+| Access            | What the agent does                                            |
+| ----------------- | -------------------------------------------------------------- |
+| Full access       | Never asks                                                     |
+| Auto              | Does what is routine and asks about the rest                   |
+| Auto-accept edits | Edits the project's files freely and asks before anything else |
+| Supervised        | Asks before it changes a file or runs anything                 |
 
 With Auto-accept edits, an edit outside the project's folder is still asked about: for
 Grok and opencode the app looks at every file an edit changes, and a link in the folder

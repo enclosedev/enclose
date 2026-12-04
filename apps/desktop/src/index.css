@@ -22,6 +22,13 @@
     format("woff2");
 }
 
+/* What a machine says, where it is shown as it said it: a run of a test for the board on
+   the project map (components/map/bench-card.tsx). */
+@utility font-machine {
+  font-family: "Iosevka", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 500;
+}
+
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: "Inter Variable", sans-serif;
@@ -95,7 +102,7 @@
   --muted-foreground: oklch(0.556 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
+  --destructive: #ff0033;
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
@@ -140,6 +147,17 @@
   /* the conversation's ground, and the bubble of what the user says in it: of their own,
        for a theme to colour them and nothing else */
   --chat: var(--background);
+  /* the project map: what its cards stand on, a card, and each kind of card's head with
+     its words (components/map/map-mode.tsx); and behind what a test run says */
+  --map-ground: #f3f3f3;
+  --map-card: #ffffff;
+  --map-head: #f0f0f0;
+  --map-head-words: #000000;
+  --map-draft: #ffedd5;
+  --map-draft-words: #c2410c;
+  --map-device: #dcfce7;
+  --map-device-words: var(--finished);
+  --map-log: #f7f7f7;
   --user-message: var(--muted);
   /* the line round a project's card, the open one's (the others' is fainter): of the
        words' colour, as it shows over the view; and the light that runs across what is
@@ -227,7 +245,7 @@
   --muted-foreground: oklch(0.708 0 0);
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
+  --destructive: #ff0033;
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
@@ -256,6 +274,15 @@
     from var(--tool) calc(l + 0.066) calc(c - 0.056) calc(h + 2)
   );
   --chat: var(--background);
+  --map-ground: #0e0e0e;
+  --map-card: #000000;
+  --map-head: #171717;
+  --map-head-words: #ffffff;
+  --map-draft: #2e1a06;
+  --map-draft-words: #ff9a3d;
+  --map-device: #0c2616;
+  --map-device-words: var(--finished);
+  --map-log: #0b0b0b;
   --user-message: var(--muted);
   --card-outline: color-mix(in oklab, var(--foreground) 15%, var(--sidebar));
   /* (lighter than what is going on, in the dark) */
@@ -431,7 +458,8 @@
 
 /* A card of something that is being given a name: a faint light goes across it, over
    and over, for as long as the name is on its way. And so it does across the card of a
-   circuit board that is still being made. */
+   circuit board that is still being made, and across a card on the project map (which
+   has a place of its own there) while an agent is at work on what it is of. */
 @keyframes glancing {
   from {
     transform: translateX(-100%);
@@ -445,7 +473,8 @@
   position: relative;
 }
 .being-named::after,
-.being-made::after {
+.being-made::after,
+.at-work::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -458,11 +487,118 @@
   );
   animation: glancing 1.8s ease-in-out infinite;
 }
+/* (on the map it is seen from further off: a little more of it, upright and wider, and
+   it goes across quicker) */
+.at-work::after {
+  background: linear-gradient(
+    90deg,
+    transparent 15%,
+    color-mix(in oklch, var(--foreground) 10%, transparent) 50%,
+    transparent 85%
+  );
+  animation-duration: 1.4s;
+}
 @media (prefers-reduced-motion: reduce) {
   .being-named::after,
-  .being-made::after {
+  .being-made::after,
+  .at-work::after {
     animation: none;
     opacity: 0;
+  }
+}
+
+/* A card's head on the project map, by the kind of card (components/map/map-mode.tsx):
+   its strip (`--head`) and its words (`--head-words`), a theme's where it has them; and,
+   while the pointer is on the card, the strip a little toward its words. In a layer, for
+   what a head says while its discard bin is pressed to win over it. */
+@layer components {
+  .map-head {
+    --head: var(--map-head);
+    --head-words: var(--map-head-words);
+  }
+  .map-head:hover {
+    --head: color-mix(in oklab, var(--map-head), var(--map-head-words) 6%);
+  }
+  .map-head-draft {
+    --head: var(--map-draft);
+    --head-words: var(--map-draft-words);
+  }
+  .map-head-draft:hover {
+    --head: color-mix(in oklab, var(--map-draft), var(--map-draft-words) 10%);
+  }
+  .map-head-device {
+    --head: var(--map-device);
+    --head-words: var(--map-device-words);
+  }
+  .map-head-device:hover {
+    --head: color-mix(in oklab, var(--map-device), var(--map-device-words) 10%);
+  }
+}
+
+/* Along the line from a firmware's card to the board plugged in, on the project map,
+   while an agent is at work on that firmware: a light that goes from the one to the
+   other, over and over, brighter at its head, as if what is made there were on its way
+   (components/map/map-mode.tsx). */
+@keyframes flowing {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(170%);
+  }
+}
+.flowing {
+  overflow: hidden;
+}
+.flowing::after {
+  content: "";
+  position: absolute;
+  inset: 0 40% 0 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklch, var(--foreground) 90%, transparent) 85%,
+    transparent
+  );
+  animation: flowing 1.1s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .flowing::after {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+/* Round the edge of a test's stop button on the project map, while the test runs: a
+   light that goes round and round, bright at its head and fading to nothing behind it,
+   as a radar's sweep does (components/map/bench-card.tsx). */
+@keyframes sweeping {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.sweeping {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    transparent 90deg,
+    var(--foreground) 360deg
+  );
+  mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - 1.5px),
+    #000 calc(100% - 1px)
+  );
+  animation: sweeping 1s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sweeping {
+    animation: none;
   }
 }
 

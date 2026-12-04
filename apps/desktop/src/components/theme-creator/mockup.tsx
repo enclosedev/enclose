@@ -1,12 +1,13 @@
 // The window in a theme being made, for its colours to be seen as they are picked: the
 // projects' cards in each of the ways a card can be, a part in each of the palette's
 // colours in the view, the project's tools, and a conversation with what the user says in
-// it in each of its bubbles. Or, for a circuit board's colours, the view in PCB mode,
-// with a board in it, and the cards put away for it; or, for the settings', the window
-// with them open over it. It is drawn as the window is, in the same classes and tokens, but
-// of nothing real: none of it does anything but show a colour, apart from the parts,
-// which pick their colour to be changed, and PCB mode's buttons for the ways a board is
-// looked at, which change it.
+// it in each of its bubbles. Or, for the project map's colours, the map, with a board and
+// its firmware on it, plugged in and being tested; for a circuit board's, the view in PCB
+// mode, with a board in it, and the cards put away for it; or, for the settings', the
+// window with them open over it. It is drawn as the window is, in the same classes and
+// tokens, but of nothing real: none of it does anything but show a colour, apart from the
+// parts, which pick their colour to be changed, and PCB mode's buttons for the ways a
+// board is looked at, which change it.
 import * as React from "react"
 import * as THREE from "three"
 import { Canvas } from "@react-three/fiber"
@@ -42,6 +43,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { EDGE } from "@/components/viewport/paint"
 import { BOARD_AS, type BoardAs } from "@/lib/store"
 import { propertiesOf } from "@/lib/themes"
+import { MapMock } from "./map-mock"
 import { CORNER, LIGHTS, LOOKING_FROM, PLACES, shapeOf } from "./parts"
 import {
   SAMPLE_NAME,
@@ -645,6 +647,7 @@ export function Mockup({
   base,
   palette,
   board,
+  map = false,
   settings = false,
   picked,
   onPick,
@@ -657,6 +660,8 @@ export function Mockup({
   palette: Record<PaletteName, string>
   /** the view is in PCB mode, with this board: null for the model's parts */
   board: BoardShown | null
+  /** the project map is up, in place of the view and the projects' cards */
+  map?: boolean
   /** the settings are open over the window */
   settings?: boolean
   /** the part colour being changed, if one is */
@@ -674,7 +679,9 @@ export function Mockup({
       style={{ ...propertiesOf(colours), ...MOCKUP }}
     >
       <div className="relative min-w-0 flex-1">
-        {board ? (
+        {map ? (
+          <MapMock dark={mode === "dark"} />
+        ) : board ? (
           <div className="absolute inset-0">
             <SampleBoard
               as={board.as}
@@ -701,11 +708,12 @@ export function Mockup({
             />
           ))}
         </div>
-        {!board && <Cards />}
+        {!board && !map && <Cards />}
         <span className="absolute bottom-4 left-4.5 flex size-9 items-center justify-center rounded-full bg-background/60 ring-1 ring-foreground/10">
           <SettingsIcon className="size-4" strokeWidth={1.5} />
         </span>
-        {board ? <BoardRail {...board} /> : <Rail />}
+        {/* (the map has no tools of the project's down its side) */}
+        {board ? <BoardRail {...board} /> : !map && <Rail />}
       </div>
       <Conversation />
       {settings && <SettingsOver />}

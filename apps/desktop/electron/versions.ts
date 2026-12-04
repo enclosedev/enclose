@@ -137,6 +137,25 @@ export class Versions {
     return this.index(projectId).on
   }
 
+  /**
+   * A project's folder as it was copied aside for each conversation that was left: where
+   * the copies are, each the folder whole. For what is true of the thing itself whichever
+   * conversation the folder is (what was written to a board on the desk, say), and so
+   * is not to be lost sight of when another is turned to.
+   */
+  copies(projectId: string): string[] {
+    let names: string[]
+    try {
+      names = fs.readdirSync(this.root(projectId))
+    } catch {
+      return []
+    }
+    return names
+      .filter(named)
+      .map((name) => path.join(this.root(projectId, name), FILES))
+      .filter((files) => fs.existsSync(files))
+  }
+
   /** Whether a project's folder is being copied aside or put another way just now. */
   busy(projectId: string): boolean {
     return this.under.has(projectId)

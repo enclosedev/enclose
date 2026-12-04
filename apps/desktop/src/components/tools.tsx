@@ -15,9 +15,11 @@ import {
   LayoutDashboardIcon,
   LetterTextIcon,
   MessageSquareIcon,
+  NetworkIcon,
   RefreshCwIcon,
   Rotate3dIcon,
   RotateCcwIcon,
+  ScanIcon,
   SearchIcon,
   UnfoldVerticalIcon,
   WorkflowIcon,
@@ -44,6 +46,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useInspiration } from "@/lib/inspiration"
+import { useMap } from "@/lib/map"
 import { oneFile, sizeOf } from "@/lib/model"
 import { MAC } from "@/lib/platform"
 import { FORMAT_LABELS, usePreferences, type Format } from "@/lib/preferences"
@@ -757,9 +760,9 @@ function Opening({
 
 /**
  * Whose buttons the stack in the middle of the edge has: the model's, a board's in PCB
- * mode, or the inspiration board's.
+ * mode, the inspiration board's, or the map's.
  */
-type Gear = "model" | "board" | "inspiration"
+type Gear = "model" | "board" | "inspiration" | "map"
 
 /** The ways a circuit board is looked at in PCB mode, as the buttons for them have it. */
 const BOARD_WAYS: Record<BoardAs, { label: string; icon: React.ReactNode }> = {
@@ -870,6 +873,22 @@ export function Tools({
 
   const onBoard = view.board !== null
   const inspiring = view.inspiration
+  const mapping = view.map
+  const mapButtons = (
+    <>
+      <Press label="Show all" onClick={() => useMap.getState().showAll?.()}>
+        <ScanIcon />
+      </Press>
+      <Press
+        label="Exit Project Map"
+        shortcut="Esc"
+        onClick={() => setView({ map: false })}
+        className="bg-destructive text-white ring-destructive hover:bg-destructive/85 hover:text-white"
+      >
+        <XIcon />
+      </Press>
+    </>
+  )
   const inspirationButtons = (
     <>
       <Switch
@@ -1010,7 +1029,7 @@ export function Tools({
             other as the buttons in the middle do */}
         {loaded && (
           <div className="relative">
-            <Geared away={onBoard || inspiring} delay={0}>
+            <Geared away={onBoard || inspiring || mapping} delay={0}>
               <Downloads loaded={loaded} projectId={projectId} />
             </Geared>
             {/* (the ones away still stand over the others: nothing in them is to be found
@@ -1043,10 +1062,19 @@ export function Tools({
 
       {loaded && !locked && (
         <Gears
-          shown={onBoard ? "board" : inspiring ? "inspiration" : "model"}
+          shown={
+            onBoard
+              ? "board"
+              : inspiring
+                ? "inspiration"
+                : mapping
+                  ? "map"
+                  : "model"
+          }
           grown={{ board: openedRem(underBoardWay[view.boardAs].length) }}
           board={boardButtons}
           inspiration={inspirationButtons}
+          map={mapButtons}
           model={
             <>
               {/* lit while the list is up, and while not all of the model is showing:
@@ -1185,6 +1213,15 @@ export function Tools({
                 onChange={(inspiration) => setView({ inspiration })}
               >
                 <ImagesIcon />
+              </Switch>
+              {/* and so is the map: what there is of the project, and of its group */}
+              <Switch
+                label="Project Map"
+                shortcut={MAC ? "⇧M" : "Shift M"}
+                on={view.map}
+                onChange={(map) => setView({ map })}
+              >
+                <NetworkIcon />
               </Switch>
               {!loaded.standIn && (
                 <Switch

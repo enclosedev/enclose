@@ -277,6 +277,42 @@ describe("backing up on Enclose Cloud", () => {
     expect(site.snapshots[0].files.map((one) => one.path)).toEqual(["model.py"])
   })
 
+  it("leaves out a firmware's secrets, its board's logs and its releases' programs", async () => {
+    const files = {
+      "model.py": "x",
+      "firmware/main/include/secrets.h": '#define WIFI_PASSWORD "x"',
+      "firmware/main/build/monitor.log": "pairing code",
+      "firmware/main/build/flashed.json": "{}",
+      "firmware/main/releases/1.0.0/firmware.bin": "program",
+      "firmware/main/releases/1.0.0/manifest.json": "{}",
+    }
+    const kept = [
+      "firmware/main/build/flashed.json",
+      "firmware/main/releases/1.0.0/manifest.json",
+      "model.py",
+    ]
+    // of a repository, the firmware's .gitignore leaving out its build and secrets
+    const tracked = project({
+      ...files,
+      "firmware/main/.gitignore": "build/\ninclude/secrets.h\n",
+    })
+    await git(["init", "-q"], tracked)
+    const loose = project(files)
+    const { cloud, site } = backup([
+      { id: "p1", name: "Tracked", path: tracked },
+      { id: "p2", name: "Loose", path: loose },
+    ])
+    await cloud.backUp()
+    const sent = (id: string) =>
+      site.snapshots
+        .find((one) => one.project.id === id)!
+        .files.map((one) => one.path)
+        .sort()
+    expect(sent("p1")).toEqual(["firmware/main/.gitignore", ...kept].sort())
+    // (with no repository, no build folder is kept at all)
+    expect(sent("p2")).toEqual(kept.filter((file) => !file.includes("/build/")))
+  })
+
   it("follows no link out of a project", async () => {
     const outside = project({ "secret.txt": "not the project's" })
     const dir = project({ "model.py": "x" })

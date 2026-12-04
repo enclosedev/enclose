@@ -8,6 +8,7 @@ import {
   readBoard,
   sizeOf,
   stepsTook,
+  partsOf,
   unsourcedOf,
   wentBack,
 } from "./board-format"
@@ -17,11 +18,24 @@ describe("readBoard", () => {
     expect(readBoard({ name: "  Main   board ", finished: false })).toEqual({
       name: "Main board",
       finished: false,
+      revision: null,
     })
   })
 
+  it("reads which revision of it this is, where it says", () => {
+    expect(readBoard({ revision: "B" }).revision).toBe("B")
+    expect(readBoard({ revision: null }).revision).toBeNull()
+    expect(() => readBoard({ revision: "the second one" })).toThrow(
+      '"revision"'
+    )
+  })
+
   it("takes a board that says nothing of it to be finished, and to have no name", () => {
-    expect(readBoard({})).toEqual({ name: null, finished: true })
+    expect(readBoard({})).toEqual({
+      name: null,
+      finished: true,
+      revision: null,
+    })
   })
 
   it("says what is wrong with one that does not read", () => {
@@ -61,6 +75,25 @@ describe("sizeOf", () => {
   it("is nothing, where there is no board", () => {
     expect(sizeOf([{ type: "pcb_trace" }])).toBeNull()
     expect(sizeOf({})).toBeNull()
+  })
+})
+
+describe("partsOf", () => {
+  it("says what each part of a built board is, by its maker's number for it", () => {
+    expect(
+      partsOf([
+        {
+          type: "source_component",
+          name: "U1",
+          manufacturer_part_number: "ESP32-S3-MINI-1-N4R2",
+        },
+        { type: "source_component", name: "R1" },
+        { type: "source_component", name: "C1", manufacturer_part_number: " " },
+        { type: "pcb_component", name: "U2", manufacturer_part_number: "X" },
+        null,
+      ])
+    ).toEqual({ U1: "ESP32-S3-MINI-1-N4R2" })
+    expect(partsOf({})).toEqual({})
   })
 })
 

@@ -19,6 +19,7 @@ import {
   MOST_BOARD_BYTES,
   MOST_BOARDS,
   MOST_CIRCUIT_BYTES,
+  partsOf,
   readBoard,
   readBuilding,
   sizeOf,
@@ -81,7 +82,8 @@ export function boardsWritten(root: string): string {
 
 /**
  * How big a built board is, as `sizeOf` has it, the parts its BOM has no JLCPCB number
- * for (`unsourcedOf`), and what it has on it (`madeOf`): read once for each time it is
+ * for (`unsourcedOf`), what it has on it (`madeOf`), and what each part of it is
+ * (`partsOf`): read once for each time it is
  * built, since the boards are read again as often as a build says how far it has got.
  */
 type Read = {
@@ -89,6 +91,7 @@ type Read = {
   layers: number
   unsourced: string[]
   made: MadeOf
+  parts: Record<string, string>
 }
 const reads = new Map<string, { at: number; read: Read }>()
 function readAt(file: string, stat: fs.Stats): Read {
@@ -99,6 +102,7 @@ function readAt(file: string, stat: fs.Stats): Read {
     layers: 2,
     unsourced: [],
     made: madeOf(null),
+    parts: {},
   }
   if (stat.size <= MOST_CIRCUIT_BYTES)
     try {
@@ -108,6 +112,7 @@ function readAt(file: string, stat: fs.Stats): Read {
         layers: layersOf(circuit),
         unsourced: unsourcedOf(circuit),
         made: madeOf(circuit),
+        parts: partsOf(circuit),
       }
     } catch {
       // half written, or not tscircuit's: it is shown when it is built again
@@ -131,6 +136,7 @@ export function boardsIn(root: string): BoardSummary[] {
   return findBoards(root).map((id): BoardSummary => {
     let name = calledFrom(id)
     let finished = true
+    let revision: string | null = null
     let trouble: string | null = null
     const said = path.join(folder, boardFileOf(id))
     const told = statOf(said)
@@ -141,6 +147,7 @@ export function boardsIn(root: string): BoardSummary[] {
         const board = readBoard(JSON.parse(fs.readFileSync(said, "utf8")))
         name = board.name ?? name
         finished = board.finished
+        revision = board.revision
       } catch (error) {
         trouble = error instanceof Error ? error.message : String(error)
       }
@@ -157,6 +164,7 @@ export function boardsIn(root: string): BoardSummary[] {
       id,
       name,
       finished,
+      revision,
       built: built ? Math.round(built.mtimeMs) : null,
       size: read.size,
       // (as the board is drawn: from a quick look at it, where that is newer)
@@ -178,6 +186,16 @@ export function boardsIn(root: string): BoardSummary[] {
 /** The folder in a project's pcb/ that what is built of its boards goes in. */
 export const builtFolder = (root: string) =>
   path.join(root, BOARD_FOLDER, BUILT_FOLDER)
+
+/**
+ * What each part of a board is, by its maker's number for it, as the board was last
+ * built: none while it has not been.
+ */
+export function partsBuilt(root: string, id: string): Record<string, string> {
+  const file = path.join(root, BOARD_FOLDER, builtOf(id).circuit)
+  const built = statOf(file)
+  return built ? readAt(file, built).parts : {}
+}
 
 /**
  * A board as it was last built: when (ms), and what it has on it. Null while it has not

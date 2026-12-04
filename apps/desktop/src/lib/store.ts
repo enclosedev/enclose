@@ -18,6 +18,7 @@ import { connectInspiration } from "@/lib/inspiration"
 import { fitted } from "@/lib/pictures"
 import { keptAsWas } from "@/lib/same"
 import { usePreferences } from "@/lib/preferences"
+import { flashKey, useFlashing } from "@/lib/flashing"
 import { cueOf, play } from "@/lib/sounds"
 import {
   askedAgain,
@@ -44,6 +45,7 @@ import {
 import { MAC } from "@/lib/platform"
 import { PALETTE, type PaletteName } from "@shared/palette"
 import type { PartColour } from "@shared/colours-format"
+import type { FlashChoice } from "@shared/map-format"
 import type { PartMaterial } from "@shared/materials"
 import { MOST_AT_ONCE, PICTURE_TYPES, withoutMark } from "@shared/pictures"
 
@@ -181,6 +183,13 @@ export type View = {
    * guides or a board: one of them at a time has the view's place.
    */
   inspiration: boolean
+  /**
+   * Whether it is the project map that is looked at: the project's model, boards and
+   * firmware, and the other projects of its group, joined where they connect (see
+   * components/map). It has the view's place as the inspiration board does, and never
+   * with it or the others.
+   */
+  map: boolean
 }
 
 /** The ways a circuit board is looked at, in PCB mode, in the order their buttons stand in. */
@@ -294,6 +303,40 @@ export const REBUILD = "Rebuild this model as an editable design."
 
 /** What is asked of the agent when a board was changed after its Gerbers were made. */
 export const REBUILD_BOARD = "Build this board again: its Gerbers are outdated."
+/** What the Build button on a board the project map has not seen built asks. */
+export const BUILD_BOARD =
+  "Build this board: lay it out and route it, and make its 3D model and Gerbers."
+/**
+ * What the Flash button on the project map asks, in the user's name: which is their yes
+ * to it, as the agent is told.
+ */
+export const flashing = (firmware: string, which?: FlashChoice) =>
+  !which
+    ? `Flash the ${firmware} firmware onto the board that is plugged in.`
+    : which.draft
+      ? `Flash the draft of the ${firmware} firmware (v${which.version}) onto the board that is plugged in.`
+      : `Flash version ${which.version} of the ${firmware} firmware, as it was released, onto the board that is plugged in.`
+/**
+ * What giving a firmware's draft up on the project map asks, in the user's name: its code
+ * put back as its last release has it.
+ */
+export const discarding = (firmware: string, back: string) =>
+  `Discard the draft of the ${firmware} firmware: put its code back as version ${back} has it.`
+/**
+ * What a draft's Merge on the project map asks, in the user's name: the draft made a
+ * release, as the version its card says.
+ */
+export const merging = (firmware: string, version: string) =>
+  `Release the draft of the ${firmware} firmware as version ${version}.`
+/**
+ * What the "board change to decide" line of a firmware's card on the project map asks:
+ * the flags it waits on gone over again, from what the agent wrote down when it raised
+ * them, for the user to decide, however long ago that was.
+ */
+export const explaining = (firmware: string, count: number) =>
+  count === 1
+    ? `Explain the board change the ${firmware} firmware is waiting for me to decide: what it is, what happens if it is left, and what each choice would take.`
+    : `Explain the ${count} board changes the ${firmware} firmware is waiting for me to decide: what each is, what happens if it is left, and what each choice would take.`
 
 /**
  * What is asked of the agent when a project's model is to be drawn in the app's colours
@@ -557,6 +600,7 @@ const homeView = (): View => ({
   boardLayer: 1,
   boardHand: false,
   inspiration: false,
+  map: false,
 })
 
 /** What the view can be put into, and got back out of with Esc. */
@@ -571,6 +615,7 @@ export type Entered =
   | "tools"
   | "board"
   | "inspiration"
+  | "map"
 
 /** Those of them that are on, in the order they were gone into: the last is the latest. */
 function enteredNow(view: View, before: Entered[]): Entered[] {
@@ -585,6 +630,7 @@ function enteredNow(view: View, before: Entered[]): Entered[] {
     tools: view.tools && !view.toolsQuiet,
     board: view.board !== null,
     inspiration: view.inspiration,
+    map: view.map,
   }
   const still = before.filter((name) => on[name])
   const fresh = (Object.keys(on) as Entered[]).filter(
@@ -922,6 +968,12 @@ type State = {
    */
   keepQuote(text: string): string | null
   dropQuote(id: string): void
+  /**
+   * Put what a run of a firmware's test on the board said on the message box of its
+   * project, as a chip, to go with the next message: the project opened, where it is
+   * not the one open, on its map, and the conversation shown, where it was closed.
+   */
+  shareRun(projectId: string, test: string, said: string): void
   setDraft(text: string): void
   /**
    * Call on parts and whole objects for the open project's next message, those of them
@@ -1048,6 +1100,52 @@ type State = {
    * conversation the panel shows, the way a message would be.
    */
   rebuildBoard(projectId: string, board: string): void
+  /**
+   * Have the agent build one of a project's circuit boards for the first time: laid out,
+   * routed, in 3D and as Gerbers. Asked as `rebuildBoard` is.
+   */
+  buildBoard(projectId: string, board: string): void
+  /**
+   * Have the agent write one of a project's firmware to the board plugged in (see
+   * `flashing`): asked in the conversation its panel shows, the way a message would be.
+   * Another project of the group is opened for it, on its map.
+   */
+  flash(
+    projectId: string,
+    firmware: string,
+    board: string | null,
+    which?: FlashChoice
+  ): void
+  /**
+   * Have the agent give a firmware's draft up, for the code its last release (`back`) was
+   * built from (see `discarding`): asked as `flash` is.
+   */
+  discardDraft(
+    projectId: string,
+    firmware: string,
+    board: string | null,
+    back: string
+  ): void
+  /**
+   * Have the agent release a firmware's draft as `version` (see `merging`): asked as
+   * `flash` is.
+   */
+  mergeDraft(
+    projectId: string,
+    firmware: string,
+    board: string | null,
+    version: string
+  ): void
+  /**
+   * Have the agent explain the board changes a firmware waits on the user to decide (see
+   * `explaining`): asked as `flash` is.
+   */
+  explainFlags(
+    projectId: string,
+    firmware: string,
+    board: string | null,
+    count: number
+  ): void
   /**
    * Have the agent bring a project's model to the app's colours as they are now (see
    * `RECOLOUR`): the project is opened, and it is asked in the conversation its panel
@@ -1488,24 +1586,33 @@ export const useStore = create<State>()((set, get) => ({
     const before = inUse(get().entered, get().view)
     set((state) => {
       const view = { ...state.view, ...patch }
-      // the blueprint, the guides, a board and the inspiration board have the view's
-      // place by turns: gone into, one puts the others away
+      // the blueprint, the guides, a board, the inspiration board and the map have the
+      // view's place by turns: gone into, one puts the others away
       if (patch.assembly) {
         view.blueprint = false
         view.board = null
         view.inspiration = false
+        view.map = false
       } else if (patch.blueprint) {
         view.assembly = false
         view.board = null
         view.inspiration = false
+        view.map = false
       } else if (patch.inspiration) {
         view.blueprint = false
         view.assembly = false
         view.board = null
+        view.map = false
+      } else if (patch.map) {
+        view.blueprint = false
+        view.assembly = false
+        view.board = null
+        view.inspiration = false
       } else if (patch.board) {
         view.blueprint = false
         view.assembly = false
         view.inspiration = false
+        view.map = false
         if (patch.board !== state.view.board) {
           view.boardAs = patch.boardAs ?? "3d"
           view.boardLayer = patch.boardLayer ?? 1
@@ -1552,9 +1659,11 @@ export const useStore = create<State>()((set, get) => ({
             hoveredId: null,
             writing: null,
           }),
-        // A board is no view of the model at all, nor is the inspiration board.
+        // A board is no view of the model at all, nor is the inspiration board, nor the
+        // map.
         ...(((view.board !== null && state.view.board === null) ||
-          (view.inspiration && !state.view.inspiration)) && {
+          (view.inspiration && !state.view.inspiration) ||
+          (view.map && !state.view.map)) && {
           partsOpen: false,
           referenceOpen: false,
           toolsOpen: false,
@@ -1716,6 +1825,28 @@ export const useStore = create<State>()((set, get) => ({
       }),
     }))
     return id
+  },
+
+  shareRun(projectId, test, said) {
+    if (get().activeId !== projectId) {
+      get().activate(projectId)
+      get().setView({ map: true })
+    }
+    const at = Date.now()
+    const before = get().quotes[projectId] ?? []
+    const id = `run-${at}-${before.length}`
+    set((state) => ({
+      quotes: {
+        ...state.quotes,
+        [projectId]: [
+          ...(state.quotes[projectId] ?? []),
+          { id, quote: said, text: "", at, bench: test },
+        ],
+      },
+      noted: id,
+      threadOpen: true,
+      writeRequests: state.writeRequests + 1,
+    }))
   },
 
   dropQuote(id) {
@@ -2196,6 +2327,11 @@ export const useStore = create<State>()((set, get) => ({
       setView({ inspiration: false })
       return true
     }
+    // and so is the map
+    if (get().view.map) {
+      setView({ map: false })
+      return true
+    }
     // A board is over everything else of the view, as the guides are: PCB mode is got
     // out of before anything that was gone into under it.
     if (get().view.board !== null) {
@@ -2238,6 +2374,7 @@ export const useStore = create<State>()((set, get) => ({
     else if (last === "tools") setView({ tools: false })
     else if (last === "board") setView({ board: null })
     else if (last === "inspiration") setView({ inspiration: false })
+    else if (last === "map") setView({ map: false })
     else setView({ only: null })
     return true
   },
@@ -2403,9 +2540,49 @@ export const useStore = create<State>()((set, get) => ({
     ask(projectId, REBUILD_BOARD, board)
   },
 
+  buildBoard(projectId, board) {
+    ask(projectId, BUILD_BOARD, board)
+  },
+
   recolour(projectId) {
     get().activate(projectId)
     ask(projectId, RECOLOUR)
+  },
+
+  flash(projectId, firmware, board, which) {
+    if (get().activeId !== projectId) {
+      get().activate(projectId)
+      get().setView({ map: true })
+    }
+    ask(projectId, flashing(firmware, which), board, () =>
+      useFlashing.getState().end(flashKey(projectId, firmware))
+    )
+  },
+
+  discardDraft(projectId, firmware, board, back) {
+    if (get().activeId !== projectId) {
+      get().activate(projectId)
+      get().setView({ map: true })
+    }
+    ask(projectId, discarding(firmware, back), board)
+  },
+
+  mergeDraft(projectId, firmware, board, version) {
+    if (get().activeId !== projectId) {
+      get().activate(projectId)
+      get().setView({ map: true })
+    }
+    ask(projectId, merging(firmware, version), board, () =>
+      useFlashing.getState().end(flashKey(projectId, firmware))
+    )
+  },
+
+  explainFlags(projectId, firmware, board, count) {
+    if (get().activeId !== projectId) {
+      get().activate(projectId)
+      get().setView({ map: true })
+    }
+    ask(projectId, explaining(firmware, count), board)
   },
 
   keepMesh(projectId) {
@@ -2451,7 +2628,13 @@ export const useStore = create<State>()((set, get) => ({
  * message would be, apart from what is written in the message box: about one of its
  * boards, where one is given.
  */
-function ask(projectId: string, text: string, board: string | null = null) {
+function ask(
+  projectId: string,
+  text: string,
+  board: string | null = null,
+  /** what is to be undone where it could not be asked: a button that waits on it */
+  onRefused?: () => void
+) {
   const { projects, picked } = useStore.getState()
   const project = projects.find((p) => p.id === projectId)
   if (!project) return
@@ -2461,6 +2644,19 @@ function ask(projectId: string, text: string, board: string | null = null) {
     usePreferences.getState().settleDays,
     Date.now()
   )
+  // (said as a message that could not be sent is: never nothing at all)
+  const refused = () => {
+    onRefused?.()
+    useStore
+      .getState()
+      .say(
+        project.conversations.some(
+          (one) => one.id !== open?.id && one.status !== "idle"
+        )
+          ? "Not asked: the agent is at work in another conversation. Ask once that is done"
+          : "Your agent could not be asked just now"
+      )
+  }
   useStore.setState({ threadOpen: true })
   void window.cad.thread
     .send(
@@ -2480,7 +2676,8 @@ function ask(projectId: string, text: string, board: string | null = null) {
         useStore.setState((state) => ({
           picked: { ...state.picked, [project.id]: id },
         }))
-    })
+      else refused()
+    }, refused)
 }
 
 /**

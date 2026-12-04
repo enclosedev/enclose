@@ -154,7 +154,15 @@ export type BoardSaid = {
   name: string | null
   /** whether it is a board to be made: false of one that is only roughed out so far */
   finished: boolean
+  /**
+   * Which revision of it this is (A, B, 2), moved on when it changes so that its
+   * firmware has to change with it: null where it says none.
+   */
+  revision: string | null
 }
+
+/** What a board revision may be written as: A, B, 2, 1.1. */
+export const REVISION = /^[A-Za-z0-9][A-Za-z0-9.-]{0,7}$/
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -171,7 +179,17 @@ export function readBoard(written: unknown): BoardSaid {
       : null
   if (written.finished !== undefined && typeof written.finished !== "boolean")
     throw new Error('"finished" is true or false.')
-  return { name, finished: written.finished !== false }
+  if (
+    written.revision !== undefined &&
+    written.revision !== null &&
+    (typeof written.revision !== "string" || !REVISION.test(written.revision))
+  )
+    throw new Error('"revision" is a few letters or numbers: "A", "B", "2".')
+  return {
+    name,
+    finished: written.finished !== false,
+    revision: typeof written.revision === "string" ? written.revision : null,
+  }
 }
 
 /**
@@ -261,6 +279,25 @@ const MODELS = [
   "model_wrl_url",
   "model_jscad",
 ]
+
+/**
+ * What each part of a built board is, by its maker's number for it, under the name it
+ * has there ({ U1: "ESP32-S3-MINI-1-N4R2" }): the parts that have one.
+ */
+export function partsOf(circuit: unknown): Record<string, string> {
+  if (!Array.isArray(circuit)) return {}
+  const parts: Record<string, string> = {}
+  for (const one of circuit.filter(isObject)) {
+    if (one.type !== "source_component" || typeof one.name !== "string")
+      continue
+    const part =
+      typeof one.manufacturer_part_number === "string"
+        ? one.manufacturer_part_number.trim()
+        : ""
+    if (part) parts[one.name] = part
+  }
+  return parts
+}
 
 /**
  * The parts on a board, by name (U1, L1), that the BOM in its Gerbers' zip lists with no

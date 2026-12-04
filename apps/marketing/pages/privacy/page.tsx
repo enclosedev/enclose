@@ -52,9 +52,19 @@ export default function Privacy() {
           many steps it has;
         </li>
         <li>
+          that a turn worked on a project’s firmware: how many times it was built, tested,
+          checked, written to a board or listened to, how many builds failed, and how many
+          releases were made, drafts given up, board changes raised or firmware brought in;
+          and what you decided of a board change it raised;
+        </li>
+        <li>
+          that a test was run on a board from its Test card on the project map, and whether
+          it was Watch;
+        </li>
+        <li>
           which features the view was put into (a section, the exploded view, parts shown
           alone or hidden, the blueprint, the assembly guides, a reference scene, a project’s
-          own tools, a circuit board, the inspiration board) and how a circuit board was
+          own tools, a circuit board, the inspiration board, the project map) and how a circuit board was
           looked at (its technical view, its schematic, a layer of its copper, on a hand),
           and that the model was drawn in Render, a part given a material, the sounds
           turned off, the projects listed by when they were made or in your own order, or

@@ -15,6 +15,7 @@ import {
   type GuideGiven,
 } from "../shared/assembly-format"
 import { MAKING_STEPS, type MakingStep } from "../shared/board-format"
+import { VIAS, type Via } from "../shared/map-format"
 import type { Arrangement } from "./imports"
 
 /** What a tool gives back: words, or a picture. */
@@ -378,6 +379,20 @@ export type NewProject = {
 export type HandOver = { project: string; brief: string }
 
 /**
+ * How this project connects to another of its group, or two of its boards to each
+ * other (`project` null), as an agent writes it down for the project map: or takes it
+ * back (`remove`).
+ */
+export type Linked = {
+  project: string | null
+  via: Via
+  why: string
+  here: string | null
+  there: string | null
+  remove: boolean
+}
+
+/**
  * What an agent begins a new project with, beside the one it is working in, with what the
  * user wants made there; and, where the project is one of a group, what it hands a change
  * over to another of them with (`hand`, by the names of those it can: `others`). Each
@@ -385,8 +400,13 @@ export type HandOver = { project: string; brief: string }
  */
 export function projectTools(
   start: (asked: NewProject) => Promise<string>,
-  hand?: { others: string[]; over: (asked: HandOver) => Promise<string> }
+  hand?: {
+    others: string[]
+    over: (asked: HandOver) => Promise<string>
+  },
+  link?: { others: string[]; write: (asked: Linked) => Promise<string> }
 ): AppTool[] {
+  const others = [...new Set(link?.others ?? [])]
   return [
     ...(hand
       ? [
@@ -405,6 +425,73 @@ export function projectTools(
             },
             async ({ project, brief }) =>
               hand.over({ project, brief }).then(words, failed)
+          ),
+        ]
+      : []),
+    ...(link
+      ? [
+          appTool(
+            "link",
+            `Write down how things connect, for the project map, where the user sees the model, its circuit boards and their firmware as cards, joined by lines with a symbol in the middle for what joins them: two of this project's boards (a cable between them, one plugged onto the other)${others.length > 0 ? ", or this project and another of its group (the mic's board talking to the speaker's over Bluetooth, the speaker sitting in the stand)" : ""}. Call it once they connect, or the way they do changes. Written in this project's folder, as this version has it; again for the same two things, it takes the place of what was said before.`,
+            {
+              ...(others.length > 0
+                ? {
+                    project: z
+                      .enum(others as [string, ...string[]])
+                      .optional()
+                      .describe(
+                        "The other project, by its name; left out for two boards of this one."
+                      ),
+                  }
+                : {}),
+              via: z
+                .enum(VIAS)
+                .describe(
+                  "What joins them, drawn as its symbol on the line: wire (any cable, connector, ribbon, header or solder), bluetooth, wifi, radio (LoRa, Zigbee, ESP-NOW, another radio), usb, or fitted (one sits in or on the other, with nothing electrical between them)."
+                ),
+              why: z
+                .string()
+                .describe(
+                  'How the two connect, in 14 words or fewer, read at a glance beside the symbol: "6-pin FFC into J3: I2S audio and 3.3 V", "BLE audio to the speaker", "Sits in the base, held by 4 M3 screws". The thing that joins them, and what goes across it.'
+                ),
+              here: z
+                .string()
+                .optional()
+                .describe(
+                  "The board of this project at this end, by what it is known by (its file's name without .circuit.tsx), where a board is."
+                ),
+              there: z
+                .string()
+                .optional()
+                .describe(
+                  "The board at the other end, likewise: of the other project, or another of this one's."
+                ),
+              remove: z
+                .boolean()
+                .optional()
+                .describe(
+                  "Take back what was written of the two, where they no longer connect: with no board named, all of what was written of that project."
+                ),
+            },
+            async (given: {
+              project?: unknown
+              via: Via
+              why: string
+              here?: string
+              there?: string
+              remove?: boolean
+            }) =>
+              link
+                .write({
+                  project:
+                    typeof given.project === "string" ? given.project : null,
+                  via: given.via,
+                  why: given.why,
+                  here: given.here?.trim() || null,
+                  there: given.there?.trim() || null,
+                  remove: given.remove ?? false,
+                })
+                .then(words, failed)
           ),
         ]
       : []),

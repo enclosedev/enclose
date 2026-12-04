@@ -1,11 +1,12 @@
 // A theme: colours of its own for some of what the window is drawn in, in the light look
-// and in the dark, for the parts of a model, and for a circuit board in PCB mode. What it
-// leaves out is the app's own. A theme is a file to itself in themes/ at the top of the
-// repository, which goes out with the app; run from a checkout, the app's theme creator
-// writes one there, for it to be put to the app in a pull request. The app's own look,
-// light and dark, is no theme that can be taken away: it is src/index.css and the
-// palette, with what themes/default.json changes of them, under every theme. That file
-// is written in the theme creator too, and put to the app the same way.
+// and in the dark, for the parts of a model, for the project map, and for a circuit board
+// in PCB mode. What it leaves out is the app's own. A theme is a file to itself in
+// themes/ at the top of the repository, which goes out with the app; run from a
+// checkout, the app's theme creator writes one there, for it to be put to the app in a
+// pull request. The app's own look, light and dark, is no theme that can be taken away:
+// it is src/index.css and the palette, with what themes/default.json changes of them,
+// under every theme. That file is written in the theme creator too, and put to the app
+// the same way.
 import { PALETTE_NAMES, type PaletteName } from "./palette"
 
 /** The folder at the top of the repository that the themes are in. */
@@ -87,6 +88,70 @@ export const SLOTS = [
     label: "Tools",
     detail: "The project's own tools, and their panel",
     token: "--tool",
+  },
+  // the project map
+  {
+    id: "map-ground",
+    area: "Project Map",
+    label: "Background",
+    detail: "What the cards stand on",
+    token: "--map-ground",
+  },
+  {
+    id: "map-card",
+    area: "Project Map",
+    label: "Cards",
+    detail: "Each card, under its head",
+    token: "--map-card",
+  },
+  {
+    id: "map-head",
+    area: "Project Map",
+    label: "Heads",
+    detail: "The strip at the top of a card, that says what it is",
+    token: "--map-head",
+  },
+  {
+    id: "map-head-words",
+    area: "Project Map",
+    label: "Head text",
+    detail: "What a head says, and its symbol",
+    token: "--map-head-words",
+  },
+  {
+    id: "map-draft",
+    area: "Project Map",
+    label: "Draft heads",
+    detail: "A firmware's draft, told from its release beside it",
+    token: "--map-draft",
+  },
+  {
+    id: "map-draft-words",
+    area: "Project Map",
+    label: "Draft head text",
+    detail: "What a draft's head says",
+    token: "--map-draft-words",
+  },
+  {
+    id: "map-device",
+    area: "Project Map",
+    label: "Device heads",
+    detail: "A board plugged in, and its Test card",
+    token: "--map-device",
+  },
+  {
+    id: "map-device-words",
+    area: "Project Map",
+    label: "Device head text",
+    detail: "What a device's head says",
+    token: "--map-device-words",
+  },
+  {
+    id: "map-log",
+    area: "Project Map",
+    label: "Test output",
+    detail: "Behind what a test run says",
+    token: "--map-log",
   },
   {
     id: "settings-background",

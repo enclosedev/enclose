@@ -3,6 +3,17 @@
 
 import type { Building, StepsGone } from "./board-format"
 import type { PartColours, PartMaterials } from "./colours-format"
+import type { BenchEnd, BenchLine } from "./bench-format"
+import type { PluggedBoard } from "./devices-format"
+import type {
+  Decision,
+  FirmwareBuild,
+  FirmwareConfig,
+  FirmwareFlag,
+  FirmwareRelease,
+  FirmwareTests,
+} from "./firmware-format"
+import type { ProjectMap } from "./map-format"
 import type {
   InspirationBoard,
   InspirationFrames,
@@ -328,7 +339,28 @@ export type PartNote = { part: PartRef; text: string }
  * an answer to something that was asked there, or what they want made clear. Nothing
  * said, where the words are only pointed to, for the message to be about.
  */
-export type Quote = { quote: string; text: string }
+export type Quote = {
+  quote: string
+  text: string
+  /**
+   * Where the words are from, where they are not the agent's: a run of a firmware's test
+   * on the board, by the test's name ("Watch", "Cycle the LED").
+   */
+  bench?: string
+}
+
+/** What a run of a firmware's test begun is: going, or why not (see electron/bench.ts). */
+export type BenchStarted =
+  | { ok: true }
+  | { ok: false; said: string }
+  | {
+      ok: false
+      /**
+       * a script not let run yet, or changed since: what it runs, as one line and word
+       * by word, where, and what it is as it is now (its hash), for `allow`
+       */
+      ask: { command: string; words: string[]; folder: string; hash: string }
+    }
 
 /**
  * A picture put with a message: a photo, a sketch, a drawing. The app keeps a copy of
@@ -737,12 +769,54 @@ export type JlcpcbPart = {
   basic: boolean
 }
 
+/**
+ * One of a project's firmware, as the list of them has it (see shared/firmware-format.ts
+ * and electron/firmware.ts): what it is, how its last build and tests came out, the
+ * changes its board needs for the user to decide, and the versions released.
+ */
+export type FirmwareSummary = {
+  /** what its folder in firmware/ is called */
+  name: string
+  /** the version last released: 0.0.0 before the first */
+  version: string
+  /**
+   * what its code is as it is now: a release's version, or a draft of the next
+   * ("1.0.1-dev+3f2a9c1b", see `codeVersion`); null where its settings do not read
+   */
+  now: string | null
+  board: FirmwareConfig["board"]
+  imported: FirmwareConfig["imported"]
+  build: FirmwareBuild | null
+  tests: FirmwareTests | null
+  flags: FirmwareFlag[]
+  /** oldest first */
+  releases: FirmwareRelease[]
+  /** what was last written to a board, where anything was */
+  flashed: { at: string; ok: boolean; port: string; version: string } | null
+  /**
+   * each time it was written to a board and went through, oldest first: the last few.
+   * With the port the board was on, and the board it was, where that can be told from
+   * another like it by its USB serial number (see `usbKey` in shared/devices-format.ts):
+   * null where it cannot.
+   */
+  flashes: { at: string; version: string; port: string; usb: string | null }[]
+  /**
+   * when it was last worked on (ms): a file of its code or its tests written, or the
+   * app's script at it (what it logs as it builds); null where there is nothing of it
+   */
+  touched: number | null
+  /** why its firmware.json does not read, where it does not */
+  trouble: string | null
+}
+
 export type BoardSummary = {
   /** what it is known by: what its file is called, without the ending */
   id: string
   name: string
   /** whether it is a board to be made: false of one only roughed out so far */
   finished: boolean
+  /** which revision of it this is (A, B), as its own file says: null where it says none */
+  revision: string | null
   /**
    * When it was last built (ms), which its built files are loaded again by: null while
    * there is nothing built of it to show
@@ -893,6 +967,7 @@ export const FEATURES = [
   "tools",
   "board",
   "inspiration",
+  "map",
   "technical",
   "schematic",
   "layers",
@@ -1180,6 +1255,70 @@ export type CadApi = {
      * such. Rejects where it cannot be looked up.
      */
     part(number: string): Promise<JlcpcbPart | null>
+  }
+  firmware: {
+    /** A project's firmware, by name: none if it has none. */
+    read(projectId: string): Promise<FirmwareSummary[]>
+    /**
+     * Say what the user decided of a change one of its boards needs (a flag): change the
+     * board, get round it in firmware, or leave it. The agent carries it out when it next
+     * works on the firmware. Resolves to whether it was written down, or why not.
+     */
+    decide(
+      projectId: string,
+      firmware: string,
+      flag: string,
+      decision: Decision
+    ): Promise<{ ok: true } | { ok: false; why: string }>
+  }
+  devices: {
+    /**
+     * Begin watching the boards plugged into this computer, for as long as the project
+     * map shows them: resolves to those there now (see shared/devices-format.ts). None
+     * until PlatformIO is on the computer, which an agent puts there when it first
+     * builds a firmware: it is what lists them.
+     */
+    watch(): Promise<PluggedBoard[]>
+    /** Stop watching them. */
+    rest(): Promise<void>
+    /** Told as one is plugged in or pulled out, or says what it runs. */
+    onChange(listener: (boards: PluggedBoard[]) => void): () => void
+  }
+  bench: {
+    /**
+     * Run one of a firmware's tests (or "watch") on the board plugged in on a port (see
+     * electron/bench.ts). A script the user has not let run yet, or that has changed
+     * since, is not begun: what it runs comes back, for them to be asked, and it is
+     * begun with `allow`, the hash it came back with, once they have. Changed since
+     * then, it is asked of again.
+     */
+    start(given: {
+      projectId: string
+      firmware: string
+      port: string
+      test: string
+      /** what the run is known by, in what is told of it */
+      run: string
+      allow?: string
+    }): Promise<BenchStarted>
+    /** Stop the run of a firmware's test, where one is going. */
+    stop(projectId: string, firmware: string): Promise<void>
+    /** Told what a run says, a few lines at a time, by its key (`benchKey`). */
+    onLines(
+      listener: (key: string, run: string, lines: BenchLine[]) => void
+    ): () => void
+    /** Told when a run has ended, and how. */
+    onEnded(
+      listener: (key: string, run: string, end: BenchEnd) => void
+    ): () => void
+  }
+  map: {
+    /**
+     * The map of a project's group (see shared/map-format.ts): it and the other projects
+     * listed with it, each with its model, boards and firmware, and how they connect.
+     * Null where the project is not there to be mapped.
+     */
+    read(projectId: string): Promise<ProjectMap | null>
   }
   assembly: {
     /** A project's assembly guides, the one written last first: none if it has none. */
@@ -1560,6 +1699,16 @@ export const CHANNEL = {
   boardsRead: "boards:read",
   boardsSave: "boards:save",
   boardsPart: "boards:part",
+  firmwareRead: "firmware:read",
+  firmwareDecide: "firmware:decide",
+  mapRead: "map:read",
+  devicesWatch: "devices:watch",
+  devicesRest: "devices:rest",
+  devicesChanged: "devices:changed",
+  benchStart: "bench:start",
+  benchStop: "bench:stop",
+  benchLines: "bench:lines",
+  benchEnded: "bench:ended",
   assemblyRead: "assembly:read",
   assemblyMake: "assembly:make",
   assemblyOpen: "assembly:open",

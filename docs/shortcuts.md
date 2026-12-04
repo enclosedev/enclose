@@ -33,6 +33,7 @@ is Ctrl off a Mac.
 | Shift+P | [Circuit boards](working-with-the-agent.md#circuit-boards), to open one in PCB mode |
 | A | [Assembly guides](working-with-the-agent.md#assembly-guides) |
 | Shift+I | The [inspiration board](working-with-the-agent.md#the-inspiration-board) |
+| Shift+M | The [project map](working-with-the-agent.md#the-project-map) |
 | Cmd+F | [Search](parts.md#search) |
 | T | [Tools of the project's own](project-tools.md) |
 | Cmd+Z | [Take back](working-with-the-agent.md#taking-a-change-back) the last change to the model, or what was hidden or shown. What an agent did takes a second press |

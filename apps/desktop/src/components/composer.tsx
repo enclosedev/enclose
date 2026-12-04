@@ -9,6 +9,7 @@ import {
   LockKeyholeOpenIcon,
   PaperclipIcon,
   PencilIcon,
+  FlaskConicalIcon,
   QuoteIcon,
   SparklesIcon,
   SquareIcon,
@@ -580,6 +581,37 @@ function Waiting({
                   type="button"
                   onClick={() => dropCalled(part.id)}
                   aria-label={`Leave ${part.label} out of the message`}
+                  className={OFF}
+                >
+                  <XIcon className="size-3" />
+                </button>
+              </Badge>
+            )
+          }
+          if ("quote" in chip && chip.quote.bench !== undefined) {
+            // what a run of a test on the board said, from the project map's Test card
+            const one = chip.quote
+            return (
+              <Badge
+                key={one.id}
+                data-quote={one.id}
+                variant="secondary"
+                className={cn(
+                  "h-6 max-w-52 shrink-0 gap-1 pr-1",
+                  noted === one.id && "just-noted"
+                )}
+              >
+                <span
+                  title={one.quote}
+                  className="flex min-w-0 items-center gap-1.5"
+                >
+                  <FlaskConicalIcon className="size-3 shrink-0" />
+                  <span className="truncate">{one.bench}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => dropQuote(one.id)}
+                  aria-label="Leave the test's run out of the message"
                   className={OFF}
                 >
                   <XIcon className="size-3" />

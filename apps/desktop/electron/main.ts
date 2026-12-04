@@ -27,7 +27,9 @@ import {
   OWN_SCENE,
   PROVIDERS,
   SCENE_HOST,
+  type BenchStarted,
   type BoardSummary,
+  type FirmwareSummary,
   type GroupAsked,
   type GuideSummary,
   type Looks,
@@ -51,7 +53,16 @@ import {
   type ViewportRequest,
   type ViewportResponse,
 } from "../shared/api"
+import type { PluggedBoard } from "../shared/devices-format"
+import type { ProjectMap } from "../shared/map-format"
 import { BOARD_FOLDER, builtOf } from "../shared/board-format"
+import { benchKey, MOST_NAME, MOST_SHARED, WATCH } from "../shared/bench-format"
+import {
+  DECISIONS,
+  FIRMWARE_FOLDER,
+  FIRMWARE_NAME,
+  type Decision,
+} from "../shared/firmware-format"
 import { archiveOf, EXAMPLES, EXAMPLES_URL } from "../shared/examples"
 import {
   INSPIRATION_FOLDER,
@@ -76,6 +87,16 @@ import { Analytics, modelSaid, POSTHOG } from "./analytics"
 import { LEFT_BEHIND, unpack, type Filed } from "./archive"
 import { fileGuide, guideOf, guidesIn, removeGuide } from "./assembly"
 import { boardsIn } from "./boards"
+import {
+  decideFlag,
+  firmwareCounted,
+  firmwareDoneSince,
+  firmwareIn,
+  writtenKinds,
+} from "./firmware"
+import { Bench } from "./bench"
+import { Devices } from "./devices"
+import { mapOf } from "./map"
 import { jlcpcbParts } from "./jlcpcb"
 import { Drafts } from "./drafts"
 import { Previews } from "./previews"
@@ -313,6 +334,34 @@ const EXAMPLES_HERE = path.join(TOP, "examples")
 const THEMES = path.join(TOP, THEME_FOLDER)
 /** the reference scenes the app has of its own, for a model to be seen in */
 const SCENES = appScenes(path.join(TOP, "kit", "scenes"))
+/**
+ * When the firmware of each project was last counted, for the app's usage data (ms): what
+ * kit/firmware.mjs did since is a turn's work on it. From when the app was opened, at
+ * first, so that nothing done before is counted.
+ */
+const firmwareCountedAt = new Map<string, number>()
+const OPENED_AT = Date.now()
+
+/** Count what a turn that just ended did with a project's firmware, where it did anything. */
+function countFirmware(projectId: string) {
+  const project = projects.get(projectId)
+  if (!project) return
+  const since = firmwareCountedAt.get(projectId) ?? OPENED_AT
+  const done = firmwareDoneSince(project.path, since)
+  firmwareCountedAt.set(
+    projectId,
+    Math.max(since, ...done.map((one) => one.at))
+  )
+  const counted = firmwareCounted(done)
+  if (counted) analytics?.record("firmware worked on", counted)
+  // (a flag the user decided, in the conversation, as the agent wrote it down)
+  for (const one of done)
+    if (one.action === "decide" && DECISIONS.includes(one.decision as Decision))
+      analytics?.record("firmware flag decided", {
+        decision: one.decision as Decision,
+      })
+}
+
 /** quick looks at the boards an agent writes, as it writes them */
 const previews = new Previews({
   script: path.join(TOP, "kit", "board.mjs"),
@@ -1330,14 +1379,22 @@ const quotesFrom = (given: unknown): Quote[] =>
   (Array.isArray(given) ? given : [])
     .flatMap((one: Partial<Quote> | null) => {
       const quote = typeof one?.quote === "string" ? one.quote.trim() : ""
+      // (a run of a test on the board, which is longer than words picked out: its end)
+      const bench =
+        typeof one?.bench === "string"
+          ? one.bench.replace(/\s+/g, " ").trim().slice(0, MOST_NAME) || "Test"
+          : null
       return quote
         ? [
             {
-              quote: quote.slice(0, MOST_QUOTED),
+              quote: bench
+                ? quote.slice(-MOST_SHARED)
+                : quote.slice(0, MOST_QUOTED),
               text:
                 typeof one?.text === "string"
                   ? one.text.trim().slice(0, MOST_QUOTED)
                   : "",
+              ...(bench ? { bench } : {}),
             },
           ]
         : []
@@ -1680,6 +1737,127 @@ function wire() {
     const project = projects.get(String(id))
     return project ? readTools(project.path) : []
   })
+  ipcMain.handle(CHANNEL.firmwareRead, (_, id: string): FirmwareSummary[] => {
+    const project = projects.get(String(id))
+    return project ? firmwareIn(project.path) : []
+  })
+  ipcMain.handle(
+    CHANNEL.firmwareDecide,
+    (_, id: string, firmware: string, flag: string, decision: unknown) => {
+      const project = projects.get(String(id))
+      if (!project) return { ok: false, why: "There is no such project." }
+      if (!DECISIONS.includes(decision as Decision))
+        return { ok: false, why: "That is not a decision." }
+      const said = decideFlag(
+        project.path,
+        String(firmware),
+        String(flag),
+        decision as Decision
+      )
+      if (said.ok)
+        analytics?.record("firmware flag decided", {
+          decision: decision as Decision,
+        })
+      return said
+    }
+  )
+  ipcMain.handle(CHANNEL.mapRead, (_, id: string): ProjectMap | null =>
+    mapOf(
+      String(id),
+      list(),
+      settings.get().versions ? (one) => versions.on(one) : null,
+      (one) => versions.copies(one)
+    )
+  )
+  // The boards plugged in, watched while the project map shows them. One is asked what
+  // it runs only while no agent is at work: one may be writing to it.
+  // The tests of a firmware, run on the board plugged in from the Test card beside it:
+  // none while an agent is at work, and the board's port the run's while it goes.
+  const bench: Bench = new Bench({
+    may: () => !threads.inTurn(),
+    asking: (port): boolean => devices.isAsking(port),
+    tell: (key, run, lines) => send(CHANNEL.benchLines, key, run, lines),
+    ended: (key, run, end) => send(CHANNEL.benchEnded, key, run, end),
+    trustFile: path.join(app.getPath("userData"), "bench-allowed.json"),
+  })
+  const devices: Devices = new Devices({
+    busy: (port): boolean => bench.holds(port),
+    may: () => !threads.inTurn(),
+    known: () =>
+      new Set(
+        list()
+          .filter((project) => !project.missing)
+          .flatMap((project) => writtenKinds(project.path))
+      ),
+    tell: (boards) => {
+      // (no window to tell: nothing to watch for)
+      if (!win || win.isDestroyed()) devices.rest()
+      else send(CHANNEL.devicesChanged, boards)
+    },
+  })
+  ipcMain.handle(CHANNEL.devicesWatch, (): PluggedBoard[] => devices.watch())
+  ipcMain.handle(CHANNEL.devicesRest, () => devices.rest())
+  app.on("will-quit", () => {
+    devices.rest()
+    bench.rest()
+  })
+  const firmwareDir = (projectId: string, firmware: string) => {
+    const project = projects.get(String(projectId))
+    const name = String(firmware)
+    return project && FIRMWARE_NAME.test(name)
+      ? path.join(project.path, FIRMWARE_FOLDER, name)
+      : null
+  }
+  ipcMain.handle(
+    CHANNEL.benchStart,
+    (
+      _,
+      given: {
+        projectId: string
+        firmware: string
+        port: string
+        test: string
+        run: string
+        allow?: boolean
+      }
+    ): Promise<BenchStarted> => {
+      const dir = firmwareDir(given?.projectId, given?.firmware)
+      if (
+        !dir ||
+        typeof given.port !== "string" ||
+        typeof given.test !== "string"
+      )
+        return Promise.resolve({
+          ok: false,
+          said: "That firmware is not there.",
+        })
+      // (a board's port, as the boards watched list it, and nothing else)
+      if (!devices.list().some((one) => one.port === given.port))
+        return Promise.resolve({
+          ok: false,
+          said: "The board is not plugged in.",
+        })
+      return bench
+        .start({
+          key: benchKey(given.projectId, given.firmware),
+          run: String(given.run),
+          firmwareDir: dir,
+          port: given.port,
+          test: given.test,
+          allow: typeof given.allow === "string" ? given.allow : undefined,
+        })
+        .then((started) => {
+          if (started.ok)
+            analytics?.record("firmware test run", {
+              watch: given.test === WATCH,
+            })
+          return started
+        })
+    }
+  )
+  ipcMain.handle(CHANNEL.benchStop, (_, projectId: string, firmware: string) =>
+    bench.stop(benchKey(String(projectId), String(firmware)))
+  )
   ipcMain.handle(CHANNEL.boardsRead, (_, id: string): BoardSummary[] => {
     const project = projects.get(String(id))
     return project ? boardsIn(project.path) : []
@@ -2838,14 +3016,16 @@ if (!app.requestSingleInstanceLock()) {
       onRenamed: (from, to) => followFolder(from, to),
       // (what the commit says is what came of the turn, as a change log, where Claude
       // Code is there to write one; and what was asked, where it is not)
-      onTurned: (projectId, conversationId, what, conversation, said) =>
+      onTurned: (projectId, conversationId, what, conversation, said) => {
+        countFirmware(projectId)
         void backups.record(projectId, {
           what,
           conversation,
           conversationId,
           log: (files) =>
             changeLog(providers.launch("claude"), what, said, files),
-        }),
+        })
+      },
       history: (projectId) => {
         const project = projects.get(projectId)
         if (!project?.kept || !isRepository(project.path)) return "off"

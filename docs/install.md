@@ -18,9 +18,25 @@ Enclose is for macOS, 13 (Ventura) or newer, and for Linux (x86_64 and aarch64).
   has build123d, Enclose uses it. Where it has not, Enclose makes a Python of its own with
   build123d in it the first time it opens, once (a few hundred MB to download, kept in its
   own folder), and builds with that: the build123d it is known to work with (0.11.1), not
-  whichever is newest.
-- For circuit boards, [Node.js](https://nodejs.org) 18 or later. Boards are designed
-  with [tscircuit](https://tscircuit.com), which the first board fetches, once.
+  whichever is newest. (Firmware asks a little more of yours on Debian and Ubuntu: see
+  below.)
+- For circuit boards and firmware, [Node.js](https://nodejs.org) 18 or later. Boards are
+  designed with [tscircuit](https://tscircuit.com), which the first board fetches, once.
+  Firmware is built with [PlatformIO](https://platformio.org), which the first firmware
+  puts in a Python of its own (in `~/.platformio/enclose`), made from the `python3` that
+  is first on the PATH, once; each chip's tools come with the first build for it.
+- For firmware, a compiler for its own tests, which are run on your computer: on a Mac,
+  the Xcode command line tools (`xcode-select --install`); on Linux, a C++ compiler
+  (`build-essential` on Debian and Ubuntu, `gcc-c++` on Fedora, `base-devel` on Arch).
+  On Linux there is a little more to it as well:
+  - On Debian and Ubuntu, where Enclose uses the system's Python, `python3-venv`,
+    without which that Python cannot make PlatformIO's.
+  - Leave to open the board's serial port, to write to a board and read it:
+    `sudo usermod -aG dialout $USER` (on Arch the group is `uucp`), then log out and in
+    again for it to count.
+  - On Ubuntu, `brltty` (for Braille displays) takes boards whose USB is a CH340 for
+    its own, and the port goes before anything can open it. Without a Braille display,
+    `sudo apt remove brltty`.
 
 ## On macOS
 

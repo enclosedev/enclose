@@ -48,6 +48,11 @@ marked as coming from this project, and the agent there makes the change, in tha
 project's own history. Where that conversation is busy, it waits its turn. This
 conversation says it was handed over.
 
+How two projects of a group connect, the agent writes down in a line, in
+`enclose.links.json` in the folder of the project it is at work on: the
+[project map](working-with-the-agent.md#the-project-map) shows the group with them joined
+by it.
+
 ## New projects
 
 A new project is given a stand-in name to begin with ("Quiet heron") and a folder to
@@ -112,8 +117,8 @@ is `main`, and each other's `version/<what it began with>`, from where the proje
 when it began. A commit goes on the branch of the
 conversation whose version the folder holds: turning to another waits for the commit of
 the turn that just ended. With versions off, everything is on `main`. What the build writes
-(`build/`), a Python of the project's own, Python's caches and `.env` files are left
-out, in `.gitignore`; a file of 50 MB or more is kept with Git LFS. A folder too big to
+(`build/`), a Python of the project's own, Python's caches, PlatformIO's own folder
+(`.pio/`) and `.env` files are left out, in `.gitignore`; a file of 50 MB or more is kept with Git LFS. A folder too big to
 have [versions](working-with-the-agent.md#versions) has no history kept either. The app brings its own git,
 with Git LFS, so nothing has to be installed for it.
 

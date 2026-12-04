@@ -9,6 +9,7 @@ import {
   ChevronDownIcon,
   ClockIcon,
   EyeIcon,
+  FlaskConicalIcon,
   FolderPlusIcon,
   GitBranchPlusIcon,
   PanelRightCloseIcon,
@@ -241,8 +242,20 @@ const UserMessage = React.memo(function UserMessage({
           className="flex flex-col items-start gap-1.5"
         >
           <Badge variant="outline" title={one.quote} className="max-w-full">
-            <QuoteIcon data-icon="inline-start" className="shrink-0" />
-            <span className="min-w-0 truncate">{inLine(one.quote)}</span>
+            {one.bench !== undefined ? (
+              <>
+                <FlaskConicalIcon
+                  data-icon="inline-start"
+                  className="shrink-0"
+                />
+                <span className="min-w-0 truncate">{one.bench}</span>
+              </>
+            ) : (
+              <>
+                <QuoteIcon data-icon="inline-start" className="shrink-0" />
+                <span className="min-w-0 truncate">{inLine(one.quote)}</span>
+              </>
+            )}
           </Badge>
           {one.text}
         </Bubble>
