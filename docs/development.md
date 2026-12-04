@@ -472,7 +472,11 @@ folder of its own where new projects go; it is added to the app under the id it 
 backed up as, so that it goes on being backed up as the same project, and its model is
 made again (what the model's build makes is not backed up). What a build deeper in a
 project makes is, though: `.gitignore`'s `build/` is every build folder to git, a circuit
-board's among them, which the model is made with and which is long to make again.
+board's among them, which the model is made with and which is long to make again. Not a
+firmware's logs, which have what its board said over USB in them, nor its secrets
+(`include/secrets.h`), nor the program a release of it was built into (`firmware.bin`
+and `firmware.elf`), which has those secrets in it: a release brought back keeps its code
+and manifest, but has nothing to write to a board.
 
 Each account may keep 5 GB (`STORAGE_LIMIT`), files and snapshots together, and all of
 them together `SERVICE_LIMIT`, in [`src/account.ts`](../apps/cloud/src/account.ts). That

@@ -185,6 +185,19 @@ describe("doneSince", () => {
       { at: Date.parse("2026-11-17T11:30:00.000Z"), action: "flash", ok: true },
     ])
   })
+
+  it("keeps what a flag was decided as", () => {
+    const log =
+      '{"at":"2026-11-17T12:00:00.000Z","action":"decide","ok":true,"decision":"board"}'
+    expect(doneSince(log, 0)).toEqual([
+      {
+        at: Date.parse("2026-11-17T12:00:00.000Z"),
+        action: "decide",
+        ok: true,
+        decision: "board",
+      },
+    ])
+  })
 })
 
 describe("compareVersions", () => {

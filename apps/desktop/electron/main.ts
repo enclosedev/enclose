@@ -354,6 +354,12 @@ function countFirmware(projectId: string) {
   )
   const counted = firmwareCounted(done)
   if (counted) analytics?.record("firmware worked on", counted)
+  // (a flag the user decided, in the conversation, as the agent wrote it down)
+  for (const one of done)
+    if (one.action === "decide" && DECISIONS.includes(one.decision as Decision))
+      analytics?.record("firmware flag decided", {
+        decision: one.decision as Decision,
+      })
 }
 
 /** quick looks at the boards an agent writes, as it writes them */

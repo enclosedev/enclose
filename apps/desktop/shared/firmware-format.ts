@@ -414,7 +414,13 @@ export function releasesIn(
 }
 
 /** One thing kit/firmware.mjs did, as build/log.jsonl has it. */
-export type FirmwareDone = { at: number; action: string; ok: boolean }
+export type FirmwareDone = {
+  at: number
+  action: string
+  ok: boolean
+  /** of a flag decided ("decide"): what the user decided, as kit/firmware.mjs logs it */
+  decision?: string
+}
 
 /** What kit/firmware.mjs did after a time (ms), from build/log.jsonl. */
 export function doneSince(log: string, since: number): FirmwareDone[] {
@@ -426,7 +432,13 @@ export function doneSince(log: string, since: number): FirmwareDone[] {
       if (!isObject(one) || !text(one.action)) continue
       const at = Date.parse(String(one.at))
       if (!Number.isFinite(at) || at <= since) continue
-      done.push({ at, action: text(one.action)!, ok: one.ok !== false })
+      const decision = text(one.decision)
+      done.push({
+        at,
+        action: text(one.action)!,
+        ok: one.ok !== false,
+        ...(decision ? { decision } : {}),
+      })
     } catch {
       // (a line half written)
     }

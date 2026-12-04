@@ -67,6 +67,15 @@ const deeperBuild = (file: string) => {
   )
 }
 
+/**
+ * A firmware release's own program, built with its secrets.h in it (a Wi-Fi password):
+ * kept on this computer, and not backed up until secrets are kept out of builds.
+ */
+const releasedProgram = (file: string) =>
+  /^firmware\/[^/]+\/releases\/[^/]+\/firmware\.(bin|elf)$/.test(
+    file.split(path.sep).join("/")
+  )
+
 export type CloudProject = { id: string; name: string; path: string }
 
 /** How a backup ended, as it is counted (the app's usage data). */
@@ -476,7 +485,7 @@ export class CloudBackup {
               ? ignored.stdout.split("\0").filter(Boolean).filter(deeperBuild)
               : []),
           ]),
-        ]
+        ].filter((file) => !releasedProgram(file))
     }
     const files: string[] = []
     const walk = async (at: string) => {
@@ -498,7 +507,7 @@ export class CloudBackup {
       }
     }
     await walk("")
-    return files
+    return files.filter((file) => !releasedProgram(file))
   }
 
   private async hashOf(abs: string, stat: fs.Stats): Promise<string> {

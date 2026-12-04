@@ -2532,6 +2532,8 @@ async function main(args) {
           decided: new Date().toISOString(),
           done: decision === "leave",
         });
+        // (for the app to count, as it counts the rest: what was decided, not of what)
+        logged(dir, "decide", { ok: true, decision });
       } else if (what === "done") {
         if (!flag.decision)
           stop("It has not been decided yet: the user decides.");
