@@ -1,7 +1,8 @@
 # Projects
 
 A project is a folder. Drop one on the window, or use the + under the project cards to
-open one (Cmd+O) or to start a new project (Cmd+N). STEP, STL and OBJ files can be
+open one (Cmd+O) or to start a new project (Cmd+N). An [Enclose file](#enclose-files),
+a group of projects in one file, opens the same way. STEP, STL and OBJ files can be
 dropped and opened the same way: see [Starting from CAD files](#starting-from-cad-files).
 
 The cards are listed by group, under a heading for each (see [Groups](#groups)): the
@@ -164,6 +165,45 @@ examples in [`examples/`](../examples), at the top of the repository, and copies
 from there instead.
 [How they are packed](development.md#the-examples) is with the notes on working on the
 app.
+
+## Enclose files
+
+A group can go to someone else, or be kept, as one file: right-click any of its cards for
+**Save group as Enclose file** (**Save as Enclose file**, for a project on its own), and
+pick where it goes. Every project of the group is in it, a speaker with its mic and its
+cable clip, so the one thing goes as one, under the group's name: `Sound speaker.enclose`.
+
+Double-click one, drop it on the window or on the app's icon, or open it with Cmd+O, and
+each of its projects is made again where new projects go, together in a group of their
+own, with their models built as they were and the links between them on the
+[project map](working-with-the-agent.md#the-project-map). What was opened is left as it
+was, and opening it again makes another copy.
+
+What goes in is each project as it stands: its files and its models, its circuit boards
+and its firmware with their releases. What stays out is what is yours, or can be made
+again: its history and conversations, the Pythons made in it, what PlatformIO and npm
+fetch and build (`.pio`, `node_modules`), `.env` files, and the secrets kept for its
+firmware, which were never in the folder. So does whatever an agent takes for
+instructions or settings of the folder's own, wherever it is in it: `CLAUDE.md`,
+`AGENTS.md`, `GROK.md`, `.mcp.json`, `opencode.json`, and the `.claude`, `.codex`,
+`.grok`, `.opencode` and `.agents` folders. They are left out again as a file is opened,
+whoever made it, so that nobody can tell your agent what to do by way of one.
+
+An Enclose file can be anybody's, so its projects open to be looked at, and nothing of
+them runs until you trust them. A line at the foot of the view says **File created by
+another user**, with **Learn more**, which says why in plain words, and **Trust
+project**. The first message you send, the first assembly guide you ask for, or the
+first test of its firmware you run on a board asks first too, since building a project
+runs its code on your computer: its model, its circuit boards and its firmware. Trusting
+one project trusts the others that came with it. Until then no agent works in it, and
+its build is not tried again as the app opens.
+
+On a Mac, Finder calls an Enclose file an Enclose Project and opens it with Enclose; on
+Linux, so does a desktop where the app was installed from its deb, rpm or pacman package.
+
+Inside, it is a tar archive squeezed with Brotli, as the examples are, with an
+`enclose-file.json` first that says what group it is and which folder holds each
+project ([`electron/enclose-file.ts`](../apps/desktop/electron/enclose-file.ts)).
 
 ## Starting from CAD files
 

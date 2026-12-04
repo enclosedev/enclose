@@ -73,6 +73,13 @@ type Saved = {
   pinned?: number
   /** the group it is listed in, which every project is */
   group?: string
+  /**
+   * Made of an Enclose file, which may be anybody's, and its code not trusted yet:
+   * nothing of it is run until the user says it may be (`trustCode`). No turn of an
+   * agent begins in it, no bench test runs, and its build is not tried again as the app
+   * opens.
+   */
+  received?: boolean
 }
 
 /**
@@ -172,6 +179,11 @@ export function folderName(name: string, made: Date): string {
     two(made.getDate()),
     two(made.getHours()) + two(made.getMinutes()),
   ].join("-")
+  return `${when}-${slugOf(name)}`
+}
+
+/** A name in lower case with dashes, as a folder is called after it: "pill-box". */
+export function slugOf(name: string): string {
   const slug = name
     // accents come off their letters, so that "café" is "cafe"
     .normalize("NFKD")
@@ -179,7 +191,7 @@ export function folderName(name: string, made: Date): string {
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, "-")
     .replace(/^-+|-+$/g, "")
-  return `${when}-${slug || "untitled"}`
+  return slug || "untitled"
 }
 
 /**
@@ -971,6 +983,7 @@ export class Projects {
           redo: null,
           conversations: [],
           settingsToTrust: false,
+          codeToTrust: p.received === true,
           group,
         }
       const manifest = this.found.get(p.id)?.manifest ?? null
@@ -1012,6 +1025,7 @@ export class Projects {
         conversations: conversations(p.id),
         settingsToTrust:
           !madeHere(p) && p.trusted === undefined && ownSettings(p.path),
+        codeToTrust: p.received === true,
         group,
       }
     })
@@ -1129,6 +1143,25 @@ export class Projects {
     )
   }
 
+  /** Whether a project came from an Enclose file whose code the user has yet to trust. */
+  codeToTrust(id: string): boolean {
+    return this.saved.find((p) => p.id === id)?.received === true
+  }
+
+  /**
+   * The user trusts the code of a project that came from an Enclose file: its builds
+   * may run from now on, and so may those of the others of its group that came with it,
+   * since a turn in one reads and builds the others.
+   */
+  trustCode(id: string) {
+    const project = this.saved.find((p) => p.id === id)
+    if (!project?.received) return
+    for (const one of this.saved)
+      if (one.received && one.group === project.group) delete one.received
+    this.save()
+    this.onChange()
+  }
+
   /** The user says whether the agent goes by the settings the folder has of its own. */
   trust(id: string, trusted: boolean) {
     const project = this.saved.find((p) => p.id === id)
@@ -1194,6 +1227,7 @@ export class Projects {
       standIn?: boolean
       reading?: boolean
       lookOver?: Written
+      received?: boolean
     },
     /** the group it goes in; a new one of its own where none is given, or it is gone */
     into?: string | null,
@@ -1229,6 +1263,7 @@ export class Projects {
             made: true,
             ...(made.standIn ? { standIn: true } : {}),
             ...(made.lookOver ? { lookOver: made.lookOver } : {}),
+            ...(made.received ? { received: true } : {}),
           }
         : {}),
       addedAt: now,

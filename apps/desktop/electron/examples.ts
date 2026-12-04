@@ -80,7 +80,7 @@ export function ownExporter(script: string): string {
  * example has had each of its files written a moment ago, in no order that says which
  * was made first: the example's boards come built as they are.
  */
-function boardsTogether(dir: string, at = new Date()) {
+export function boardsTogether(dir: string, at = new Date()) {
   const folder = path.join(dir, BOARD_FOLDER)
   if (!fs.existsSync(folder)) return
   for (const entry of fs.readdirSync(folder, {

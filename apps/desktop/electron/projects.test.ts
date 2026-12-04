@@ -687,6 +687,40 @@ describe("Projects", () => {
     again.close()
   })
 
+  it("runs nothing of what came from an Enclose file until its code is trusted, for all of its group", () => {
+    const file = path.join(root, "state/projects.json")
+    write("speaker/model.py", "")
+    write("mic/model.py", "")
+    write("other/model.py", "")
+    const projects = new Projects(file, () => {})
+    const speaker = projects.add(path.join(root, "speaker"), {
+      name: "Speaker",
+      received: true,
+    })
+    const group = projects.groupOf(speaker)
+    const mic = projects.add(
+      path.join(root, "mic"),
+      { name: "Mic", received: true },
+      group
+    )
+    const other = projects.add(path.join(root, "other"), { name: "Other" })
+    const asking = () =>
+      projects
+        .list(idle)
+        .filter((p) => p.codeToTrust)
+        .map((p) => p.id)
+    expect(asking()).toEqual([speaker, mic])
+    expect(projects.get(speaker)?.received).toBe(true)
+    expect(projects.codeToTrust(other)).toBe(false)
+    projects.trustCode(mic)
+    expect(asking()).toEqual([])
+    expect(projects.get(speaker)?.received).toBeUndefined()
+    const again = new Projects(file, () => {})
+    expect(again.codeToTrust(speaker)).toBe(false)
+    projects.close()
+    again.close()
+  })
+
   it("takes a folder's own settings out of it, and nothing else of .claude", () => {
     write("copy/.claude/settings.json", { hooks: {} })
     write("copy/.claude/settings.local.json", { hooks: {} })

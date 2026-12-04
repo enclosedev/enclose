@@ -9,6 +9,7 @@ import path from "node:path"
 import readline from "node:readline"
 
 import type { BringingIn } from "../shared/api"
+import { isEncloseFile } from "../shared/enclose-file-format"
 import { CONFIG_NAMES } from "../shared/manifest-format"
 import {
   findModel,
@@ -83,6 +84,8 @@ export type Opened = {
   folders: string[]
   /** CAD files to bring in, each lot as a project of its own */
   bundles: Bundle[]
+  /** Enclose files, each a group of projects to be made again */
+  enclosed: string[]
   /** what was given that is neither */
   refused: string[]
 }
@@ -106,7 +109,7 @@ export function sortOpened(
   paths: string[],
   known: (dir: string) => boolean = () => false
 ): Opened {
-  const opened: Opened = { folders: [], bundles: [], refused: [] }
+  const opened: Opened = { folders: [], bundles: [], enclosed: [], refused: [] }
   const loose: string[] = []
   for (const given of paths) {
     let stat: fs.Stats
@@ -127,7 +130,9 @@ export function sortOpened(
             as: file,
           })),
         })
-    } else if (stat.isFile() && isCad(given)) loose.push(given)
+    } else if (stat.isFile() && isEncloseFile(given))
+      opened.enclosed.push(given)
+    else if (stat.isFile() && isCad(given)) loose.push(given)
     else opened.refused.push(given)
   }
   if (loose.length > 0) {

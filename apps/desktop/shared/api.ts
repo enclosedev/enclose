@@ -292,6 +292,12 @@ export type Project = {
    */
   settingsToTrust: boolean
   /**
+   * The project came from an Enclose file, which may be anybody's, and the user is yet
+   * to trust its code: until they do, nothing of it is built or run, and no agent works
+   * in it.
+   */
+  codeToTrust: boolean
+  /**
    * The group it is listed in, with the other projects that are parts of the same
    * thing: what that goes by (null for a new project's, until it is given a name, and
    * listed as New Project), whether the user pinned it to the top of the list, and when
@@ -1162,7 +1168,23 @@ export type CadApi = {
      */
     trustSettings(id: string, trusted: boolean): Promise<void>
     reveal(id: string): Promise<void>
+    /**
+     * Save the project's group, every project of it, as one Enclose file, where the user
+     * picks. Whether it was saved.
+     */
+    export(id: string): Promise<boolean>
+    /**
+     * Trust the code of a project that came from an Enclose file (and of those that came
+     * with it): at once ("now"), or once the user says yes to it ("ask"). Whether it is
+     * trusted.
+     */
+    trustCode(id: string, how: "now" | "ask"): Promise<boolean>
     onChange(listener: (projects: Project[]) => void): () => void
+    /**
+     * Turn to this project: one made of what was handed to the app from outside it (an
+     * Enclose file, double-clicked). The list has it already.
+     */
+    onShow(listener: (id: string) => void): () => void
     /**
      * The agent started a new project, as it was asked to in a conversation about another
      * (`from`): the conversation begun in it is `to`. The list has it already.
@@ -1731,6 +1753,9 @@ export const CHANNEL = {
   projectsMove: "projects:move",
   projectsTrustSettings: "projects:trust-settings",
   projectsReveal: "projects:reveal",
+  projectsExport: "projects:export",
+  projectsTrustCode: "projects:trust-code",
+  projectsShow: "projects:show",
   projectsChanged: "projects:changed",
   projectsStarted: "projects:started",
   modelRead: "model:read",

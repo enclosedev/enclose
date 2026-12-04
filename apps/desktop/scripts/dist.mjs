@@ -190,6 +190,29 @@ try {
               "Enclose opens the projects and CAD files you have on your Desktop.",
             NSDownloadsFolderUsageDescription:
               "Enclose opens the projects and CAD files you have in Downloads.",
+            // An Enclose file (Sound speaker.enclose: a group of projects in one file,
+            // electron/enclose-file.ts) is a kind of file of the app's own: Finder says
+            // "Enclose Project" of one, and opens it with the app. With no picture of
+            // its own, macOS draws the app's icon on a page for it.
+            UTExportedTypeDeclarations: [
+              {
+                UTTypeIdentifier: "dev.enclose.project",
+                UTTypeDescription: "Enclose Project",
+                UTTypeConformsTo: ["public.data", "public.content"],
+                UTTypeTagSpecification: {
+                  "public.filename-extension": ["enclose"],
+                  "public.mime-type": ["application/x-enclose-project"],
+                },
+              },
+            ],
+            CFBundleDocumentTypes: [
+              {
+                CFBundleTypeName: "Enclose Project",
+                CFBundleTypeRole: "Editor",
+                LSHandlerRank: "Owner",
+                LSItemContentTypes: ["dev.enclose.project"],
+              },
+            ],
           },
         },
         // The window the disk image opens: the app, and the Applications folder it is
@@ -247,6 +270,18 @@ try {
           // linked to it (syncDesktopName), instead of showing a second icon.
           executableName: "enclose",
           syncDesktopName: true,
+          // An Enclose file, which the file manager opens with the app and says is an
+          // "Enclose Project". A deb, rpm or pacman install tells the desktop of the
+          // kind of file; an AppImage installs nothing, so there it is just a file.
+          fileAssociations: [
+            {
+              ext: "enclose",
+              name: "Enclose Project",
+              description: "Enclose Project",
+              mimeType: "application/x-enclose-project",
+              role: "Editor",
+            },
+          ],
           // The contact stamped into the deb, pacman and rpm metadata. fpm takes it
           // as it is; without it (or an author email in package.json) those targets
           // refuse to build.
@@ -255,10 +290,10 @@ try {
           // installed app updates from, and nothing else has to find them.
           artifactName: "Enclose-${version}-${arch}.${ext}",
           // The entry the desktop shows the app under. `desktopName` in package.json
-          // names the entry, so a running window is linked to it. (Of `MimeType`, only
-          // the enclose:// links, which electron-builder adds from `protocols`: the app
-          // does not open a CAD file handed to it by the file manager, so it does not
-          // claim to.)
+          // names the entry, so a running window is linked to it. (Its `MimeType` is
+          // the enclose:// links, which electron-builder adds from `protocols`, and
+          // Enclose files, from `fileAssociations`: the app does not claim the CAD
+          // files it can open, which have programs of their own.)
           desktop: {
             entry: {
               Name: "Enclose (Alpha)",
