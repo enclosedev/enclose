@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "enclose/log.h"
+#include "enclose/secret.h"
 
 namespace enclose {
 
@@ -38,6 +39,8 @@ void ran(const char* line) {
   while (line[length] && !space(line[length])) ++length;
   const char* args = line + length;
   while (space(*args)) ++args;
+  // (the app sending a secret: see secret.h)
+  if (length == 14 && strncmp(line, "enclose-secret", 14) == 0) return secretLine(args);
   // (asked what it runs: answered as the line came in, in start.cpp)
   if (length == 8 && strncmp(line, "enclose?", 8) == 0) return;
   for (size_t i = 0; i < count; ++i)

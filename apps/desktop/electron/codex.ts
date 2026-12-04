@@ -488,6 +488,9 @@ export async function runCodex(turn: Turn): Promise<void> {
       ...Object.entries(turn.served).flatMap(([name, url]) => [
         "-c",
         `mcp_servers.${name}.url=${JSON.stringify(url)}`,
+        // (a tool may wait on the user: a secret being found and pasted, say)
+        "-c",
+        `mcp_servers.${name}.tool_timeout_sec=900`,
       ]),
     ],
     {

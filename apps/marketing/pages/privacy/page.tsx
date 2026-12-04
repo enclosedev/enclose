@@ -55,7 +55,8 @@ export default function Privacy() {
           that a turn worked on a project’s firmware: how many times it was built, tested,
           checked, written to a board or listened to, how many builds failed, and how many
           releases were made, drafts given up, board changes raised or firmware brought in;
-          and what you decided of a board change it raised;
+          and what you decided of a board change it raised; and that a secret its firmware
+          reads was kept, taken away, or sent to a board, never its name nor what is in it;
         </li>
         <li>
           that a test was run on a board from its Test card on the project map, and whether
@@ -199,6 +200,24 @@ export default function Privacy() {
         Linux with its password store, such as GNOME Keyring or KWallet. Deleting
         your account, in Settings, Account, deletes all of it and everything backed up with
         it, at once.
+      </p>
+
+      <h2>Firmware secrets</h2>
+      <p>
+        A secret a board’s firmware needs, such as a Wi-Fi password or a key, is pasted into
+        a box of its own in the conversation when the agent asks for it. It stays on your
+        machine, sealed by the system as above, and goes only to the board, over USB, which
+        keeps it in its own memory: only a board plugged in over USB that runs the firmware
+        it is for. The app never gives it to the agent, and never sends it to Enclose Cloud
+        or to Enclose, nor keeps it in the project; once it is kept, it is cleared from the
+        clipboard it was pasted from, and where a board says it, the app shows [secret] in
+        its place. But the agent writes the code that uses it, so give a secret only to a
+        firmware you trust, and never a password to one of your accounts. On a Mac, only
+        Enclose may unseal it without asking you; on Linux, other programs you run can
+        unseal what the password store keeps, as they can anything else in it. A board
+        keeps it unencrypted, as most do: anyone with the board in hand can read it,
+        unless its chip’s flash is encrypted. You can see which are kept, and remove them,
+        from the firmware’s card on the project map.
       </p>
 
       <h2>Enclose Cloud</h2>

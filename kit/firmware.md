@@ -35,7 +35,6 @@ firmware/main/
     <job>.h, <job>.cpp   a module: what touches the hardware for one job
   include/
     config.h             a name for each number the code uses: timings, thresholds
-    secrets.h            Wi-Fi passwords, keys: left out of the history
     enclose/version.h    what it is, stamped in at each build: include it, never edit it
     enclose/pins.h       the board's pins, made from the board: include it, never edit it
   lib/
@@ -224,6 +223,13 @@ class Button : public enclose::Module {
 `lib/enclose/` is the same in every firmware. The script writes it at each build, so it
 is always the app's own: use it, and never write your own of what it has, nor edit it.
 
+A firmware made before the app's library last changed is on an older one, in its code
+until it is built again, and on its board until that is flashed: `status` says so, and
+what the newer one brings. Then ask the user whether to move it on, with a question of
+its own (not only in your reply, where it is easily passed over), saying in a few words
+what it brings them ("secrets the app sends the board"). On a yes: build it, check it
+does what it did, and flash it. Never flash it to move it on unasked.
+
 | What | For |
 |---|---|
 | `enclose::start()` | First in `setup()`: the serial port, then a line saying the firmware, its version, the board revision and why the chip started (the watchdog, a brown-out) |
@@ -235,12 +241,14 @@ is always the app's own: use it, and never write your own of what it has, nor ed
 | `ENCLOSE_ERROR`, `_WARN`, `_INFO`, `_DEBUG` | The log, a bounded line each: `ENCLOSE_INFO("wifi", "joined %s", ssid)` |
 | `enclose::Settings<T>` | A plain struct kept across restarts, read whole or not at all, with a version |
 | `enclose::reached(now, at)` | Whether a moment has come, right across the clock wrapping |
+| `enclose::secret("WIFI_PASSWORD")` | A secret the app sent the board, kept on it: `""` until it has been (see Secrets) |
 | `enclose::command("led", led, "led cycle: red, green, blue")` | A command the board answers on the serial port, by its first word, the rest of the line given to it: what a test for the board has it do (see Tests for the board). `help` lists them |
 
 The serial port is the log's, and the loop reads it for that question and for commands. A firmware
 that takes input on the serial port itself (commands, a protocol) is built with
 `-DENCLOSE_ANSWERS=0` in `build_flags`, and gives each byte it reads to
-`enclose::heard(byte)`, so that the board still answers.
+`enclose::heard(byte)`, so that the board still answers. Lines that begin with `enclose` (`enclose?`,
+`enclose-secret …`) are the app's: a console of the firmware's own leaves them alone.
 
 On this computer, in the tests, `enclose/host.h` sets the clock (`enclose::host::advance`)
 and reads back the log, the watchdog and what was kept.
@@ -268,8 +276,8 @@ products for a living:
   `main.cpp` or as members.
 - **No number without a name.** Pins by their `PIN_` names from `enclose/pins.h`;
   timings, thresholds and addresses in `include/config.h` (`constexpr uint32_t
-  kHoldMs = 600;`). Secrets in `include/secrets.h`, which is left out of the history,
-  with a `secrets.example.h` beside it saying what goes in it.
+  kHoldMs = 600;`). Never a secret, anywhere in the code or the project: the code reads
+  each with `enclose::secret("NAME")` (see Secrets).
 - **Names:** files in lower case with underscores (`push_button.cpp`), types in
   `PascalCase`, functions and variables in `camelCase`, constants `kPascalCase`, macros
   `UPPER_CASE`, members ending in `_`.
@@ -290,6 +298,10 @@ passes. It finds:
 | `main` | `main.cpp` longer than 60 lines of code |
 | `untested` | a folder of `lib/` with no `test/test_<logic>/` |
 | `file-name` | a file not named in lower case with underscores |
+| `secret-in-code` | a `secrets.h` included: a secret compiled in (see Secrets) |
+| `secret-name` | `enclose::secret` with a name the board does not take |
+| `secret-shown` | a secret read straight into a print or the log |
+| `secret-debug` | the chip's own debug log turned up (`CORE_DEBUG_LEVEL=4`) in a firmware that reads secrets |
 
 Where a line has to do one of these (a codec that needs 5 ms to wake, once, in `begin()`),
 let it off with why, in a comment on it or the line above. `check` lists each one let
@@ -304,6 +316,9 @@ delay(5);
 clang-format and Enclose's `.clang-format`. Never format it by hand or another way.
 
 ### The loop of work
+
+Begin each time you work on a firmware with `status`: how it stands, and whether its
+library is behind the app's (see Enclose's library).
 
 Write a test for each piece of logic you write or change: in `test/test_<logic>/`, with
 Unity (`TEST_ASSERT_EQUAL`), linking what it tests from `lib/`. And for each thing on the
@@ -348,6 +363,56 @@ Say in the reply how much flash and RAM it takes, where that is near the chip's 
   on Arch), then log out and back in. On Ubuntu, `brltty` (for braille displays) can take
   a board with a CH340 chip (USB IDs `1a86:7523`) as soon as it is plugged in, so that it
   is gone from `devices`: `sudo apt remove brltty` mends it.
+
+## Secrets
+
+A secret (a Wi-Fi password, an API key, a device's own key) is never in the code, in a
+file of the project, in what is built, nor in your reply: what is built is kept with each
+release, in the project's history and its backups, and shared with it. The code reads
+each by its name, and the board keeps them, sent to it by the app:
+
+```cpp
+const char* password = enclose::secret("WIFI_PASSWORD");
+if (!*password) return false;   // not sent yet: the log says so, once; begin() is tried again
+```
+
+- A name is a capital letter, then capitals, digits and `_`, 15 at most. A firmware reads
+  8 at most, each up to 2048 bytes of text. Read one where it is needed (in `begin()`),
+  by its name written out, so that the script and the app find it.
+- Ask the user for one with the app's `ask_secret` tool, when the firmware first needs it,
+  saying what it is in a few words they know it by ("The password of the Wi-Fi the
+  speaker joins"). They paste it in a box of its own in the conversation; the app keeps
+  it encrypted on their computer, and you never see it, only that it was kept. Ask only
+  for one not kept yet: the `secrets` tool lists those that are, and those the code reads
+  that none is kept for. One is kept for every board of the firmware, or, with `port`,
+  for the board plugged in there alone (a key of that device's own), which is sent to it
+  in place of the firmware's.
+- Send them to the board with the `send_secrets` tool right after each `flash` (it says
+  which the code reads), and whenever one is kept or changed. Only what changed is written;
+  only those the user removed in the app are taken off the board; and the board restarts
+  to read them, so wait for it before you `monitor`. They stay on the board across
+  restarts and reflashes, apart from its settings. The app sends them only to a board
+  plugged in over USB that says it runs this firmware (built on the library of 1.3.0 or
+  later): to any other, it sends nothing and says why.
+- Where the user gives one in a message all the same, write it nowhere: ask for it with
+  `ask_secret`, and say why.
+- A secret's value is never yours to see. Never write code that prints, logs or shows
+  one, or sends it anywhere but where it is for (the Wi-Fi password to the Wi-Fi, a key
+  to its own service, over TLS): say only whether it is there, or how long it is. The
+  library puts `[secret]` in a log line in place of one, and the Test card does the same,
+  but a `Serial.print` of one is said as it is: `check` finds one read straight into a
+  print. So is what the chip's own debug log says (the Wi-Fi's, an HTTP client's): keep
+  `CORE_DEBUG_LEVEL` at 2 or below in a firmware that reads secrets (`check` finds one
+  turned up). Never read one any other way: not off the board's flash (`esptool read_flash`),
+  the app's secrets file, the system's keychain or keyring, or the clipboard.
+- A board keeps its secrets in its flash, unencrypted: anyone with the board in hand can
+  read them, unless its flash is encrypted. Say so where the user asks how safe they are,
+  and never turn on flash encryption or secure boot unasked: they burn the chip's eFuses,
+  which cannot be undone.
+- A firmware that kept them in an `include/secrets.h` before: read each with
+  `enclose::secret` instead, ask the user for them, and take `secrets.h` away (`check`
+  finds it).
+- On a chip with nowhere to keep settings, every secret is `""`, and the log says so.
 
 ## Tests for the board
 
@@ -621,7 +686,7 @@ It then builds with the version stamped in, and writes `releases/1.2.0/`:
 - the files to write to a board (`.bin`, `.hex`, `.uf2`, as the chip has them), which
   `flash --release` writes as they are
 - `source/`: the code it was built from, its tests and its changelog, which `discard`
-  puts back (never `include/secrets.h`, which is the user's own)
+  puts back (never an `include/secrets.h` of the user's own, from before Secrets)
 - the `.elf`, with its symbols, kept to read a crash by later
 - the `.map`
 - `SHA256SUMS`
@@ -648,7 +713,7 @@ release's card, each with its own Flash, and the release before it stays as it w
 - A draft ends in one of two ways. It is released, when it is done and works. Or it is
   given up: `discard main` puts the code, the tests and the changelog back as the last
   release has them, and keeps the draft in `build/discarded/` until the next one is given
-  up. `include/secrets.h` is left as it is.
+  up. An `include/secrets.h` of the user's own is left as it is.
 - Give a draft up only where the user asks for it, as your instructions say: never to get
   out of a difficulty yourself. Say in the reply which version the code is again.
 - A firmware never released has only a draft, of 0.0.1, and nothing to go back to.

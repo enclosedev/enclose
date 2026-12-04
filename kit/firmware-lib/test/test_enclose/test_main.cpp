@@ -2,6 +2,7 @@
 // a firmware's test/ and run `node kit/firmware.mjs test <name>`.
 #include <enclose.h>
 #include <enclose/host.h>
+#include <stdio.h>
 #include <string.h>
 #include <unity.h>
 
@@ -214,6 +215,143 @@ static void loop_runs_a_command_a_line_names() {
   TEST_ASSERT_EQUAL_INT(1, ledRuns);
 }
 
+/** Sends a line to the board, as the app does, and gives back its answer. */
+static const char* told(enclose::Loop& app, const char* line) {
+  enclose::host::type(line);
+  enclose::host::type("\n");
+  // (the loop reads 32 bytes a tick)
+  for (int i = 0; i < 4; ++i) app.tick();
+  return enclose::host::lastLine();
+}
+
+static void a_secret_is_sent_kept_and_read() {
+  enclose::Loop app(50, 4000);
+  app.begin();
+  // none yet: "", and the log says so once
+  TEST_ASSERT_EQUAL_STRING("", enclose::secret("WIFI_PASSWORD"));
+  TEST_ASSERT_EQUAL_STRING(
+      "[W] enclose: no secret WIFI_PASSWORD yet: the app sends it after a flash, once it is given",
+      enclose::host::lastLine());
+  const size_t said = enclose::host::lines();
+  enclose::secret("WIFI_PASSWORD");
+  TEST_ASSERT_EQUAL_size_t(said, enclose::host::lines());
+  // sent in hex, a piece at a time ("hunter2!")
+  TEST_ASSERT_EQUAL_STRING("enclose-secret ok", told(app, "enclose-secret set WIFI_PASSWORD"));
+  TEST_ASSERT_EQUAL_STRING("enclose-secret ok", told(app, "enclose-secret add 68756e74"));
+  TEST_ASSERT_EQUAL_STRING("enclose-secret ok", told(app, "enclose-secret add 65723221"));
+  TEST_ASSERT_EQUAL_STRING("enclose-secret ok", told(app, "enclose-secret keep"));
+  TEST_ASSERT_EQUAL_STRING("hunter2!", enclose::host::kept("WIFI_PASSWORD"));
+  TEST_ASSERT_EQUAL_STRING("enclose-secret listed 1 firmware", told(app, "enclose-secret list"));
+  TEST_ASSERT_TRUE(enclose::host::wrote("enclose-secret has WIFI_PASSWORD"));
+  // what changed restarts the board, once
+  TEST_ASSERT_FALSE(enclose::host::restarted());
+  TEST_ASSERT_EQUAL_STRING("enclose-secret restarting", told(app, "enclose-secret done"));
+  TEST_ASSERT_TRUE(enclose::host::restarted());
+  TEST_ASSERT_EQUAL_STRING("enclose-secret unchanged", told(app, "enclose-secret done"));
+  // after the restart, it reads
+  enclose::detail::forgetSecrets();
+  TEST_ASSERT_EQUAL_STRING("hunter2!", enclose::secret("WIFI_PASSWORD"));
+  // the same value again changes nothing
+  told(app, "enclose-secret set WIFI_PASSWORD");
+  told(app, "enclose-secret add 68756e7465723221");
+  TEST_ASSERT_EQUAL_STRING("enclose-secret ok", told(app, "enclose-secret keep"));
+  TEST_ASSERT_EQUAL_STRING("enclose-secret unchanged", told(app, "enclose-secret done"));
+  // and erased, it is gone, from the list too
+  TEST_ASSERT_EQUAL_STRING("enclose-secret ok", told(app, "enclose-secret erase WIFI_PASSWORD"));
+  TEST_ASSERT_NULL(enclose::host::kept("WIFI_PASSWORD"));
+  TEST_ASSERT_EQUAL_STRING("enclose-secret listed 0 firmware", told(app, "enclose-secret list"));
+  TEST_ASSERT_EQUAL_STRING("enclose-secret restarting", told(app, "enclose-secret done"));
+}
+
+static void a_secret_is_listed_by_its_name_alone() {
+  enclose::Loop app(50, 4000);
+  app.begin();
+  told(app, "enclose-secret set API_KEY");
+  told(app, "enclose-secret add 6b6579");
+  told(app, "enclose-secret keep");
+  TEST_ASSERT_EQUAL_STRING("enclose-secret listed 1 firmware", told(app, "enclose-secret list"));
+  TEST_ASSERT_TRUE(enclose::host::wrote("enclose-secret has API_KEY"));
+  // one that was never kept erases as well, as nothing
+  TEST_ASSERT_EQUAL_STRING("enclose-secret restarting", told(app, "enclose-secret done"));
+  TEST_ASSERT_EQUAL_STRING("enclose-secret ok", told(app, "enclose-secret erase NOT_KEPT"));
+  TEST_ASSERT_EQUAL_STRING("enclose-secret unchanged", told(app, "enclose-secret done"));
+  TEST_ASSERT_EQUAL_STRING("key", enclose::host::kept("API_KEY"));
+}
+
+static void a_secret_sent_wrong_is_refused() {
+  enclose::Loop app(50, 4000);
+  app.begin();
+  TEST_ASSERT_EQUAL_STRING("enclose-secret no set a name first",
+                           told(app, "enclose-secret add 6869"));
+  TEST_ASSERT_EQUAL_STRING(
+      "enclose-secret no a name is a capital, then capitals, digits and _, 15 at most",
+      told(app, "enclose-secret set wifi"));
+  TEST_ASSERT_EQUAL_STRING(
+      "enclose-secret no a name is a capital, then capitals, digits and _, 15 at most",
+      told(app, "enclose-secret set A_NAME_TOO_LONG_X"));
+  told(app, "enclose-secret set TOKEN");
+  TEST_ASSERT_EQUAL_STRING("enclose-secret no that is not hex", told(app, "enclose-secret add 6g"));
+  // (what was begun is let go: nothing to keep)
+  TEST_ASSERT_EQUAL_STRING("enclose-secret no set a name first", told(app, "enclose-secret keep"));
+  told(app, "enclose-secret set TOKEN");
+  TEST_ASSERT_EQUAL_STRING("enclose-secret no a secret holds no 0 byte",
+                           told(app, "enclose-secret add 6800"));
+  told(app, "enclose-secret set TOKEN");
+  TEST_ASSERT_EQUAL_STRING("enclose-secret no nothing to keep: erase takes a secret away",
+                           told(app, "enclose-secret keep"));
+  TEST_ASSERT_EQUAL_STRING("enclose-secret no say list, set, add, keep, erase or done",
+                           told(app, "enclose-secret show TOKEN"));
+  TEST_ASSERT_NULL(enclose::host::kept("TOKEN"));
+  // a name the code gets wrong reads as none
+  TEST_ASSERT_EQUAL_STRING("", enclose::secret("wifi"));
+  // a board keeps so many, and no more
+  char line[48];
+  for (size_t i = 0; i < enclose::kMostSecrets; ++i) {
+    snprintf(line, sizeof line, "enclose-secret set S%u", static_cast<unsigned>(i));
+    told(app, line);
+    told(app, "enclose-secret add 78");
+    TEST_ASSERT_EQUAL_STRING("enclose-secret ok", told(app, "enclose-secret keep"));
+  }
+  told(app, "enclose-secret set ONE_MORE");
+  told(app, "enclose-secret add 78");
+  TEST_ASSERT_EQUAL_STRING("enclose-secret no a board keeps 8 secrets at most",
+                           told(app, "enclose-secret keep"));
+  // (one already kept may still change)
+  told(app, "enclose-secret set S0");
+  told(app, "enclose-secret add 79");
+  TEST_ASSERT_EQUAL_STRING("enclose-secret ok", told(app, "enclose-secret keep"));
+  TEST_ASSERT_EQUAL_STRING("y", enclose::host::kept("S0"));
+}
+
+static void a_secret_is_never_said_in_the_log() {
+  enclose::Loop app(50, 4000);
+  app.begin();
+  told(app, "enclose-secret set WIFI_PASSWORD");
+  told(app, "enclose-secret add 68756e7465723221");  // hunter2!
+  told(app, "enclose-secret keep");
+  enclose::detail::forgetSecrets();
+  const char* password = enclose::secret("WIFI_PASSWORD");
+  ENCLOSE_INFO("wifi", "joining with %s, then %s.", password, password);
+  TEST_ASSERT_EQUAL_STRING("[I] wifi: joining with [secret], then [secret].",
+                           enclose::host::lastLine());
+  // nor the part of it there was room for, at the end of a line cut short
+  char padded[200];
+  memset(padded, 'x', 183);
+  padded[183] = 0;
+  ENCLOSE_INFO("w", "%s%s", padded, password);
+  TEST_ASSERT_NULL(strstr(enclose::host::lastLine(), "hunt"));
+  // (and the secret itself is as it was)
+  TEST_ASSERT_EQUAL_STRING("hunter2!", password);
+  // one over lines (a key), each line of it said on its own
+  told(app, "enclose-secret set DEVICE_KEY");
+  told(app, "enclose-secret add 424547494e2d4b45590a20204d494942566749424144414e0a454e442d4b4559");
+  told(app, "enclose-secret keep");
+  enclose::detail::forgetSecrets();
+  enclose::secret("DEVICE_KEY");
+  ENCLOSE_INFO("tls", "key line MIIBVgIBADAN read");
+  TEST_ASSERT_EQUAL_STRING("[I] tls: key line [secret] read", enclose::host::lastLine());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(every_is_due_at_once_then_each_period);
@@ -227,5 +365,9 @@ int main() {
   RUN_TEST(loop_says_a_slow_tick);
   RUN_TEST(loop_says_what_the_board_runs_when_asked);
   RUN_TEST(loop_runs_a_command_a_line_names);
+  RUN_TEST(a_secret_is_sent_kept_and_read);
+  RUN_TEST(a_secret_is_listed_by_its_name_alone);
+  RUN_TEST(a_secret_is_never_said_in_the_log);
+  RUN_TEST(a_secret_sent_wrong_is_refused);
   return UNITY_END();
 }

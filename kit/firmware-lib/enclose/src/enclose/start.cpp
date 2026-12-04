@@ -51,6 +51,10 @@ void hello() {
   platform::write(said);
 }
 
+const char* firmwareName() {
+  return ENCLOSE_FIRMWARE_NAME;
+}
+
 void heard(char byte) {
   // a whole line, for a command (see command.h): one too long for any is let go
   static char line[kLongestCommandLine + 1];
@@ -59,6 +63,8 @@ void heard(char byte) {
   if (byte == '\n' || byte == '\r') {
     line[length] = '\0';
     if (!tooLong) ran(line);
+    // (what it held may have been a piece of a secret on its way to be kept)
+    memset(line, 0, sizeof line);
     length = 0;
     tooLong = false;
   } else if (length < kLongestCommandLine) {

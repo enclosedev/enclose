@@ -46,6 +46,7 @@ import {
   type Connection,
 } from "@shared/devices-format"
 import { draftOf } from "@shared/firmware-format"
+import { SecretsDialog } from "@/components/map/secrets-dialog"
 import {
   boardAsks,
   boardSays,
@@ -1282,6 +1283,15 @@ function FirmwareCard({
             it: nothing else is to be asked of the firmware meanwhile) */}
         {!busy && choices.length > 1 && (
           <PreviousReleases choices={choices.slice(1)} onFlash={flash} />
+        )}
+        {/* its secrets, on its last card: the draft's, where it has one */}
+        {(draft || !(firmware.now && draftOf(firmware.now))) && (
+          <SecretsDialog
+            projectId={project.id}
+            firmware={firmware.name}
+            button={ASK}
+            keep={KEEP}
+          />
         )}
       </div>
     </>

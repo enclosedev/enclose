@@ -65,6 +65,67 @@ const LIBRARY = path.join(
   "enclose",
 );
 
+/** The version of Enclose's library this app has: what a build writes into a firmware. */
+export const LIBRARY_VERSION =
+  JSON.parse(fs.readFileSync(path.join(LIBRARY, "library.json"), "utf8"))
+    .version ?? "0.0.0";
+
+/**
+ * What each version of Enclose's library brought, in a few words: what the user is told
+ * of a firmware on one before it, to decide whether to move it on.
+ */
+export const LIBRARY_NEWS = {
+  "1.3.0":
+    'secrets (a Wi-Fi password, a key) the app sends the board, read with enclose::secret("NAME")',
+};
+
+/** What the library brought after `from`, up to this app's, in a few words: "" for none. */
+export function libraryNews(from, to = LIBRARY_VERSION) {
+  return Object.keys(LIBRARY_NEWS)
+    .filter(
+      (version) =>
+        (from === null || compareVersions(version, from) > 0) &&
+        compareVersions(version, to) <= 0,
+    )
+    .sort(compareVersions)
+    .map((version) => `${version}: ${LIBRARY_NEWS[version]}`)
+    .join("; ");
+}
+
+/** The version of Enclose's library a firmware's code (or a release's) is on: null where none. */
+const libraryOf = (dir) =>
+  readJson(path.join(dir, "lib", "enclose", "library.json"))?.version ?? null;
+
+/**
+ * How a firmware stands with this app's Enclose library, in a line: null where its code,
+ * and the board last written with it, are on it. `flashed` is that board's flash, as
+ * build/flashed.json has it.
+ */
+export function libraryLine(code, flashed, name) {
+  const behind = (version) =>
+    version === null || compareVersions(version, LIBRARY_VERSION) < 0;
+  const board = flashed ? (flashed.library ?? null) : undefined;
+  const codeBehind = behind(code);
+  const boardBehind = board !== undefined && behind(board);
+  if (!codeBehind && !boardBehind) return null;
+  const oldest =
+    codeBehind && boardBehind && code && board
+      ? compareVersions(code, board) < 0
+        ? code
+        : board
+      : codeBehind
+        ? code
+        : board;
+  return [
+    `Enclose's library: ${code ?? "none"} in its code`,
+    board !== undefined
+      ? `, ${board ?? "one before 1.3.0"} on the board last written (${flashed.port})`
+      : "",
+    `; this app has ${LIBRARY_VERSION}, which brings ${libraryNews(oldest) || "fixes"}.`,
+    ` Ask the user whether to move ${name} on to it, in a question of its own, saying in a few words what it brings them: never move the board on unasked. A build moves its code on; a flash, once they say yes, the board.`,
+  ].join("");
+}
+
 /** The PlatformIO this works with: the one the app is known to work with. */
 export const PLATFORMIO = "6.2.0";
 /** The platform the tests are run on, on this computer. */
@@ -973,19 +1034,58 @@ export const RULES = [
   },
 ];
 
+/** A secret's file, included: what a firmware's secrets were once kept in. */
+const SECRET_FILE =
+  /^\s*#\s*include\s*["<](?:[^">]*\/)?(secrets?\.h(?:pp)?)[">]/;
+/** A secret's name, as the library takes it (kit/firmware-lib: secret.h). */
+export const SECRET_NAME = /^[A-Z][A-Z0-9_]{0,14}$/;
+
+/** The secrets a text reads, by the names written out in it: enclose::secret("NAME"). */
+export function secretsOf(text) {
+  return [
+    ...new Set(
+      [...text.matchAll(/\benclose::secret\s*\(\s*"([^"\\\n]*)"\s*\)/g)].map(
+        (found) => found[1],
+      ),
+    ),
+  ].sort();
+}
+
 /** How long main.cpp may be, in lines of code: it makes the modules and runs them. */
 export const MAIN_LINES = 60;
 
 const ALLOW = /enclose:\s*allow\s+([a-z-]+)(?:\s*[:—–-]\s*(.*))?/;
 
 /**
+ * The chip's own debug log turned up in platformio.ini, which says what the Wi-Fi and the
+ * network are sent (a password, a header) as it is, out of reach of the library's
+ * [secret].
+ */
+const VERBOSE_LOG =
+  /(?:\b|-D)(?:CORE_DEBUG_LEVEL\s*=\s*[45]\b|ARDUHAL_LOG_LEVEL_(?:DEBUG|VERBOSE)\b|LOG_LOCAL_LEVEL\s*=\s*ESP_LOG_(?:DEBUG|VERBOSE)\b|(?:CONFIG_)?LOG_DEFAULT_LEVEL_(?:DEBUG|VERBOSE)\b)/;
+
+/**
  * Where a firmware's own code is not as the pattern has it: each problem's rule, file,
  * line and what to do; and the lines let off a rule, with why. `files` are the firmware's
- * own code (isOwnCode) with what each says; `tests` the folders in its test/.
+ * own code (isOwnCode) with what each says; `tests` the folders in its test/; `ini` what
+ * its platformio.ini says.
  */
-export function patternProblems(files, tests) {
+export function patternProblems(files, tests, ini = "") {
   const problems = [];
   const allowed = [];
+  if (files.some(({ text }) => secretsOf(text).length > 0)) {
+    const lines = ini.split("\n");
+    const at = lines.findIndex(
+      (line) => !/^\s*[;#]/.test(line) && VERBOSE_LOG.test(line),
+    );
+    if (at >= 0)
+      problems.push({
+        rule: "secret-debug",
+        file: "platformio.ini",
+        line: at + 1,
+        says: "the chip's own debug log is turned up, and it says what the Wi-Fi and the network are sent (a password, a header) as it is, past the library's [secret]: the firmware reads secrets, so keep it at warnings (CORE_DEBUG_LEVEL=2) or below",
+      });
+  }
   for (const { file, text } of files) {
     const name = path.posix.basename(file);
     if (!/^[a-z0-9_]+\.[a-z]+$/.test(name))
@@ -997,6 +1097,43 @@ export function patternProblems(files, tests) {
       });
     const said = text.split("\n");
     const code = codeOf(text).split("\n");
+    // (what is between quotes is not in `code`: a secret's file and name are read off
+    // the line as it is written)
+    said.forEach((line, at) => {
+      const found = SECRET_FILE.exec(line);
+      if (found && code[at]?.trim().startsWith("#"))
+        problems.push({
+          rule: "secret-in-code",
+          file,
+          line: at + 1,
+          says: `${found[1]} is compiled into every build, and every copy of one: read each secret with enclose::secret("NAME") instead, which the app sends to the board (kit/firmware.md, Secrets), and take ${found[1]} away`,
+        });
+      // (how long one is may be said: strlen of it)
+      const shown = line.replace(
+        /\bstrlen\s*\(\s*enclose::secret\s*\([^)]*\)\s*\)/g,
+        "",
+      );
+      if (
+        /\benclose::secret\s*\(/.test(shown) &&
+        /\b(Serial\d?\s*\.\s*(print|println|printf|write)|printf|puts|ENCLOSE_(ERROR|WARN|INFO|DEBUG)|ESP_LOG[EWIDV]|log_[ewidv])\s*\(/.test(
+          shown,
+        )
+      )
+        problems.push({
+          rule: "secret-shown",
+          file,
+          line: at + 1,
+          says: "a secret read straight into a print or the log: a secret's value is never shown; say only whether it is there, or how long it is",
+        });
+      for (const name of secretsOf(line))
+        if (!SECRET_NAME.test(name))
+          problems.push({
+            rule: "secret-name",
+            file,
+            line: at + 1,
+            says: `${JSON.stringify(name)} is not a secret's name: a capital letter, then capitals, digits and _, 15 at most (WIFI_PASSWORD)`,
+          });
+    });
     code.forEach((line, at) => {
       for (const { rule, finds, says } of RULES) {
         const found = finds.exec(line);
@@ -1681,8 +1818,8 @@ function scaffold(dir, name, config) {
 
 /** The firmware's own settings, as a header to begin with. */
 const CONFIG_HEADER = `// What this firmware is set to: timings, thresholds, addresses. A name for each number
-// the code uses, said once, here. Secrets (a Wi-Fi password, a key) go in secrets.h,
-// which is left out of the history: never here.
+// the code uses, said once, here. Never a secret (a Wi-Fi password, a key): the code
+// reads each with enclose::secret("NAME"), and the app sends it to the board.
 #pragma once
 `;
 
@@ -1783,7 +1920,11 @@ async function build(
     unpinned,
     pattern: (() => {
       const own = ownCode(dir);
-      return patternProblems(own.files, own.tests).problems.length;
+      return patternProblems(
+        own.files,
+        own.tests,
+        readText(path.join(dir, "platformio.ini")),
+      ).problems.length;
     })(),
     pins: pins.ok ? pins.map.pins.length : null,
     files:
@@ -2180,7 +2321,11 @@ async function main(args) {
       const env = option(rest, "env") || config.env;
       writeOwn(dir);
       const own = ownCode(dir);
-      const pattern = patternProblems(own.files, own.tests);
+      const pattern = patternProblems(
+        own.files,
+        own.tests,
+        readText(path.join(dir, "platformio.ini")),
+      );
       const notFormatted = await unformatted(dir);
       const ran = await pio(
         dir,
@@ -2387,6 +2532,9 @@ async function main(args) {
             version: result.version,
             sourceHash: result.sourceHash,
             release: !!release,
+            library: release
+              ? libraryOf(path.join(dir, "releases", release.version, KEPT))
+              : LIBRARY_VERSION,
           },
         ].slice(-50),
       });
@@ -2400,6 +2548,16 @@ async function main(args) {
       console.log(
         `Wrote ${name} ${result.version}${release ? ", as it was released," : ""} to the board on ${port}.`,
       );
+      // (its secrets are the board's, sent by the app: never in what was written)
+      const secrets = secretsOf(
+        ownCode(dir)
+          .files.map(({ text }) => text)
+          .join("\n"),
+      );
+      if (secrets.length)
+        console.log(
+          `It reads secrets: ${secrets.join(", ")}. Send them to the board now with the app's send_secrets tool (firmware ${name}, port ${port}); ask the user for any not kept yet with ask_secret.`,
+        );
       // (the tests for the board are part of the firmware: a nudge where it has none)
       const tests = benchOf(dir);
       console.log(
@@ -2877,6 +3035,13 @@ async function main(args) {
           flags.length
             ? `Flags: ${flags.filter((one) => !one.decision).length} for the user to decide, ${flags.filter((one) => one.decision && !one.done).length} decided and to do.`
             : null,
+          libraryLine(
+            libraryOf(dir),
+            (readJson(path.join(dir, "build", "flashed.json"))?.flashes ?? [])
+              .filter((one) => one?.ok)
+              .at(-1) ?? null,
+            name,
+          ),
           (() => {
             const tests = benchOf(dir);
             const wrong = tests.filter((one) => one.problems.length).length;

@@ -19,6 +19,7 @@ function stateOf(item: ThreadItem): string {
     case "tool":
     case "permission":
     case "question":
+    case "secret":
     case "job":
       return item.state
     default:

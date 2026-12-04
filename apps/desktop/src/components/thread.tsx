@@ -35,6 +35,7 @@ import { Thumb } from "@/components/picture"
 import { QuestionCard } from "@/components/question"
 import { QUOTABLE, Quoting } from "@/components/quoting"
 import { Reply } from "@/components/reply"
+import { SecretCard } from "@/components/secret"
 import { LINE, LIVE, Meanwhile, REACH, Steps } from "@/components/steps"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -490,6 +491,8 @@ const Item = React.memo(function Item({
       return <PermissionCard item={item} project={project} />
     case "question":
       return <QuestionCard item={item} project={project} />
+    case "secret":
+      return <SecretCard item={item} project={project} />
     case "job":
       return <JobCard item={item} project={project} />
     case "notice":

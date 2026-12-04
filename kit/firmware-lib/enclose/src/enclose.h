@@ -10,8 +10,9 @@
 #include "enclose/loop.h"
 #include "enclose/module.h"
 #include "enclose/platform.h"
+#include "enclose/secret.h"
 #include "enclose/settings.h"
 #include "enclose/start.h"
 #include "enclose/state.h"
 
-#define ENCLOSE_LIBRARY_VERSION "1.2.0"
+#define ENCLOSE_LIBRARY_VERSION "1.3.0"

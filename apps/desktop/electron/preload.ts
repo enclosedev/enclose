@@ -85,6 +85,17 @@ const api: CadApi = {
       ),
     part: (number) => ipcRenderer.invoke(CHANNEL.boardsPart, number),
   },
+  secrets: {
+    list: (projectId) => ipcRenderer.invoke(CHANNEL.secretsList, projectId),
+    remove: (projectId, firmware, name, board) =>
+      ipcRenderer.invoke(
+        CHANNEL.secretsRemove,
+        projectId,
+        firmware,
+        name,
+        board
+      ),
+  },
   firmware: {
     read: (projectId) => ipcRenderer.invoke(CHANNEL.firmwareRead, projectId),
     decide: (projectId, firmware, flag, decision) =>
@@ -218,6 +229,10 @@ const api: CadApi = {
       ipcRenderer.invoke(CHANNEL.threadAnswer, projectId, permissionId, answer),
     tell: (projectId, questionId, answers) =>
       ipcRenderer.invoke(CHANNEL.threadTell, projectId, questionId, answers),
+    keepSecret: (projectId, itemId, value) =>
+      ipcRenderer.invoke(CHANNEL.threadKeepSecret, projectId, itemId, value),
+    skipSecret: (projectId, itemId) =>
+      ipcRenderer.invoke(CHANNEL.threadSkipSecret, projectId, itemId),
     onItem: (listener) => on(CHANNEL.threadItem, listener),
   },
   providers: {

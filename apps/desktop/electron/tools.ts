@@ -62,6 +62,7 @@ export const ASSEMBLY = "assembly"
 export const VERSIONS = "versions"
 export const BOARDS = "boards"
 export const PROJECTS = "projects"
+export const FIRMWARE = "firmware"
 
 /**
  * The tools an agent sees what the user sees with. `ask` puts a question to the window.
@@ -571,6 +572,74 @@ export function boardTools(job: {
       "Stop the circuit board being made in the background: only when the user agrees to it, so that the model can be changed now. What was made of the board so far stays in its files.",
       {},
       async () => job.stop().then(words, failed)
+    ),
+  ]
+}
+
+/**
+ * The tools a firmware's secrets are asked for and sent to a board with (see
+ * shared/secrets-format.ts): what is in one never reaches the agent, only its name.
+ */
+export function firmwareTools(secrets: {
+  ask: (asked: {
+    firmware: string
+    name: string
+    about: string
+    port: string | null
+  }) => Promise<string>
+  list: (firmware: string) => Promise<string>
+  send: (firmware: string, port: string) => Promise<string>
+}): AppTool[] {
+  const firmware = z
+    .string()
+    .describe('The firmware, by its folder in firmware/ ("main").')
+  return [
+    appTool(
+      "ask_secret",
+      "Ask the user for a secret a firmware reads with enclose::secret(\"NAME\") (a Wi-Fi password, an API key, a device's own key): they put it in a box of its own in the conversation, and the app keeps it encrypted on this computer, never in the project. You never see it: only whether it was kept. It waits for them; ask for one secret at a time, each when the firmware first needs it, and only where none is kept yet (secrets lists those that are). It is kept for every board of the firmware, or, with port, for the board plugged in there alone (a key of that device's own).",
+      {
+        firmware,
+        name: z
+          .string()
+          .describe(
+            "What the code reads it by: a capital letter, then capitals, digits and _, 15 at most (WIFI_PASSWORD)."
+          ),
+        about: z
+          .string()
+          .describe(
+            'What it is, in a few words the user knows it by: "The password of the Wi-Fi the speaker joins".'
+          ),
+        port: z
+          .string()
+          .optional()
+          .describe(
+            "Only for a secret of one board's own: the port that board is plugged in on, as devices lists it."
+          ),
+      },
+      async ({ firmware, name, about, port }) =>
+        secrets
+          .ask({ firmware, name, about, port: port ?? null })
+          .then(words, failed)
+    ),
+    appTool(
+      "secrets",
+      "The secrets kept for a firmware, by name (never what is in them), and which of them are for one board alone; and those its code reads that none is kept for yet.",
+      { firmware },
+      async ({ firmware }) => secrets.list(firmware).then(words, failed)
+    ),
+    appTool(
+      "send_secrets",
+      "Send a firmware's secrets to the board plugged in on a port, over USB, right after you flash it (and whenever one is kept or taken away): the board keeps them, across restarts and reflashes, and restarts to read those that changed. Only what changed is sent, and those the app no longer keeps are taken off it. The board's firmware must be built on Enclose's library 1.3.0 or later.",
+      {
+        firmware,
+        port: z
+          .string()
+          .describe(
+            "The port the board is plugged in on, as devices lists it."
+          ),
+      },
+      async ({ firmware, port }) =>
+        secrets.send(firmware, port).then(words, failed)
     ),
   ]
 }

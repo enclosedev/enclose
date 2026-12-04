@@ -82,6 +82,43 @@ bool save(const char* key, const void* data, size_t size) {
   return written;
 }
 
+// (secrets apart from the settings, in a namespace of their own)
+int secretLoad(const char* name, char* into, size_t room) {
+  Preferences kept;
+  if (!kept.begin("enclose-secret", true)) return -1;
+  int length = -1;
+  if (kept.isKey(name)) {
+    const size_t size = kept.getBytesLength(name);
+    length = static_cast<int>(size);
+    if (into && room > size) {
+      if (kept.getBytes(name, into, size) == size)
+        into[size] = '\0';
+      else
+        length = -1;
+    }
+  }
+  kept.end();
+  return length;
+}
+
+bool secretSave(const char* name, const char* value) {
+  if (strlen(name) > 15) return false;
+  Preferences kept;
+  if (!kept.begin("enclose-secret", false)) return false;
+  const size_t size = strlen(value);
+  const bool written = kept.putBytes(name, value, size) == size;
+  kept.end();
+  return written;
+}
+
+bool secretErase(const char* name) {
+  Preferences kept;
+  if (!kept.begin("enclose-secret", false)) return false;
+  const bool erased = !kept.isKey(name) || kept.remove(name);
+  kept.end();
+  return erased;
+}
+
 const char* resetReason() {
   switch (esp_reset_reason()) {
     case ESP_RST_POWERON:
@@ -106,6 +143,7 @@ const char* resetReason() {
 }
 
 void restart() {
+  Serial.flush();
   ESP.restart();
 }
 
@@ -139,6 +177,7 @@ const char* resetReason() {
 }
 
 void restart() {
+  Serial.flush();
   wdt_enable(WDTO_15MS);
   for (;;) {
   }
