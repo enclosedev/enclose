@@ -1162,7 +1162,17 @@ export type CadApi = {
      */
     trustSettings(id: string, trusted: boolean): Promise<void>
     reveal(id: string): Promise<void>
+    /**
+     * Save the project's group, every project of it, as one Enclose file, where the user
+     * picks. Whether it was saved.
+     */
+    export(id: string): Promise<boolean>
     onChange(listener: (projects: Project[]) => void): () => void
+    /**
+     * Turn to this project: one made of what was handed to the app from outside it (an
+     * Enclose file, double-clicked). The list has it already.
+     */
+    onShow(listener: (id: string) => void): () => void
     /**
      * The agent started a new project, as it was asked to in a conversation about another
      * (`from`): the conversation begun in it is `to`. The list has it already.
@@ -1731,6 +1741,8 @@ export const CHANNEL = {
   projectsMove: "projects:move",
   projectsTrustSettings: "projects:trust-settings",
   projectsReveal: "projects:reveal",
+  projectsExport: "projects:export",
+  projectsShow: "projects:show",
   projectsChanged: "projects:changed",
   projectsStarted: "projects:started",
   modelRead: "model:read",

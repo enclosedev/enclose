@@ -19,6 +19,8 @@ export const LEFT_BEHIND = new Set(["__pycache__", ".DS_Store"])
 const BLOCK = 512
 /** Where a header keeps a file's name, its size, the sum of the header, and its kind. */
 const NAME = { at: 0, length: 100 }
+/** Where a longer name keeps the folders it is in (the "ustar" kind of header). */
+const PREFIX = { at: 345, length: 155 }
 const SIZE = { at: 124, length: 12 }
 const SUM = { at: 148, length: 8 }
 const KIND = 156
@@ -28,16 +30,30 @@ const MOST = 1024 ** 3
 
 /** Every file in a folder, however deep, in an order that is the same every time. */
 export function filesIn(dir: string, under = ""): Filed[] {
+  return pathsIn(dir, under).map((at) => ({
+    path: at,
+    data: fs.readFileSync(path.join(dir, at)),
+  }))
+}
+
+/**
+ * Where every file in a folder is, however deep, in an order that is the same every
+ * time: what `left` says is not to go (by its name, and where it is in the folder) is
+ * passed over, and so is all that is in it.
+ */
+export function pathsIn(
+  dir: string,
+  under = "",
+  left: (name: string, at: string) => boolean = (name) => LEFT_BEHIND.has(name)
+): string[] {
   return fs
     .readdirSync(path.join(dir, under), { withFileTypes: true })
-    .filter((entry) => !LEFT_BEHIND.has(entry.name))
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     .flatMap((entry) => {
       const at = under ? `${under}/${entry.name}` : entry.name
-      if (entry.isDirectory()) return filesIn(dir, at)
-      return entry.isFile()
-        ? [{ path: at, data: fs.readFileSync(path.join(dir, at)) }]
-        : []
+      if (left(entry.name, at)) return []
+      if (entry.isDirectory()) return pathsIn(dir, at, left)
+      return entry.isFile() ? [at] : []
     })
 }
 
@@ -51,30 +67,60 @@ const eights = (n: number, length: number) =>
  */
 export function tar(files: Filed[]): Buffer {
   const blocks: Buffer[] = []
-  for (const file of files) {
-    const name = Buffer.from(file.path)
-    if (name.length > NAME.length)
-      throw new Error(`"${file.path}" is too long a name for an archive`)
-    const header = Buffer.alloc(BLOCK)
-    name.copy(header, NAME.at)
-    header.write(eights(0o644, 8), 100) // who may read it
-    header.write(eights(0, 8), 108) // whose it is
-    header.write(eights(0, 8), 116)
-    header.write(eights(file.data.length, SIZE.length), SIZE.at)
-    header.write(eights(0, 12), 136) // when it was written
-    header.write(FILE, KIND)
-    header.write("ustar\0" + "00", 257)
-    // the sum is of the header with spaces where the sum goes
-    header.fill(" ", SUM.at, SUM.at + SUM.length)
-    const sum = header.reduce((total, byte) => total + byte, 0)
-    header.write(eights(sum, 7) + " ", SUM.at)
-    blocks.push(header, file.data)
-    const over = file.data.length % BLOCK
-    if (over > 0) blocks.push(Buffer.alloc(BLOCK - over))
-  }
-  // two empty blocks say that is all
-  blocks.push(Buffer.alloc(BLOCK * 2))
+  for (const file of files)
+    blocks.push(
+      headerOf(file.path, file.data.length),
+      file.data,
+      paddingOf(file.data.length)
+    )
+  blocks.push(END)
   return Buffer.concat(blocks)
+}
+
+/** Two empty blocks: what says an archive has no more in it. */
+export const END = Buffer.alloc(BLOCK * 2)
+
+/** What fills the last block of a file of this many bytes. */
+export const paddingOf = (size: number) =>
+  Buffer.alloc((BLOCK - (size % BLOCK)) % BLOCK)
+
+/**
+ * The header a file of an archive goes behind. A name longer than the header holds
+ * keeps its first folders apart, where an archive of the "ustar" kind has room for
+ * them: up to 255 letters in all.
+ */
+export function headerOf(file: string, size: number): Buffer {
+  const whole = Buffer.from(file)
+  let name = whole
+  let prefix = Buffer.alloc(0)
+  if (whole.length > NAME.length) {
+    // cut at the last "/" that leaves the rest short enough, and the folders too
+    let cut = -1
+    for (let at = whole.length - 1; at > 0; at--)
+      if (whole[at] === 0x2f && whole.length - at - 1 <= NAME.length) {
+        cut = at
+        if (at <= PREFIX.length) break
+      }
+    if (cut < 0 || cut > PREFIX.length)
+      throw new Error(`"${file}" is too long a name for an archive`)
+    prefix = whole.subarray(0, cut)
+    name = whole.subarray(cut + 1)
+  }
+  const header = Buffer.alloc(BLOCK)
+  name.copy(header, NAME.at)
+  prefix.copy(header, PREFIX.at)
+  header.write(eights(0o644, 8), 100) // who may read it
+  header.write(eights(0, 8), 108) // whose it is
+  header.write(eights(0, 8), 116)
+  header.write(eights(size, SIZE.length), SIZE.at)
+  header.write(eights(0, 12), 136) // when it was written
+  header.write(FILE, KIND)
+  header.write("ustar\0" + "00", 257)
+  // the sum is of the header with spaces where the sum goes
+  header.fill(" ", SUM.at, SUM.at + SUM.length)
+  const sum = header.reduce((total, byte) => total + byte, 0)
+  header.write(eights(sum, 7) + " ", SUM.at)
+  return header
 }
 
 const text = (header: Buffer, at: number, length: number) =>
@@ -92,7 +138,12 @@ export function untar(archive: Buffer): Filed[] {
   for (let at = 0; at + BLOCK <= archive.length;) {
     const header = archive.subarray(at, at + BLOCK)
     if (header.every((byte) => byte === 0)) break
-    const name = text(header, NAME.at, NAME.length)
+    const short = text(header, NAME.at, NAME.length)
+    const folders =
+      header.subarray(257, 262).toString() === "ustar"
+        ? text(header, PREFIX.at, PREFIX.length)
+        : ""
+    const name = folders ? `${folders}/${short}` : short
     const size = parseInt(text(header, SIZE.at, SIZE.length).trim(), 8)
     const kind = String.fromCharCode(header[KIND])
     at += BLOCK
@@ -129,9 +180,9 @@ export function pack(dir: string): Buffer {
 }
 
 /** The files of an example, from the archive it was fetched as. */
-export function unpack(packed: Buffer): Promise<Filed[]> {
+export function unpack(packed: Buffer, most = MOST): Promise<Filed[]> {
   return new Promise((resolve, reject) => {
-    zlib.brotliDecompress(packed, { maxOutputLength: MOST }, (error, whole) => {
+    zlib.brotliDecompress(packed, { maxOutputLength: most }, (error, whole) => {
       if (error) return reject(error)
       try {
         resolve(untar(whole))

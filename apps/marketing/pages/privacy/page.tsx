@@ -24,8 +24,12 @@ export default function Privacy() {
       <ul>
         <li>that the app was opened;</li>
         <li>
-          that a project was added or removed, and whether it was new, an example, CAD files
-          or a folder;
+          that a project was added or removed, and whether it was new, an example, CAD files,
+          a folder or an Enclose file, and how many projects an Enclose file held;
+        </li>
+        <li>
+          that a group was saved as an Enclose file: how many projects and files went in it,
+          and how big it came to;
         </li>
         <li>
           that a project was moved to another group, a group renamed, or a change handed

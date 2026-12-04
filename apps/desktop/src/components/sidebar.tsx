@@ -790,6 +790,12 @@ function ProjectMenu({
           >
             Open folder
           </ContextMenuItem>
+          {/* the whole group goes in it: a speaker with its mic is the one thing */}
+          <ContextMenuItem
+            onClick={() => void window.cad.projects.export(project.id)}
+          >
+            {alone ? "Save as Enclose file…" : "Save group as Enclose file…"}
+          </ContextMenuItem>
           <ContextMenuItem onClick={onRename}>Rename</ContextMenuItem>
           {project.manifest && (
             <ContextMenuItem onClick={() => recolour(project.id)}>

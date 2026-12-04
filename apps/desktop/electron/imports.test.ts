@@ -71,6 +71,7 @@ describe("sortOpened", () => {
           ],
         },
       ],
+      enclosed: [],
       refused: [],
     })
   })
@@ -87,8 +88,22 @@ describe("sortOpened", () => {
     expect(sortOpened([built, setUp, known], (dir) => dir === known)).toEqual({
       folders: [built, setUp, known],
       bundles: [],
+      enclosed: [],
       refused: [],
     })
+  })
+
+  it("sets Enclose files apart, and opens a folder called as one as a folder", () => {
+    write("Sound speaker.enclose", "x")
+    write("Lamp.ENCLOSE", "x")
+    write("Packaged.enclose/model.py")
+    const file = path.join(root, "Sound speaker.enclose")
+    const shouting = path.join(root, "Lamp.ENCLOSE")
+    const dir = path.join(root, "Packaged.enclose")
+    const opened = sortOpened([file, shouting, dir])
+    expect(opened.enclosed).toEqual([file, shouting])
+    expect(opened.folders).toEqual([dir])
+    expect(opened.refused).toEqual([])
   })
 
   it("opens a folder with no CAD file in it where it is: somewhere to start", () => {
@@ -144,6 +159,7 @@ describe("sortOpened", () => {
     expect(sortOpened([dwg, gone])).toEqual({
       folders: [],
       bundles: [],
+      enclosed: [],
       refused: [dwg, gone],
     })
   })

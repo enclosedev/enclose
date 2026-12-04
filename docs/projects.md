@@ -1,7 +1,8 @@
 # Projects
 
 A project is a folder. Drop one on the window, or use the + under the project cards to
-open one (Cmd+O) or to start a new project (Cmd+N). STEP, STL and OBJ files can be
+open one (Cmd+O) or to start a new project (Cmd+N). An [Enclose file](#enclose-files),
+a group of projects in one file, opens the same way. STEP, STL and OBJ files can be
 dropped and opened the same way: see [Starting from CAD files](#starting-from-cad-files).
 
 The cards are listed by group, under a heading for each (see [Groups](#groups)): the
@@ -164,6 +165,35 @@ examples in [`examples/`](../examples), at the top of the repository, and copies
 from there instead.
 [How they are packed](development.md#the-examples) is with the notes on working on the
 app.
+
+## Enclose files
+
+A group can go to someone else, or be kept, as one file: right-click any of its cards for
+**Save group as Enclose file** (**Save as Enclose file**, for a project on its own), and
+pick where it goes. Every project of the group is in it, a speaker with its mic and its
+cable clip, so the one thing goes as one, under the group's name: `Sound speaker.enclose`.
+
+Double-click one, drop it on the window or on the app's icon, or open it with Cmd+O, and
+each of its projects is made again where new projects go, together in a group of their
+own, with their models built as they were and the links between them on the
+[project map](working-with-the-agent.md#the-project-map). What was opened is left as it
+was, and opening it again makes another copy.
+
+What goes in is each project as it stands: its files and its models, its circuit boards
+and its firmware with their releases. What stays out is what is yours, or can be made
+again: its history and conversations, the Pythons made in it, what PlatformIO and npm
+fetch and build (`.pio`, `node_modules`), `.env` files, the agent's settings of its own
+(`.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json`) and the secrets
+kept for its firmware, which were never in the folder.
+
+An Enclose file can be anybody's, so nothing of it runs as it opens: no build starts,
+not even the next time the app opens, until you ask for something. On a Mac, Finder
+calls one an Enclose Project and opens it with Enclose; on Linux, so does a desktop where
+the app was installed from its deb, rpm or pacman package.
+
+Inside, it is a tar archive squeezed with Brotli, as the examples are, with an
+`enclose-file.json` first that says what group it is and which folder holds each
+project ([`electron/enclose-file.ts`](../apps/desktop/electron/enclose-file.ts)).
 
 ## Starting from CAD files
 

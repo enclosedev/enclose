@@ -16,7 +16,9 @@ const read = (files: Filed[]) =>
   files.map((file) => [file.path, file.data.toString()])
 
 beforeEach(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "enclose-test-")))
+  root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "enclose-test-"))
+  )
 })
 afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true })
@@ -59,6 +61,21 @@ describe("tar", () => {
     expect(() =>
       tar([{ path: "a".repeat(101), data: Buffer.alloc(0) }])
     ).toThrow(/too long/)
+    expect(() =>
+      tar([{ path: `${"a".repeat(160)}/b`, data: Buffer.alloc(0) }])
+    ).toThrow(/too long/)
+  })
+
+  it("keeps the folders of a longer name apart, and gives the name back whole", () => {
+    const long = [
+      "sound-speaker",
+      "firmware/talk-speaker/releases/0.0.2/source",
+      "lib/some-library-with-a-long-name/src",
+      "a-file-whose-name-goes-on-for-quite-a-while-too.cpp",
+    ].join("/")
+    expect(long.length).toBeGreaterThan(100)
+    const back = untar(tar([{ path: long, data: Buffer.from("x") }]))
+    expect(read(back)).toEqual([[long, "x"]])
   })
 })
 

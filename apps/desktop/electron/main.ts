@@ -1,6 +1,7 @@
 // The app's own process: the window, the list of projects, and the line to the agents.
 import fs from "node:fs"
 import path from "node:path"
+import { fileURLToPath } from "node:url"
 
 import {
   app,
@@ -128,6 +129,13 @@ import {
   sortOpened,
 } from "./imports"
 import { fetched, startFrom } from "./examples"
+import {
+  packGroup,
+  readEncloseFile,
+  relink,
+  writeProjects,
+} from "./enclose-file"
+import { ENCLOSE_ENDING, isEncloseFile } from "../shared/enclose-file-format"
 import { archived, archiveName, GuideServer } from "./guide-page"
 import { webPage, WebPreview, webScript } from "./web-export"
 import { standInName } from "./names"
@@ -318,6 +326,10 @@ let account: Account | undefined
 let cloud: CloudBackup | undefined
 /** an enclose:// link the app was opened by before the account was there to be told */
 let linkWaiting: string | null = null
+/** files a Mac handed the app to open before it was ready to (an Enclose file, double-clicked) */
+const filesWaiting: string[] = []
+/** whether the app is ready to open what it is handed, as it comes */
+let opening = false
 let backups: Backups
 /** the count of how the app is used: none is kept when it is run from a checkout */
 let analytics: Analytics | null = null
@@ -1134,7 +1146,11 @@ function makeModel(id: string) {
  * named on the command line. Returns the project to turn to (the last that came of it),
  * and what was given that could not be opened.
  */
-function open(paths: string[]): { id: string | null; refused: string[] } {
+function open(paths: string[]): {
+  id: string | null
+  refused: string[]
+  enclosed: string[]
+} {
   const opened = sortOpened(
     paths.map((given) => path.resolve(given)),
     (dir) => projects.knows(dir)
@@ -1165,7 +1181,93 @@ function open(paths: string[]): { id: string | null; refused: string[] } {
     )
     makeModel(id)
   }
-  return { id, refused: opened.refused }
+  return { id, refused: opened.refused, enclosed: opened.enclosed }
+}
+
+/**
+ * Make an Enclose file's projects again, in a group of their own, where new projects go.
+ * Each is a project made here, with its history kept from now on; nothing of it is run
+ * (`received`): no build starts until the user asks for something. Returns the first.
+ */
+async function openEnclosed(file: string): Promise<string> {
+  const read = await readEncloseFile(file)
+  const { projectsFolder } = settings.get()
+  const written = writeProjects(read, projectsFolder)
+  let group: string | null = null
+  const ids = new Map<string, string>()
+  for (const one of written) {
+    const id = projects.add(one.dir, { name: one.name, received: true }, group)
+    group ??= projects.groupOf(id)
+    ids.set(one.was, id)
+  }
+  if (group && read.index.group) projects.renameGroup(group, read.index.group)
+  // the links between them, by the ids they have here: before their history begins
+  relink(
+    written.map((one) => one.dir),
+    ids
+  )
+  for (const id of ids.values())
+    void backups.prepare(id, `Opened from ${path.basename(file)}`)
+  analytics?.record("project added", {
+    from: "enclose file",
+    projects: written.length,
+  })
+  return ids.get(written[0].was)!
+}
+
+/**
+ * Open Enclose files handed to the app from outside it (double-clicked, dropped on its
+ * icon, named on the command line), and turn the window to the last that opened. What
+ * could not be opened is said.
+ */
+async function openHanded(files: string[]) {
+  let last: string | null = null
+  const trouble: string[] = []
+  for (const file of files)
+    try {
+      last = await openEnclosed(file)
+    } catch (error) {
+      console.error("[enclose file]", error)
+      trouble.push(
+        `“${path.basename(file)}”: ${error instanceof Error ? error.message : String(error)}`
+      )
+    }
+  if (last) showProject(last)
+  if (trouble.length > 0 && win && !CAPTURE)
+    await dialog.showMessageBox(win, {
+      type: "info",
+      message:
+        trouble.length === 1
+          ? "The Enclose file could not be opened"
+          : "Some Enclose files could not be opened",
+      detail: trouble.join("\n\n"),
+    })
+}
+
+/** Have the window show a project: opened for it, where there is no window. */
+function showProject(id: string) {
+  if (!win || win.isDestroyed()) return createWindow(id)
+  if (win.isMinimized()) win.restore()
+  win.focus()
+  // (one still loading is told once it has loaded, and has asked for the list)
+  if (win.webContents.isLoading())
+    win.webContents.once("did-finish-load", () =>
+      send(CHANNEL.projectsShow, id)
+    )
+  else send(CHANNEL.projectsShow, id)
+}
+
+/** Paths handed to the app, as a desktop hands them: a file: URL is the file. */
+function handedPaths(args: string[]): string[] {
+  return args.flatMap((arg) => {
+    if (arg.startsWith("file:"))
+      try {
+        return [fileURLToPath(arg)]
+      } catch {
+        return []
+      }
+    return arg.startsWith("-") || arg.includes("://") ? [] : [arg]
+  })
 }
 
 /** A model's parts as its manifest has them, each with what its group is called. */
@@ -1441,13 +1543,22 @@ async function openFor(paths: string[]): Promise<Project | null> {
   let id: string | null = null
   let trouble: string | null = null
   try {
-    const { id: last, refused } = open(paths)
+    const { id: last, refused, enclosed } = open(paths)
     id = last
-    if (!id && refused.length > 0)
-      trouble = `Enclose opens folders, and CAD files: STEP, STL and OBJ (${CAD_ENDINGS.join(", ")}). ${
+    for (const file of enclosed)
+      try {
+        id = await openEnclosed(file)
+      } catch (error) {
+        console.error("[enclose file]", error)
+        trouble = `“${path.basename(file)}” could not be opened. ${
+          error instanceof Error ? error.message : String(error)
+        }`
+      }
+    if (!id && !trouble && refused.length > 0)
+      trouble = `Enclose opens folders, Enclose files (${ENCLOSE_ENDING}), and CAD files: STEP, STL and OBJ (${CAD_ENDINGS.join(", ")}). ${
         refused.length === 1
-          ? `“${path.basename(refused[0])}” is neither.`
-          : "What was given is neither."
+          ? `“${path.basename(refused[0])}” is none of them.`
+          : "What was given is none of them."
       }`
   } catch (error) {
     trouble = `The files could not be copied into a new project: ${
@@ -1496,8 +1607,10 @@ function wire() {
           ? []
           : [
               {
-                name: "CAD files",
-                extensions: CAD_ENDINGS.map((ending) => ending.slice(1)),
+                name: "Enclose and CAD files",
+                extensions: [ENCLOSE_ENDING, ...CAD_ENDINGS].map((ending) =>
+                  ending.slice(1)
+                ),
               },
             ],
       properties:
@@ -1684,6 +1797,57 @@ function wire() {
   ipcMain.handle(CHANNEL.projectsReveal, (_, id: string) => {
     const project = projects.get(id)
     if (project) void shell.openPath(project.path)
+  })
+  // A project's group, every project of it, saved as one Enclose file to send or keep.
+  ipcMain.handle(CHANNEL.projectsExport, async (_, id: unknown) => {
+    const listed = list()
+    const project = listed.find((one) => one.id === id)
+    if (!win || !project) return false
+    const together = listed.filter(
+      (one) => one.group.id === project.group.id && projects.get(one.id)
+    )
+    if (together.length === 0) return false
+    const group = project.group.name
+    const called = (group ?? project.name).replace(/[/\\:*?"<>|]+/g, " ").trim()
+    const picked = await dialog.showSaveDialog(win, {
+      title: "Save as Enclose file",
+      defaultPath: saving.offer(`${called || "Project"}${ENCLOSE_ENDING}`),
+      filters: [
+        { name: "Enclose files", extensions: [ENCLOSE_ENDING.slice(1)] },
+      ],
+    })
+    if (picked.canceled || !picked.filePath) return false
+    const to = picked.filePath.toLowerCase().endsWith(ENCLOSE_ENDING)
+      ? picked.filePath
+      : picked.filePath + ENCLOSE_ENDING
+    try {
+      const packed = await packGroup(
+        group,
+        together.map((one) => ({
+          id: one.id,
+          name: one.name,
+          path: projects.get(one.id)!.path,
+        })),
+        to
+      )
+      saving.savedIn(path.dirname(to))
+      analytics?.record("enclose file saved", {
+        projects: together.length,
+        files: packed.files,
+        megabytes: Math.round(packed.bytes / 1024 ** 2),
+      })
+      shell.showItemInFolder(to)
+      return true
+    } catch (error) {
+      console.error("[enclose file]", error)
+      if (!CAPTURE)
+        await dialog.showMessageBox(win, {
+          type: "info",
+          message: "The Enclose file could not be saved",
+          detail: error instanceof Error ? error.message : String(error),
+        })
+      return false
+    }
   })
 
   ipcMain.handle(CHANNEL.modelRead, (_, id: string): ModelSource | null => {
@@ -2888,9 +3052,19 @@ if (!app.requestSingleInstanceLock()) {
     // (a link, on Linux, starts the app again with it: this one is told instead)
     const link = argv.find((arg) => arg.startsWith(`${SCHEME}://`))
     if (link) return linked(link)
+    // and so is an Enclose file it was opened with, from the file manager
+    const files = handedPaths(argv.slice(1)).filter(isEncloseFile)
+    if (files.length > 0 && opening) return void openHanded(files)
     if (!win) return
     if (win.isMinimized()) win.restore()
     win.focus()
+  })
+  // (on a Mac, an Enclose file double-clicked or dropped on the app's icon: before the
+  // app is ready too, where that is what started it)
+  app.on("open-file", (event, file) => {
+    event.preventDefault()
+    if (opening) void openHanded([file])
+    else filesWaiting.push(file)
   })
   // (on a Mac, before the app is ready too, where a link is what started it)
   app.on("open-url", (event, url) => {
@@ -3290,12 +3464,16 @@ if (!app.requestSingleInstanceLock()) {
     // (a link the app was started by, on Linux, is no project: it is the sign-in's)
     const isLink = (arg: string) => arg.startsWith(`${SCHEME}://`)
     for (const arg of args) if (isLink(arg)) linked(arg)
-    const given = args.filter((arg) => !isLink(arg))
+    const given = handedPaths(args.filter((arg) => !isLink(arg)))
     // (the projects there were before: one opened now has its model made as it is)
     const listed = projects.ids()
     let first: string | null = null
+    // (Enclose files take a moment to unpack: they are opened once the window is)
+    let handed: string[] = []
     try {
-      first = open(given).id
+      const opened = open(given)
+      first = opened.id
+      handed = opened.enclosed
     } catch (error) {
       console.error("[open]", error)
     }
@@ -3312,17 +3490,23 @@ if (!app.requestSingleInstanceLock()) {
 
     // Files that were still being made a model of when the app was last quit, or that
     // could not be: tried again, now that whatever was wanting may be there. Only in
-    // folders of the app's own making: nobody else's build is run unasked.
+    // folders of the app's own making: nobody else's build is run unasked, and nothing
+    // made of an Enclose file is anybody's own.
     for (const id of listed) {
       const project = projects.get(id)
       if (
         project?.made &&
+        !project.received &&
         project.build &&
         !project.manifest &&
         broughtIn(project.path)
       )
         makeModel(id)
     }
+
+    opening = true
+    const waiting = [...handed, ...filesWaiting.splice(0)]
+    if (waiting.length > 0) void openHanded(waiting)
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow(null)

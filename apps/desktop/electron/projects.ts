@@ -73,6 +73,11 @@ type Saved = {
   pinned?: number
   /** the group it is listed in, which every project is */
   group?: string
+  /**
+   * Made of an Enclose file, which may be anybody's: nothing of it is run unasked, as
+   * the build of files that wait to be made a model of is, once the app opens again.
+   */
+  received?: boolean
 }
 
 /**
@@ -172,6 +177,11 @@ export function folderName(name: string, made: Date): string {
     two(made.getDate()),
     two(made.getHours()) + two(made.getMinutes()),
   ].join("-")
+  return `${when}-${slugOf(name)}`
+}
+
+/** A name in lower case with dashes, as a folder is called after it: "pill-box". */
+export function slugOf(name: string): string {
   const slug = name
     // accents come off their letters, so that "café" is "cafe"
     .normalize("NFKD")
@@ -179,7 +189,7 @@ export function folderName(name: string, made: Date): string {
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, "-")
     .replace(/^-+|-+$/g, "")
-  return `${when}-${slug || "untitled"}`
+  return slug || "untitled"
 }
 
 /**
@@ -1194,6 +1204,7 @@ export class Projects {
       standIn?: boolean
       reading?: boolean
       lookOver?: Written
+      received?: boolean
     },
     /** the group it goes in; a new one of its own where none is given, or it is gone */
     into?: string | null,
@@ -1229,6 +1240,7 @@ export class Projects {
             made: true,
             ...(made.standIn ? { standIn: true } : {}),
             ...(made.lookOver ? { lookOver: made.lookOver } : {}),
+            ...(made.received ? { received: true } : {}),
           }
         : {}),
       addedAt: now,

@@ -3055,6 +3055,7 @@ export function connect() {
   cad.versions.onTurned(turned)
   cad.versions.onBegun(begun)
   cad.projects.onStarted(started)
+  cad.projects.onShow((id) => useStore.getState().activate(id))
   cad.thread.onItem((_projectId, conversationId, item) => {
     useStore.setState((state) => ({
       items: {
