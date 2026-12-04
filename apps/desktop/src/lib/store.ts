@@ -72,6 +72,7 @@ import {
   type Turned,
   type AccountState,
   type CloudState,
+  type SharesState,
   type Update,
   type Vec3,
 } from "@shared/api"
@@ -759,6 +760,10 @@ type State = {
   account: AccountState
   /** backing its projects up on Enclose Cloud, as the app last said */
   cloud: CloudState
+  /** the groups shared on Enclose Cloud, as the app last said */
+  shares: SharesState
+  /** the group whose Share dialog is open, if one's is */
+  sharing: string | null
   access: Access
   /** the agents there are, once the app has said: Claude Code, Codex, Grok */
   providers: Provider[]
@@ -1060,6 +1065,8 @@ type State = {
   pickScene(sceneId: string): void
   setFigure(shown: boolean): void
   setSettingsOpen(open: boolean): void
+  /** open a group's Share dialog, or close it (null) */
+  setSharing(group: string | null): void
   /** Cmd+.: put away one more step of what is over the view, and after all of it, none. */
   clearView(): void
   /**
@@ -1450,6 +1457,8 @@ export const useStore = create<State>()((set, get) => ({
   // (not said to be new before the app has said so: the label would come and go)
   account: { state: "out", trouble: null, server: null, fresh: false },
   cloud: { state: "idle", tooBig: [] },
+  shares: { shares: {}, working: null, failed: null },
+  sharing: null,
   access: savedAccess(saved(ACCESS_KEY)),
   providers: [],
   provider: PROVIDERS.find((one) => one === saved(PROVIDER_KEY)) ?? "claude",
@@ -2266,6 +2275,9 @@ export const useStore = create<State>()((set, get) => ({
     set({ figure })
   },
 
+  setSharing(sharing) {
+    set({ sharing })
+  },
   setSettingsOpen(settingsOpen) {
     set({ settingsOpen })
   },
@@ -3089,6 +3101,8 @@ export function connect() {
   void cad.account.get().then((account) => useStore.setState({ account }))
   cad.cloud.onChange((cloud) => useStore.setState({ cloud }))
   void cad.cloud.get().then((cloud) => useStore.setState({ cloud }))
+  cad.shares.onChange((shares) => useStore.setState({ shares }))
+  void cad.shares.get().then((shares) => useStore.setState({ shares }))
 }
 
 // lets a script drive the app when it is being checked without a person at it

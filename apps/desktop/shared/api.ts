@@ -1063,6 +1063,31 @@ export type CloudState =
   | { state: "full"; needed: number; used: number; limit: number }
   | { state: "downloading"; project: string; files: Progress; bytes: Progress }
 
+/** A group shared on Enclose Cloud: its page, and when it was last published (ms). */
+export type Share = {
+  id: string
+  url: string
+  at: number
+  /** taken down, after a report: its page says so, and it can't be shared again */
+  takenDown: boolean
+}
+
+/**
+ * Sharing groups of projects on Enclose Cloud (electron/share.ts): each group shared
+ * from the account signed in to, by the group's id; the one being shared, and how far
+ * along (its Enclose file being packed, its files sent, then the share said); and what
+ * went wrong sharing one, the last time.
+ */
+export type SharesState = {
+  shares: Record<string, Share>
+  working: {
+    group: string
+    stage: "packing" | "uploading" | "publishing"
+    bytes: Progress
+  } | null
+  failed: { group: string; trouble: string } | null
+}
+
 /**
  * A project, as it is chosen to be backed up or not: on Enclose Cloud (`bytes`, as last
  * backed up; null where it is not), on this computer (`here`), and backed up from here
@@ -1716,6 +1741,18 @@ export type CadApi = {
     restore(ids: string[]): Promise<void>
     onChange(listener: (state: CloudState) => void): () => void
   }
+  shares: {
+    get(): Promise<SharesState>
+    /** share a group, or publish it again: how it goes is heard of */
+    publish(group: string): Promise<void>
+    /** stop sharing a group: what went wrong, where something did */
+    stop(group: string): Promise<string | null>
+    /** forget what went wrong sharing one, the last time */
+    dismiss(): Promise<void>
+    /** open a share's page in the browser */
+    open(group: string): Promise<void>
+    onChange(listener: (state: SharesState) => void): () => void
+  }
   update: {
     get(): Promise<Update>
     /**
@@ -1865,6 +1902,12 @@ export const CHANNEL = {
   cloudReveal: "cloud:reveal",
   cloudRestore: "cloud:restore",
   cloudChanged: "cloud:changed",
+  sharesGet: "shares:get",
+  sharesPublish: "shares:publish",
+  sharesStop: "shares:stop",
+  sharesDismiss: "shares:dismiss",
+  sharesOpen: "shares:open",
+  sharesChanged: "shares:changed",
   viewportRequest: "viewport:request",
   viewportResponse: "viewport:response",
 } as const

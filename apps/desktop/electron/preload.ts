@@ -302,6 +302,14 @@ const api: CadApi = {
     restore: (ids) => ipcRenderer.invoke(CHANNEL.cloudRestore, ids),
     onChange: (listener) => on(CHANNEL.cloudChanged, listener),
   },
+  shares: {
+    get: () => ipcRenderer.invoke(CHANNEL.sharesGet),
+    publish: (group) => ipcRenderer.invoke(CHANNEL.sharesPublish, group),
+    stop: (group) => ipcRenderer.invoke(CHANNEL.sharesStop, group),
+    dismiss: () => ipcRenderer.invoke(CHANNEL.sharesDismiss),
+    open: (group) => ipcRenderer.invoke(CHANNEL.sharesOpen, group),
+    onChange: (listener) => on(CHANNEL.sharesChanged, listener),
+  },
   update: {
     get: () => ipcRenderer.invoke(CHANNEL.updateGet),
     check: () => ipcRenderer.invoke(CHANNEL.updateCheck),
