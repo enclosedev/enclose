@@ -54,8 +54,12 @@ export default function Privacy() {
         <li>
           that a turn worked on a project’s firmware: how many times it was built, tested,
           checked, written to a board or listened to, how many builds failed, and how many
-          releases were made, board changes raised or firmware brought in; and what you
-          decided of a board change it raised;
+          releases were made, drafts given up, board changes raised or firmware brought in;
+          and what you decided of a board change it raised;
+        </li>
+        <li>
+          that a test was run on a board from its Test card on the project map, and whether
+          it was Watch;
         </li>
         <li>
           which features the view was put into (a section, the exploded view, parts shown

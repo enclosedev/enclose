@@ -25,6 +25,9 @@ const SAID_BY: Record<BenchLine["from"], string> = {
   app: "text-foreground/45",
 }
 
+/** Stable, where there is no run. */
+const NO_LINES: BenchLine[] = []
+
 /** How long after the start of the run a line came: "0:03.2". */
 function after(line: BenchLine, start: number) {
   const tenths = Math.max(0, Math.floor((line.at - start) / 100))
@@ -191,11 +194,12 @@ function Said({
   const say = useStore((state) => state.say)
   const box = React.useRef<HTMLDivElement>(null)
   const atEnd = React.useRef(true)
-  const lines = run?.lines ?? []
+  const lines = run?.lines ?? NO_LINES
   React.useLayoutEffect(() => {
     const on = box.current
     if (on && atEnd.current) on.scrollTop = on.scrollHeight
-  }, [lines.length])
+    // (at each change of them, not of how many: past the most kept, that stays the same)
+  }, [lines])
   const start = lines[0]?.at ?? 0
   return (
     <div

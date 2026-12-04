@@ -34,7 +34,8 @@ export const RETRY_MS = 30_000
 const TOLD_EVERY_MS = 100
 /**
  * What is never backed up, of a folder that is not a repository: what the app keeps out
- * of a repository of its own too (backup.ts), secrets in .env files among it.
+ * of a repository of its own too (backup.ts), secrets in .env files among it; and a
+ * firmware's secrets.h, its Wi-Fi password and keys (kit/firmware.md).
  */
 const NEVER = new Set([
   ".git",
@@ -46,19 +47,23 @@ const NEVER = new Set([
   "__pycache__",
   ".DS_Store",
   ".env",
+  "secrets.h",
 ])
 const never = (name: string) => NEVER.has(name) || name.startsWith(".env.")
 
 /**
  * A file in a build folder deeper in the project than the model's own (`build/` at the
- * top): what a circuit board's build made, say, and none of what is never kept.
+ * top): what a circuit board's build made, say, and none of what is never kept. Not a
+ * firmware's logs: what its board said over its port is among them, a code to pair it
+ * with a phone, say.
  */
 const deeperBuild = (file: string) => {
   const parts = file.split("/")
   return (
     parts[0] !== "build" &&
     parts.slice(1, -1).includes("build") &&
-    !parts.some((part) => part !== "build" && never(part))
+    !parts.some((part) => part !== "build" && never(part)) &&
+    !(parts[0] === "firmware" && file.endsWith(".log"))
   )
 }
 

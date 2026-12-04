@@ -7,23 +7,33 @@
 //
 //     node /path/to/kit/firmware.mjs <command> <name> [...]
 //
-//     init <name> --platform <p@x.y.z> --board <id> [--framework <f>] [--pcb <file> --chip <U1>]
+//     init <name> --platform <p@x.y.z> --board <id> [--framework <f>]
+//          [--pcb <file> --chip <U1> [--revision <A>]]
 //                          a new firmware, its folders and files to begin with
 //     import <folder> <name>
 //                          an existing firmware, copied as it is into original/, to port
 //     pins <name>          the pins the board gives the chip, as include/enclose/pins.h
-//     build <name>         built, with its version stamped into it
-//     test <name>          its tests, run on this computer (the native environment)
-//     check <name>         held to the Enclose pattern, its format, and cppcheck
+//     build <name> [--env <e>]
+//                          built, with its version stamped into it
+//     test <name> [--env <e>]
+//                          its tests, run on this computer (the native environment)
+//     check <name> [--env <e>]
+//                          held to the Enclose pattern, its format, and cppcheck
 //     format <name>        its code formatted as Enclose formats it (clang-format)
 //     latest <owner/name>  the latest version of a platform or library, to pin it to
 //     devices              the boards plugged in, and where
-//     flash <name> --port <p> [--release <x.y.z>]
+//     flash <name> --port <p> [--release <x.y.z>] [--env <e>]
 //                          built and written to the board on that port; or a release,
 //                          as it was kept
-//     monitor --port <p> [--seconds 10] [--until <text>] [--reset] [--baud <b>]
+//     monitor [<name>] --port <p> [--seconds 10] [--until <text>] [--reset] [--baud <b>]
+//             [--send <line>]
 //                          what the board says on its serial port, for so long
-//     flag <name> add|list|done|decide ...
+//     bench <name>         its tests for the board (bench/), and what is wrong with any
+//     bench <name> run <id> --port <p>
+//                          one of them run, as the Test card runs it
+//     flag <name> add --title <t> --why <w> --severity <breaks|risky|nice> --board <b>
+//                 [--firmware <f>] [--pin <p>] [--detail <d>]
+//     flag <name> list | done <id> | decide <id> <board|firmware|leave> | remove <id>
 //                          a change the board needs, said in a few words, for the user
 //     release <name> <x.y.z> [--compatible A,B]
 //                          a version made to keep: its files, hashes, SBOM, changelog
@@ -116,6 +126,14 @@ export function benchProblems(id, test) {
     problems.push("send is a list of lines to write to the board.");
   if (test.run !== undefined && (!list(test.run) || test.run.length === 0))
     problems.push("run is the command and its words, as a list.");
+  // (what a test runs is kept in bench/, where the user is asked again when it changes)
+  if (
+    list(test.run) &&
+    test.run.some((word) => word.split(/[\\/]/).includes(".."))
+  )
+    problems.push(
+      "A word of run goes outside bench/ (..): keep what a test runs in bench/.",
+    );
   if (test.run !== undefined && test.send !== undefined)
     problems.push(
       "It both sends to the board and runs a script: one or the other.",
@@ -1289,7 +1307,18 @@ function positional(args) {
   return out;
 }
 
-/** A firmware's folder, from its name or where it is. */
+/** A number on the command line, or what it is where none is given or it is no number. */
+export function numberOf(text, otherwise) {
+  const number = Number(text);
+  return text != null && String(text).trim() !== "" && Number.isFinite(number)
+    ? number
+    : otherwise;
+}
+
+/**
+ * A firmware's folder, from its name or where it is: always one of this project's, in
+ * firmware/ where the script is run (the top of the project), never another's.
+ */
 function firmwareDir(given) {
   if (!given) stop(`Say which firmware: its name, in ${FOLDER}/.`);
   const dir =
@@ -1297,9 +1326,20 @@ function firmwareDir(given) {
       ? path.resolve(given)
       : path.resolve(FOLDER, given);
   const name = path.basename(dir);
-  if (path.basename(path.dirname(dir)) !== FOLDER || !NAME.test(name))
+  // (as the disk has them, where they are there: /tmp and /private/tmp are one)
+  const real = (at) => {
+    try {
+      return fs.realpathSync(at);
+    } catch {
+      return at;
+    }
+  };
+  if (
+    real(path.dirname(dir)) !== real(path.join(process.cwd(), FOLDER)) ||
+    !NAME.test(name)
+  )
     stop(
-      `A firmware is a folder in ${FOLDER}/ at the top of the project, called in lower case letters, figures and hyphens (${FOLDER}/main): ${given} is not.`,
+      `A firmware is a folder in ${FOLDER}/ at the top of this project, called in lower case letters, figures and hyphens (${FOLDER}/main), and the script is run from the top of the project: ${given} is not one.`,
     );
   return { dir, name, root: path.dirname(path.dirname(dir)) };
 }
@@ -1397,11 +1437,13 @@ async function platformio() {
   );
   fs.rmSync(home, { recursive: true, force: true });
   fs.mkdirSync(path.dirname(home), { recursive: true });
+  // (what is half made is taken away: only enclose.json, written last, says it is there)
+  const failed = (why) => {
+    fs.rmSync(home, { recursive: true, force: true });
+    stop(why);
+  };
   const made = await run("python3", ["-m", "venv", home]);
-  if (made.code !== 0)
-    stop(
-      `Could not make a Python for PlatformIO: ${made.output.trim().split("\n").at(-1)}`,
-    );
+  if (made.code !== 0) failed(venvFailed(made.output, made.code === null));
   const put = await run(binOf(home, "python"), [
     "-m",
     "pip",
@@ -1411,11 +1453,60 @@ async function platformio() {
     `platformio==${PLATFORMIO}`,
   ]);
   if (put.code !== 0 || !fs.existsSync(pio))
-    stop(
+    failed(
       `Could not put PlatformIO in: ${put.output.trim().split("\n").at(-1)}`,
     );
   writeJson(marker, { platformio: PLATFORMIO });
   return pio;
+}
+
+/**
+ * Why a Python for PlatformIO could not be made, from what python3 -m venv said: on
+ * Debian and Ubuntu, python3 comes without venv (no ensurepip), which is a package.
+ */
+export function venvFailed(output, missing = false) {
+  const said = String(output).trim().split("\n").slice(-12).join("\n");
+  if (missing)
+    return `Could not make a Python for PlatformIO: there is no python3 on the PATH. Install Python 3, then run this again.${said ? `\n${said}` : ""}`;
+  if (/ensurepip|python3-venv/i.test(String(output)))
+    return `Could not make a Python for PlatformIO: this python3 has no venv. Install it with sudo apt install python3-venv (Debian, Ubuntu), then run this again. What it said:\n${said}`;
+  return `Could not make a Python for PlatformIO. What python3 -m venv said:\n${said}`;
+}
+
+/** What to install for a C++ compiler, on this computer's system: the tests need one. */
+export function compilerWanted(platform) {
+  if (platform === "darwin")
+    return "The tests are built on this computer, with a C++ compiler, and it has none: install Apple's command line tools (xcode-select --install), then run the tests again.";
+  if (platform === "linux")
+    return "The tests are built on this computer, with a C++ compiler (g++), and it has none: install build-essential (Debian, Ubuntu: sudo apt install build-essential), gcc-c++ (Fedora: sudo dnf install gcc-c++) or base-devel (Arch: sudo pacman -S base-devel), then run the tests again.";
+  return "The tests are built on this computer, with a C++ compiler (g++), and it has none on the PATH: install one, then run the tests again.";
+}
+
+/** Whether this computer has a C++ compiler that runs: g++ or c++, or clang++ on a Mac. */
+async function hasCompiler() {
+  const names = [
+    "g++",
+    "c++",
+    ...(process.platform === "darwin" ? ["clang++"] : []),
+  ];
+  for (const name of names)
+    // (run, not only found: a Mac's /usr/bin/c++ is there without the tools, and fails)
+    if ((await run(name, ["--version"])).code === 0) return true;
+  return false;
+}
+
+/**
+ * What to tell the user where a board's port could not be opened for want of
+ * permission, on Linux: a group to join, and brltty, which takes CH340 boards on Ubuntu.
+ * Nothing elsewhere, or for another failure.
+ */
+export function portHint(output, platform) {
+  if (
+    platform !== "linux" ||
+    !/Permission denied|Errno 13|EACCES/i.test(String(output))
+  )
+    return "";
+  return "\nThe user has no permission to open the board's port. They add themselves to the group that may (sudo usermod -aG dialout $USER on Debian, Ubuntu and Fedora; uucp in place of dialout on Arch), then log out and back in. On Ubuntu, brltty can take a board with a CH340 chip (1a86:7523) as it is plugged in: sudo apt remove brltty.";
 }
 
 /** clang-format, put in PlatformIO's Python the first time it is wanted: its command. */
@@ -2027,6 +2118,10 @@ async function main(args) {
         stop(
           `${name} has no tests: write them in test/test_<what>/, as kit/firmware.md says.`,
         );
+      // (the native platform builds them with this computer's own compiler, which a
+      // desktop Linux often has not: said so, rather than no tests at all)
+      if (platformOf(dir, env)?.startsWith("native") && !(await hasCompiler()))
+        stop(compilerWanted(process.platform));
       const report = path.join(dir, "build", "test-report.json");
       fs.rmSync(report, { force: true });
       const began = Date.now();
@@ -2063,6 +2158,17 @@ async function main(args) {
       for (const one of result.errors ?? [])
         console.log(
           `  ${one.file ? `${one.file}:${one.line}: ` : ""}${one.message}`,
+        );
+      // (with no report, none of them ran: the end of what PlatformIO said says why)
+      if (!readJson(report))
+        console.log(
+          `No tests ran. The end of what PlatformIO said (build/test.log):\n${plain(
+            ran.output,
+          )
+            .trim()
+            .split("\n")
+            .slice(-20)
+            .join("\n")}`,
         );
       if (!result.ok) process.exit(1);
       return;
@@ -2287,7 +2393,9 @@ async function main(args) {
       logged(dir, "flash", { ok, version: result.version });
       if (!ok) {
         const last = plain(ran.output).trim().split("\n").slice(-8).join("\n");
-        stop(`Could not write ${name} to ${port}:\n${last}`);
+        stop(
+          `Could not write ${name} to ${port}:\n${last}${portHint(ran.output, process.platform)}`,
+        );
       }
       console.log(
         `Wrote ${name} ${result.version}${release ? ", as it was released," : ""} to the board on ${port}.`,
@@ -2307,19 +2415,23 @@ async function main(args) {
       if (!port) stop("Say which port: --port <port> (devices lists them).");
       const seconds = Math.min(
         120,
-        Math.max(1, Number(option(rest, "seconds") || 10)),
+        Math.max(1, numberOf(option(rest, "seconds"), 10)),
       );
       const until = option(rest, "until") || "";
       const at = given[0] ? firmwareDir(given[0]) : null;
-      const baud = Number(
-        option(rest, "baud") ||
-          (at &&
+      // (a baud that is no number is not one: the firmware's, or 115200)
+      const baud = Math.round(
+        [
+          option(rest, "baud"),
+          at &&
             valueOf(
               parseIni(readText(path.join(at.dir, "platformio.ini"))),
               configOf(at.dir).env,
               "monitor_speed",
-            )[0]) ||
-          115200,
+            )[0],
+        ]
+          .map((one) => numberOf(one, 0))
+          .find((one) => one > 0) ?? 115200,
       );
       await platformio();
       const ran = await run(binOf(venv(), "python"), [
@@ -2338,7 +2450,9 @@ async function main(args) {
         logged(at.dir, "monitor", { ok: ran.code === 0, seconds });
       }
       if (ran.code !== 0)
-        stop(`Could not read ${port}: ${lines.filter(Boolean).at(-1) ?? ""}`);
+        stop(
+          `Could not read ${port}: ${lines.filter(Boolean).at(-1) ?? ""}${portHint(ran.output, process.platform)}`,
+        );
       const shown = lines.slice(-150);
       console.log(
         `${port} at ${baud} baud, for up to ${seconds} s${until ? ` or until "${until}"` : ""}:${lines.length > shown.length ? ` (the last ${shown.length} lines)` : ""}`,
@@ -2658,15 +2772,20 @@ async function main(args) {
           console.log(plain(ran.output).split("\n").slice(-150).join("\n"));
           logged(dir, "bench", { ok: ran.code === 0, script: true });
           if (ran.code !== 0)
-            stop(`${test.name}: it ended with ${ran.code ?? "no code"}.`);
+            stop(
+              `${test.name}: it ended with ${ran.code ?? "no code"}.${portHint(ran.output, process.platform)}`,
+            );
           return;
         }
-        const baud = Number(
-          valueOf(
-            parseIni(readText(path.join(dir, "platformio.ini"))),
-            configOf(dir).env,
-            "monitor_speed",
-          )[0] || 115200,
+        const baud = Math.round(
+          numberOf(
+            valueOf(
+              parseIni(readText(path.join(dir, "platformio.ini"))),
+              configOf(dir).env,
+              "monitor_speed",
+            )[0],
+            0,
+          ) || 115200,
         );
         const ran = await run(python, [
           "-c",
@@ -2681,7 +2800,9 @@ async function main(args) {
         const lines = plain(ran.output).replace(/\r/g, "").split("\n");
         logged(dir, "bench", { ok: ran.code === 0, script: false });
         if (ran.code !== 0)
-          stop(`Could not read ${port}: ${lines.filter(Boolean).at(-1) ?? ""}`);
+          stop(
+            `Could not read ${port}: ${lines.filter(Boolean).at(-1) ?? ""}${portHint(ran.output, process.platform)}`,
+          );
         const heard =
           !test.until || lines.some((line) => line.includes(test.until));
         console.log(`${test.name}, on ${port}:`);

@@ -279,6 +279,7 @@ describe("laidOut", () => {
       product: null,
       blank: true,
       chip: null,
+      denied: false,
     }
     const layout = laidOut(
       map,
@@ -389,6 +390,7 @@ describe("laidOut", () => {
               product: null,
               blank: false,
               chip: null,
+              denied: false,
             },
           ],
           fits: true,

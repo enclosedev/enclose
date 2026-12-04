@@ -14,11 +14,11 @@ beforeEach(() => {
 })
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
 
-const write = (name: string, what: unknown) =>
-  fs.writeFileSync(
-    path.join(dir, "bench", name),
-    typeof what === "string" ? what : JSON.stringify(what)
-  )
+const write = (name: string, what: unknown) => {
+  const file = path.join(dir, "bench", name)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, typeof what === "string" ? what : JSON.stringify(what))
+}
 
 const LED = {
   name: "Cycle the LED",
@@ -48,18 +48,23 @@ describe("a firmware's tests", () => {
     expect(benchIn(path.join(dir, "none"))).toEqual([])
   })
 
-  it("are asked of again, to be run, once a script or its file has changed", () => {
+  it("are asked of again, to be run, once anything in bench/ has changed", () => {
     write("tone.json", {
       name: "Tone",
       about: "A tone",
       run: ["{python}", "tone.py", "-v"],
     })
-    write("tone.py", "print('a')")
-    const [tone] = benchIn(dir)
-    const first = scriptHash(dir, tone)
-    expect(scriptHash(dir, tone)).toBe(first)
-    write("tone.py", "print('b')")
-    expect(scriptHash(dir, tone)).not.toBe(first)
+    write("tone.py", "import helpers")
+    write("lib/helpers.py", "print('a')")
+    const first = scriptHash(dir)
+    expect(first).not.toBeNull()
+    expect(scriptHash(dir)).toBe(first)
+    // (what the script imports, from a folder of bench/, unnamed in the test)
+    write("lib/helpers.py", "print('b')")
+    const second = scriptHash(dir)
+    expect(second).not.toBe(first)
+    write("other.json", { name: "Other", about: "x", send: ["o"] })
+    expect(scriptHash(dir)).not.toBe(second)
   })
 })
 
@@ -307,7 +312,14 @@ describe("Bench", () => {
           ok: false,
           ask: { folder: path.join(dir, "bench") },
         })
-        expect(await bench.start({ ...given, let: true })).toEqual({ ok: true })
+        const hash = "ask" in asked ? asked.ask.hash : ""
+        // (let run as something else than what is there now: asked again)
+        expect(
+          await bench.start({ ...given, allow: "0".repeat(64) })
+        ).toMatchObject({ ok: false, ask: { hash } })
+        expect(await bench.start({ ...given, allow: hash })).toEqual({
+          ok: true,
+        })
         // (let once, it is not asked of again)
         expect(fs.existsSync(path.join(dir, "allowed.json"))).toBe(true)
       })()

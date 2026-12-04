@@ -353,7 +353,14 @@ export type Quote = {
 export type BenchStarted =
   | { ok: true }
   | { ok: false; said: string }
-  | { ok: false; ask: { command: string; folder: string } }
+  | {
+      ok: false
+      /**
+       * a script not let run yet, or changed since: what it runs, as one line and word
+       * by word, where, and what it is as it is now (its hash), for `allow`
+       */
+      ask: { command: string; words: string[]; folder: string; hash: string }
+    }
 
 /**
  * A picture put with a message: a photo, a sketch, a drawing. The app keeps a copy of
@@ -1282,7 +1289,8 @@ export type CadApi = {
      * Run one of a firmware's tests (or "watch") on the board plugged in on a port (see
      * electron/bench.ts). A script the user has not let run yet, or that has changed
      * since, is not begun: what it runs comes back, for them to be asked, and it is
-     * begun with `allow` once they have.
+     * begun with `allow`, the hash it came back with, once they have. Changed since
+     * then, it is asked of again.
      */
     start(given: {
       projectId: string
@@ -1291,7 +1299,7 @@ export type CadApi = {
       test: string
       /** what the run is known by, in what is told of it */
       run: string
-      allow?: boolean
+      allow?: string
     }): Promise<BenchStarted>
     /** Stop the run of a firmware's test, where one is going. */
     stop(projectId: string, firmware: string): Promise<void>

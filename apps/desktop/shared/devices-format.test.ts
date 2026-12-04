@@ -132,6 +132,7 @@ const plugged = (given: Partial<PluggedBoard> = {}): PluggedBoard => ({
   since: Date.parse("2026-12-01T10:00:00Z"),
   blank: false,
   chip: null,
+  denied: false,
   ...given,
 })
 const usb = "303a:1001:f412fa6f3c2c"
@@ -144,6 +145,7 @@ const seen = (board: PluggedBoard) => ({
   product: board.product,
   blank: board.blank,
   chip: board.chip,
+  denied: board.denied,
 })
 const says = (name: string, version = "1.0.0") => ({
   name,

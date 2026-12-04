@@ -48,6 +48,8 @@ export type PluggedBoard = UsbPort & {
   blank: boolean
   /** what its chip is, where it was read off it (see `chipOfProbe`); null where not */
   chip: Chip | null
+  /** its port could not be opened, for want of permission (Linux: the dialout group) */
+  denied: boolean
 }
 
 /**
@@ -251,7 +253,7 @@ export function usbOfHwid(
 /** A board plugged in, as a card on the map says it. */
 export type Seen = Pick<
   PluggedBoard,
-  "port" | "vid" | "pid" | "serial" | "product" | "blank" | "chip"
+  "port" | "vid" | "pid" | "serial" | "product" | "blank" | "chip" | "denied"
 >
 
 /**
@@ -346,7 +348,8 @@ export function connections(
     product,
     blank,
     chip,
-  }: Seen): Seen => ({ port, vid, pid, serial, product, blank, chip })
+    denied,
+  }: Seen): Seen => ({ port, vid, pid, serial, product, blank, chip, denied })
   for (const board of plugged) {
     const usb = usbKey(board)
     // (written to this board: one known by the same on USB, or the one on this port,

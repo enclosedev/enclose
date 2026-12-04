@@ -83,6 +83,13 @@ describe("a bench test's file", () => {
       "neither sends"
     )
     expect(readTest("none", null).trouble).not.toBeNull()
+    expect(
+      readTest("out", { name: "O", about: "a", run: ["sh", "../../x.sh"] })
+        .trouble
+    ).toContain("outside bench/")
+    expect(
+      readTest("in", { name: "I", about: "a", run: ["sh", "lib/x.sh"] }).trouble
+    ).toBeNull()
   })
 })
 

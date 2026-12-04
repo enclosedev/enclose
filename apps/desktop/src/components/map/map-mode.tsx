@@ -254,6 +254,8 @@ function Drawn({ projectId, map }: { projectId: string; map: ProjectMap }) {
     },
     [projectId, put, show]
   )
+  // (a glide under way stops with the map)
+  React.useEffect(() => () => cancelAnimationFrame(gliding.current), [])
   /** The camera that shows all of it. */
   const whole = React.useCallback(
     (): Camera =>
@@ -1046,7 +1048,7 @@ function Discard({ back, onDiscard }: { back: string; onDiscard: () => void }) {
       >
         <Trash2Icon />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-auto min-w-44">
+      <DropdownMenuContent {...KEEP} align="end" className="w-auto min-w-44">
         <DropdownMenuItem variant="destructive" onClick={onDiscard}>
           Discard draft, back to v{back}
         </DropdownMenuItem>
@@ -1398,8 +1400,9 @@ function DeviceCard({
   const chip = board.chip ? chipSaid(board.chip) : null
   const fits = connection.state === "unknown" && connection.fits
   const row = cn(ROW, "h-11 gap-3 border-b")
-  const said =
-    connection.state === "connected"
+  const said = board.denied
+    ? "Its port cannot be opened"
+    : connection.state === "connected"
       ? connection.version === null
         ? "This firmware's board"
         : `${connection.running ? "Runs" : "Written with"} ${
@@ -1458,9 +1461,11 @@ function DeviceCard({
       <div
         className="flex h-11 shrink-0 items-center gap-2 px-3.5 text-[13px] text-foreground/60"
         title={
-          connection.state === "connected" && connection.version !== null
-            ? versionSaid(connection.version, firmware).more
-            : said
+          board.denied
+            ? "This computer does not let Enclose open the board's port. On Linux, add yourself to the dialout group (sudo usermod -aG dialout $USER), then log out and back in."
+            : connection.state === "connected" && connection.version !== null
+              ? versionSaid(connection.version, firmware).more
+              : said
         }
       >
         <span className="truncate">{said}</span>

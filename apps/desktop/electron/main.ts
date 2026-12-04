@@ -1768,7 +1768,7 @@ function wire() {
   // The tests of a firmware, run on the board plugged in from the Test card beside it:
   // none while an agent is at work, and the board's port the run's while it goes.
   const bench: Bench = new Bench({
-    may: () => threads.standing() === "",
+    may: () => !threads.inTurn(),
     asking: (port): boolean => devices.isAsking(port),
     tell: (key, run, lines) => send(CHANNEL.benchLines, key, run, lines),
     ended: (key, run, end) => send(CHANNEL.benchEnded, key, run, end),
@@ -1776,7 +1776,7 @@ function wire() {
   })
   const devices: Devices = new Devices({
     busy: (port): boolean => bench.holds(port),
-    may: () => threads.standing() === "",
+    may: () => !threads.inTurn(),
     known: () =>
       new Set(
         list()
@@ -1838,7 +1838,7 @@ function wire() {
           firmwareDir: dir,
           port: given.port,
           test: given.test,
-          let: given.allow === true,
+          allow: typeof given.allow === "string" ? given.allow : undefined,
         })
         .then((started) => {
           if (started.ok)

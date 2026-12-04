@@ -75,7 +75,9 @@ kit/           the exporter a project copies in to write its model (Python), the
                in code and kept as built, the figure of a person that stands in some
                of them, how a project's own tools and its assembly guides are
                written, and how its circuit boards are made, with the script that
-               builds them
+               builds them; and how its firmware is made (firmware.md), the script
+               that builds, tests, flashes and releases it (firmware.mjs), and the
+               small library each firmware is built on (firmware-lib/)
 spikes/        experiments kept for their measurements
 themes/        the themes there are beside the app's own colours, a file to each,
                and what is changed of those (default.json)
@@ -549,4 +551,17 @@ address in `ENCLOSE_SERVER` for its app.
   ordered from JLCPCB and mends its BOM and placement file.
 - The inspiration board:
   [`shared/inspiration-format.ts`](../apps/desktop/shared/inspiration-format.ts).
+- A firmware: [`shared/firmware-format.ts`](../apps/desktop/shared/firmware-format.ts),
+  [`kit/firmware.md`](../kit/firmware.md) for how one is made and ported, and
+  [`kit/firmware.mjs`](../kit/firmware.mjs), which builds, tests, flashes and releases
+  it, on Enclose's own library, [`kit/firmware-lib`](../kit/firmware-lib).
+- A firmware's tests for the board, in its `bench/`:
+  [`shared/bench-format.ts`](../apps/desktop/shared/bench-format.ts), run by
+  [`electron/bench.ts`](../apps/desktop/electron/bench.ts).
+- The boards plugged in, and what each says it runs:
+  [`shared/devices-format.ts`](../apps/desktop/shared/devices-format.ts), watched by
+  [`electron/devices.ts`](../apps/desktop/electron/devices.ts).
+- The project map, and how a project's boards connect, and how it connects to the
+  others of its group (`enclose.links.json`):
+  [`shared/map-format.ts`](../apps/desktop/shared/map-format.ts).
 - The exporter a project copies in: [`kit/enclose.py`](../kit/enclose.py).

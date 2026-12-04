@@ -418,8 +418,11 @@ project where they already do, in the folder of the project it is at work on.
   says of the run (what it sent, how it ended) fainter. **Add to chat** puts what the
   run said on the message box, to go with your next message, so the agent sees what
   the board did. A test that runs a script on this computer asks you first, and again
-  whenever the script changes. No test runs while an agent is at work, which may be
-  writing to the board: one going is stopped as the agent begins.
+  whenever anything in the firmware's `bench/` folder changes. Where the board's port
+  cannot be opened for want of leave to (on Linux, before you are in the `dialout`
+  group: see [Installing](install.md#what-it-needs)), the card says so. No test runs
+  while an agent is at work, which may be writing to the board: one going is stopped as
+  the agent begins.
 - Under it a firmware's card has its **Version**, the release (**1.0.0**), and when
   that was **Last flashed** (**v0.9.0 · 2d ago** where it was an earlier release). Where
   its code has been changed since the release, the draft has a card of its own beside
@@ -431,9 +434,11 @@ project where they already do, in the folder of the project it is at work on.
   only the one it was flashed from. And a draft that was flashed and then released as
   it was counts as that release: the board runs it, in all but name.
 - Then only what is worth knowing, a line each, on the draft's card where there is one:
-  a build that failed, any board change it waits on you to decide, that the board has
-  moved on since the firmware was built for it, or **Changed since flashed** where the
-  draft has changed since it was written to a board. Click the board change line
+  **Settings do not read** where its own `firmware.json` (its version, and the board and
+  chip it is for) cannot be read, a build that failed (and its Flash says **Flash
+  again**), any board change it waits on you to decide, that the board has moved on
+  since the firmware was built for it, or **Changed since flashed** where the draft has
+  changed since it was written to a board. Click the board change line
   and the agent explains, in the conversation, what is to be decided, what happens if
   it is left, and what each choice would take. It works from a few sentences it wrote
   down when it raised the change, so the explanation holds up days later and in a new

@@ -14,6 +14,7 @@ import { createHash } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 
+import type { BenchStarted } from "../shared/api"
 import {
   BENCH_FILE,
   BENCH_FOLDER,
@@ -90,27 +91,54 @@ export function benchTouched(firmwareDir: string): number | null {
   return latest
 }
 
+/** The most files of bench/ that are read for its hash: past that, it is too much to run. */
+const MOST_HASHED_FILES = 400
+/** And the most bytes. */
+const MOST_HASHED_BYTES = 32_000_000
+
 /**
- * What a script test is, to be let run: its file and every file of bench/ it names, as
- * they are written. One changed is asked of again.
+ * What a script test is, to be let run: every file of bench/, at any depth, as they are
+ * written, and where the firmware is. Anything in it changed is asked of again: a
+ * script's helpers, what it reads, a test beside it. Null where bench/ is too big to be
+ * read whole, which is not run.
  */
-export function scriptHash(firmwareDir: string, test: BenchTest): string {
+export function scriptHash(firmwareDir: string): string | null {
   const folder = path.join(firmwareDir, BENCH_FOLDER)
-  const hash = createHash("sha256")
-  hash.update(path.resolve(firmwareDir))
-  const read = (name: string) => {
+  const files: string[] = []
+  const walk = (at: string) => {
+    let entries: fs.Dirent[]
     try {
-      const file = path.join(folder, name)
-      if (path.dirname(path.resolve(file)) !== path.resolve(folder)) return
-      if (!fs.statSync(file).isFile()) return
-      hash.update(`\n${name}\n`)
-      hash.update(fs.readFileSync(file))
+      entries = fs.readdirSync(path.join(folder, at), { withFileTypes: true })
     } catch {
-      // (a word that is not a file of bench/: a flag, a number)
+      return
+    }
+    for (const entry of entries) {
+      const relative = at ? `${at}/${entry.name}` : entry.name
+      if (entry.isDirectory()) walk(relative)
+      // (a link is followed by what reads it, and is what it points at: read as that)
+      else if (entry.isFile() || entry.isSymbolicLink()) files.push(relative)
     }
   }
-  read(`${test.id}.json`)
-  for (const word of test.run ?? []) read(word)
+  walk("")
+  if (files.length > MOST_HASHED_FILES) return null
+  files.sort()
+  const hash = createHash("sha256")
+  hash.update(path.resolve(firmwareDir))
+  let bytes = 0
+  for (const relative of files) {
+    hash.update(`\n${relative}\n`)
+    try {
+      const file = path.join(folder, relative)
+      const real = fs.realpathSync(file)
+      if (real !== path.resolve(file)) hash.update(`-> ${real}\n`)
+      const read = fs.readFileSync(file)
+      bytes += read.length
+      if (bytes > MOST_HASHED_BYTES) return null
+      hash.update(read)
+    } catch {
+      hash.update("(unread)")
+    }
+  }
   return hash.digest("hex")
 }
 
@@ -255,11 +283,7 @@ function hold(python: string, port: string, baud: number): Holder | null {
 }
 
 /** What a run begun is: going, or why not. */
-export type BenchStarted =
-  | { ok: true }
-  | { ok: false; said: string }
-  /** a script that has not been let run yet, or has changed since: what it runs */
-  | { ok: false; ask: { command: string; folder: string } }
+export type { BenchStarted }
 
 type Running = {
   key: string
@@ -297,8 +321,11 @@ type Given = {
 
 /** How often lines are told, and whether an agent has begun, is looked at, ms. */
 const EVERY_MS = 150
-/** How long a board being asked what it runs is waited for, before the port is taken. */
-const ASKING_MS = 6000
+/**
+ * How long a board being asked what it runs, or what chip it is, is waited for before
+ * the port is taken: as long as reading its chip can take (twice 15 s, devices.ts).
+ */
+const ASKING_MS = 32_000
 /** What a board is read at, where its firmware's platformio.ini does not say. */
 const BAUD = 115200
 
@@ -373,7 +400,8 @@ export class Bench {
     firmwareDir: string
     port: string
     test: string
-    let?: boolean
+    /** the user let the script run, as it was when they were asked (its hash) */
+    allow?: string
   }): Promise<BenchStarted> {
     if (!this.given.may())
       return {
@@ -387,14 +415,22 @@ export class Bench {
     if (!test) return { ok: false, said: "That test is not there any more." }
     if (test.trouble) return { ok: false, said: test.trouble }
     if (test.kind === "script") {
-      const hash = scriptHash(given.firmwareDir, test)
+      const hash = scriptHash(given.firmwareDir)
+      if (hash === null)
+        return {
+          ok: false,
+          said: "Its bench/ folder is too big to be checked: ask your agent to keep only the tests' files in it.",
+        }
       if (!this.trusted()[hash]) {
-        if (!given.let)
+        // (let run as it was when asked: changed since, it is asked of again)
+        if (given.allow !== hash)
           return {
             ok: false,
             ask: {
               command: (test.run ?? []).join(" "),
+              words: test.run ?? [],
               folder: path.join(given.firmwareDir, BENCH_FOLDER),
+              hash,
             },
           }
         this.trust(hash)
@@ -426,8 +462,11 @@ export class Bench {
     )
     // (what it does, and what the user is to do for it: the card lists its name alone)
     if (test.kind !== "watch" && test.about) this.say(run, "app", test.about)
-    // (the boards watched may be asking this one what it runs: it is let finish)
+    // (the boards watched may be asking this one what it runs, or what chip it is: it is
+    // let finish, for the board not to be restarted under the test)
     const waitedFrom = this.now()
+    if (this.given.asking(given.port))
+      this.say(run, "app", "Waiting for the board to be read")
     while (this.given.asking(given.port) && this.now() - waitedFrom < ASKING_MS)
       await new Promise((done) => setTimeout(done, 200))
     if (run.over) return { ok: true }
@@ -502,6 +541,8 @@ export class Bench {
             how: "done",
             said: `Done: the board said ${quoted(run.test.until)}`,
           })
+      } else if (said.lost !== undefined && denied(said.lost)) {
+        this.end(run, { how: "failed", said: DENIED })
       } else if (said.lost !== undefined && !away) {
         away = true
         this.say(
@@ -528,8 +569,13 @@ export class Bench {
         .replaceAll("{port}", run.port)
         .replaceAll("{python}", python ?? "python3")
     )
-    const [command, ...args] = words
-    if (!command) return
+    const [given, ...args] = words
+    if (!given) return
+    // (a path is of bench/, as the kit runs it: not of wherever the app was started)
+    const command =
+      given.includes("/") && !path.isAbsolute(given)
+        ? path.join(folder, given)
+        : given
     void (async () => {
       const child = this.given.spawn
         ? this.given.spawn(command, args, folder, run.port)
@@ -585,7 +631,8 @@ export class Bench {
             said: `It did not start: ${error.message}`,
           })
       })
-      child.once("exit", (code, signal) => {
+      // (once its lines are all in: "exit" can come before the last of them)
+      child.once("close", (code, signal) => {
         if (run.over) return
         run.script = null
         this.end(
@@ -602,7 +649,13 @@ export class Bench {
   }
 
   private say(run: Running, from: BenchLine["from"], text: string) {
-    run.waiting.push({ at: this.now(), from, text })
+    // (a line is one line: what would break it elsewhere, in the agent's prompt, is a
+    // space)
+    run.waiting.push({
+      at: this.now(),
+      from,
+      text: text.replace(/[\r\u2028\u2029]/g, " "),
+    })
   }
 
   private end(run: Running, end: BenchEnd) {
@@ -645,13 +698,27 @@ export class Bench {
   }
 }
 
-/** A script stopped, and all it started. */
+/** How long a script is given to stop when asked, before it is made to, ms. */
+const STOPPING_MS = 2000
+
+/** A script stopped, and all it started: asked to, and made to where it has not. */
 function stopScript(child: ChildProcess) {
-  try {
-    if (process.platform !== "win32" && child.pid)
-      process.kill(-child.pid, "SIGTERM")
-    else child.kill()
-  } catch {
-    child.kill()
+  const send = (signal: NodeJS.Signals) => {
+    try {
+      if (process.platform !== "win32" && child.pid)
+        process.kill(-child.pid, signal)
+      else child.kill(signal)
+    } catch {
+      // (gone already)
+    }
   }
+  send("SIGTERM")
+  setTimeout(() => send("SIGKILL"), STOPPING_MS).unref()
 }
+
+/** Whether the port could not be opened for want of permission: Linux, mostly. */
+const denied = (said: string) => /permission denied|errno 13|EACCES/i.test(said)
+
+/** What a run says where that is so. */
+export const DENIED =
+  "This computer does not let Enclose open the board's port. On Linux, add yourself to the dialout group (sudo usermod -aG dialout $USER), then log out and back in."

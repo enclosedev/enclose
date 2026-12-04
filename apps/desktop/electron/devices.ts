@@ -159,7 +159,12 @@ export function findPython(home = os.homedir()): string | null {
       process.platform === "win32"
         ? path.join(base, name, "Scripts", "python.exe")
         : path.join(base, name, "bin", "python")
-    if (fs.existsSync(python)) return python
+    // (one whose setting up was done: kit/firmware.mjs writes enclose.json last)
+    if (
+      fs.existsSync(python) &&
+      fs.existsSync(path.join(base, name, "enclose.json"))
+    )
+      return python
   }
   return null
 }
@@ -325,6 +330,12 @@ export class Devices {
   /** what stops the asking of a board for its chip, while one is asked */
   private probing: AbortController | null = null
   /**
+   * The port a board's chip is being read on, until the tool is done with it: even
+   * where what it says is no longer waited for. Stopped partway, the tool would leave
+   * the board in its bootloader, so it is let finish.
+   */
+  private reading: string | null = null
+  /**
    * The chips read, by the board each was read off (its own name on USB): a board's
    * chip is the same the next time it is plugged in, and it is not restarted to be
    * asked again.
@@ -348,7 +359,7 @@ export class Devices {
 
   /** Whether a port is being asked what it runs, or what chip it is, just now. */
   isAsking(port: string): boolean {
-    return this.asking === port
+    return this.asking === port || this.reading === port
   }
 
   /** The boards plugged in, as they are known now. */
@@ -367,6 +378,7 @@ export class Devices {
         since: one.since,
         blank: one.blank,
         chip: one.chip,
+        denied: one.denied,
       }))
   }
 
@@ -386,7 +398,7 @@ export class Devices {
     this.watcher?.stop()
     this.watcher = null
     this.asking = null
-    this.probing?.abort()
+    // (what the chip is read with is let finish: what it says is not waited for)
     this.probing = null
     this.looked = -Infinity
     this.told = "[]"
@@ -413,7 +425,6 @@ export class Devices {
       if (this.watcher !== watcher) return
       this.watcher = null
       this.asking = null
-      this.probing?.abort()
       this.probing = null
       this.boards.clear()
       this.report()
@@ -434,7 +445,12 @@ export class Devices {
 
   /** A line of what the script says. */
   private heard(line: string) {
-    let said: { ports?: unknown; asked?: unknown; said?: unknown }
+    let said: {
+      ports?: unknown
+      asked?: unknown
+      said?: unknown
+      error?: unknown
+    }
     try {
       said = JSON.parse(line) as typeof said
     } catch {
@@ -447,6 +463,9 @@ export class Devices {
       if (!board) return
       board.running = readSaid(said.said)
       board.blank = saidBlank(said.said)
+      board.denied =
+        typeof said.error === "string" &&
+        /permission denied|errno 13|EACCES/i.test(said.error)
       // one that does not say what it runs: which chip it is tells whose board it is
       if (
         !board.running &&
@@ -471,10 +490,12 @@ export class Devices {
     const stop = new AbortController()
     board.probed = true
     this.asking = board.port
+    this.reading = board.port
     this.probing = stop
     void (this.given.probe ?? probe)(board.port, stop.signal)
       .catch(() => null)
       .then((said) => {
+        if (this.reading === board.port) this.reading = null
         // (watching has stopped since, or begun again: nothing is waiting for it)
         if (this.probing !== stop) return
         this.probing = null
@@ -529,6 +550,7 @@ export class Devices {
         probed: false,
         gone: null,
         blank: false,
+        denied: false,
         chip:
           this.chips.get(
             usbKey({

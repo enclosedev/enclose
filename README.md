@@ -18,8 +18,15 @@ that ends in `arm64` for Apple silicon, `x64` for Intel, or on Linux the AppImag
 pacman package or rpm. It needs macOS 13 or newer, or Linux on x86_64 or aarch64; one of
 [Claude Code](https://code.claude.com/docs/en/overview),
 [Codex](https://learn.chatgpt.com/docs/codex/cli), [Grok](https://x.ai/cli) or
-[opencode](https://opencode.ai/docs), installed and signed in; and for circuit boards,
-[Node.js](https://nodejs.org).
+[opencode](https://opencode.ai/docs), installed and signed in; and for circuit boards and
+firmware, [Node.js](https://nodejs.org). Firmware's own tests want a compiler as well: the
+Xcode command line tools on a Mac, or on Linux a C++ compiler (`build-essential` on
+Debian and Ubuntu, `gcc-c++` on Fedora, `base-devel` on Arch). On Linux firmware also
+wants `python3-venv` on Debian and Ubuntu, where the system's Python is used, and leave
+to open a board's serial port (`sudo usermod -aG dialout $USER`, `uucp` on Arch, then log
+out and in); on Ubuntu, `brltty` can take a board with a CH340 for its own
+(`sudo apt remove brltty`).
+[docs/install.md](docs/install.md#what-it-needs) has the whole of it.
 
 ## Documentation
 

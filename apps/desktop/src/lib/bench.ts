@@ -2,6 +2,7 @@
 // tests: what each one's run says, as the app's own process tells it (electron/bench.ts).
 import { create } from "zustand"
 
+import type { BenchStarted } from "@shared/api"
 import {
   benchKey,
   sharedRun,
@@ -33,7 +34,10 @@ export type BenchAsk = {
   test: string
   name: string
   command: string
+  words: string[]
   folder: string
+  /** what the script is as the user is asked of it, which is what they let run */
+  hash: string
 }
 
 type BenchState = {
@@ -46,7 +50,7 @@ type BenchState = {
     port: string
     test: string
     name: string
-    allow?: boolean
+    allow?: string
   }): Promise<void>
   stop(projectId: string, firmware: string): void
   answer(allowed: boolean): void
@@ -70,14 +74,19 @@ export const useBench = create<BenchState>((set, get) => ({
     const was = get().runs[key]
     const run = begun(given.test, given.name)
     set((state) => ({ runs: { ...state.runs, [key]: run } }))
-    const started = await window.cad.bench.start({
-      projectId: given.projectId,
-      firmware: given.firmware,
-      port: given.port,
-      test: given.test,
-      run: run.id,
-      allow: given.allow,
-    })
+    const started = await window.cad.bench
+      .start({
+        projectId: given.projectId,
+        firmware: given.firmware,
+        port: given.port,
+        test: given.test,
+        run: run.id,
+        allow: given.allow,
+      })
+      .catch((error: unknown): BenchStarted => ({
+        ok: false,
+        said: `It did not start: ${error instanceof Error ? error.message : String(error)}`,
+      }))
     if (started.ok) return
     if ("ask" in started) {
       // (what was shown stays, until it is let run)
@@ -105,6 +114,19 @@ export const useBench = create<BenchState>((set, get) => ({
 
   stop(projectId, firmware) {
     void window.cad.bench.stop(projectId, firmware)
+    // (ended here too: where nothing is listening for how it ended, as when the map
+    // is closed, it would be shown going still)
+    const key = benchKey(projectId, firmware)
+    set((state) => {
+      const run = state.runs[key]
+      if (!run || run.end) return state
+      return {
+        runs: {
+          ...state.runs,
+          [key]: { ...run, end: { how: "stopped", said: "Stopped" } },
+        },
+      }
+    })
   },
 
   answer(allowed) {
@@ -117,7 +139,7 @@ export const useBench = create<BenchState>((set, get) => ({
         port: asked.port,
         test: asked.test,
         name: asked.name,
-        allow: true,
+        allow: asked.hash,
       })
   },
 }))

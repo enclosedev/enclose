@@ -34,6 +34,10 @@ type PinMap = {
 }
 type Kit = {
   benchProblems: (id: string, test: unknown) => string[]
+  numberOf: <T>(text: string | null | undefined, otherwise: T) => number | T
+  venvFailed: (output: string, missing?: boolean) => string
+  compilerWanted: (platform: string) => string
+  portHint: (output: string, platform: string) => string
   benchOf: (
     dir: string
   ) => { file: string; id: string | null; test: unknown; problems: string[] }[]
@@ -808,6 +812,19 @@ describe("a firmware's tests for the board", () => {
     ])
   })
 
+  it("keep what a script test runs in bench/", () => {
+    const script = (run: string[]) =>
+      kit.benchProblems("tone", { name: "Tone", about: "A tone", run })
+    const outside =
+      "A word of run goes outside bench/ (..): keep what a test runs in bench/."
+    expect(script(["{python}", "tone.py"])).toEqual([])
+    expect(script(["{python}", "tools/tone.py", "--to", "a..b"])).toEqual([])
+    expect(script(["{python}", "../x.py"])).toEqual([outside])
+    expect(script(["{python}", "a/../../b"])).toEqual([outside])
+    expect(script(["..", "x"])).toEqual([outside])
+    expect(script(["{python}", "a\\..\\b.py"])).toEqual([outside])
+  })
+
   it("are read from bench/, with a file's name that the app would leave out", () => {
     fs.mkdirSync(path.join(dir, "bench"))
     fs.writeFileSync(
@@ -918,5 +935,47 @@ describe("the Enclose pattern", () => {
     expect(rules("int x;", "lib/talk/talk.cpp")).toEqual(["untested:-"])
     expect(rules("int x;", "lib/talk/talk.cpp", ["test_talk"])).toEqual([])
     expect(rules("int x;", "src/PushButton.cpp")).toEqual(["file-name:-"])
+  })
+})
+
+describe("what the command line says", () => {
+  it("takes a number only where it is one, and otherwise what it would be", () => {
+    expect(kit.numberOf("5", 10)).toBe(5)
+    expect(kit.numberOf("2.5", 10)).toBe(2.5)
+    expect(kit.numberOf("abc", 10)).toBe(10)
+    expect(kit.numberOf("", 10)).toBe(10)
+    expect(kit.numberOf("  ", 10)).toBe(10)
+    expect(kit.numberOf(null, 10)).toBe(10)
+    expect(kit.numberOf(undefined, 10)).toBe(10)
+    expect(kit.numberOf("Infinity", 10)).toBe(10)
+  })
+})
+
+describe("what this computer lacks", () => {
+  it("names python3-venv where Debian's python3 has no ensurepip", () => {
+    const said =
+      "The virtual environment was not created successfully because ensurepip is not\navailable.  On Debian/Ubuntu systems, you need to install the python3-venv\npackage using the following command.\n\n    apt install python3.12-venv\n\nFailing command: /home/u/.platformio/enclose/bin/python3"
+    expect(kit.venvFailed(said)).toContain("sudo apt install python3-venv")
+    expect(kit.venvFailed(said)).toContain("ensurepip is not")
+    expect(kit.venvFailed("something else")).not.toContain("apt")
+    expect(kit.venvFailed("spawn python3 ENOENT", true)).toContain(
+      "no python3 on the PATH"
+    )
+  })
+
+  it("names the compiler to install, for each system", () => {
+    expect(kit.compilerWanted("linux")).toContain("build-essential")
+    expect(kit.compilerWanted("linux")).toContain("gcc-c++")
+    expect(kit.compilerWanted("linux")).toContain("base-devel")
+    expect(kit.compilerWanted("darwin")).toContain("xcode-select --install")
+  })
+
+  it("says how to get at the board's port, on Linux only", () => {
+    const denied =
+      "could not open port /dev/ttyUSB0: [Errno 13] Permission denied: '/dev/ttyUSB0'"
+    expect(kit.portHint(denied, "linux")).toContain("usermod -aG dialout")
+    expect(kit.portHint(denied, "linux")).toContain("brltty")
+    expect(kit.portHint(denied, "darwin")).toBe("")
+    expect(kit.portHint("could not open port: no such file", "linux")).toBe("")
   })
 })

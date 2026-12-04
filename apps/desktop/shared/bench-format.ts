@@ -99,6 +99,11 @@ export function readTest(id: string, given: unknown): BenchTest {
   if (run !== null && one.send !== undefined)
     wrong.push("it both sends to the board and runs a script: one or the other")
   if (run !== null && run.length === 0) wrong.push("run names no command")
+  // (what a test runs is kept in bench/, where the user is asked again of any change)
+  if (run?.some((word) => word.split(/[\\/]/).includes("..")))
+    wrong.push(
+      "a word of run goes outside bench/ (..): keep what a test runs in bench/"
+    )
   if (run === null && send.length === 0 && !until)
     wrong.push(
       "it neither sends the board anything nor waits for it to say anything"

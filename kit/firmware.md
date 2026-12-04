@@ -78,9 +78,12 @@ From the top of the project:
 node "<the app's kit>/firmware.mjs" <command> firmware/main
 ```
 
-Your instructions give its path. Never run `pio` or another toolchain by hand, and never
-copy the script into the project. It puts PlatformIO (at the version the app is known to
-work with) in a Python of its own the first time.
+Your instructions give its path. Run it from the top of the project, and only on this
+project's own firmware: it refuses a folder that is not in this project's `firmware/`.
+Never run `pio` or another toolchain by hand, and never copy the script into the
+project. It puts PlatformIO (at the version the app is known to work with) in a Python
+of its own the first time. On Debian and Ubuntu that needs `python3-venv` (`sudo apt
+install python3-venv`): where it is missing, the script says so, and you tell the user.
 
 The first build for a chip fetches that chip's tools, some hundreds of MB, once. It can
 take ten minutes or more, so run it in the background, or with a long timeout. After that,
@@ -91,21 +94,25 @@ What it prints is short, to be read. The whole of what PlatformIO said is in
 
 | Command | Does |
 |---|---|
-| `init <name> --platform <p@x.y.z> --board <id> [--framework <f>] [--pcb <file> --chip <U1>]` | Begins a firmware: its folders, `platformio.ini`, `firmware.json`, `CHANGELOG.md` and the headers |
+| `init <name> --platform <p@x.y.z> --board <id> [--framework <f>] [--pcb <file> --chip <U1> [--revision <A>]]` | Begins a firmware: its folders, `platformio.ini`, `firmware.json`, `CHANGELOG.md` and the headers |
 | `import <folder> <name>` | Brings an existing firmware in: copies it into `original/` as it is, and says what kind it is |
 | `latest <owner/name>` | The latest version of a platform or library, to pin it to |
 | `pins <name>` | Makes `include/enclose/pins.h` from the board (every build does this too) |
 | `build <name> [--env e]` | Builds it, with its version stamped in: says the errors, and how much RAM and flash it takes |
-| `test <name>` | Runs the tests in `test/` on this computer (the `native` environment) |
-| `check <name>` | Holds the code to the Enclose pattern, checks it is formatted, and looks it over with cppcheck |
+| `test <name> [--env e]` | Runs the tests in `test/` on this computer (the `native` environment), built with its own C++ compiler |
+| `check <name> [--env e]` | Holds the code to the Enclose pattern, checks it is formatted, and looks it over with cppcheck |
 | `format <name>` | Formats the code as Enclose formats it (clang-format) |
 | `devices` | The boards plugged in over USB, and their ports |
-| `flash <name> --port <p>` | Builds it as it is now (its draft, where it has one) and writes it to the board on that port |
+| `flash <name> --port <p> [--env e]` | Builds it as it is now (its draft, where it has one) and writes it to the board on that port |
 | `flash <name> --port <p> --release <x.y.z>` | Writes a release to the board as it was kept: its own files, nothing built |
 | `monitor [<name>] --port <p> [--seconds 10] [--until <text>] [--reset] [--baud <b>] [--send <line>]` | Shows what the board says on its serial port, for so long; `--send` writes it a line first (a command) |
 | `bench <name>` | Lists its tests for the board (bench/), and says what is wrong with any (see Tests for the board) |
 | `bench <name> run <id> --port <p>` | Runs one of them as the Test card does, and shows what came of it |
-| `flag <name> add\|list\|done\|remove` | A change the board needs, for the user to decide (see Flags) |
+| `flag <name> add --title <t> --why <w> --severity <s> --board <b> [--firmware <f>] [--pin <p>] [--detail <d>]` | Raises a change the board needs, for the user to decide (see Flags) |
+| `flag <name> list` | The flags, each with its detail, those to decide first |
+| `flag <name> decide <id> board\|firmware\|leave` | Writes down what the user decided, once they have said it (see Flags) |
+| `flag <name> done <id>` | Marks a decided flag carried out |
+| `flag <name> remove <id>` | Takes a flag away |
 | `release <name> <x.y.z>` | Makes a version to keep (see Versions and releases) |
 | `discard <name>` | Gives its draft up: the code put back as the last release has it (see Drafts) |
 | `status <name>` | How it stands |
@@ -304,7 +311,10 @@ board the code drives, its test for the board in `bench/` (see Tests for the boa
 Then:
 
 1. `build` the firmware, and mend every error.
-2. `test` it, and mend every failure.
+2. `test` it, and mend every failure. The tests are built with this computer's own C++
+   compiler: where it has none, `test` says what the user is to install (on Linux,
+   `build-essential` or its like; on a Mac, Apple's command line tools). Tell them, and
+   do not count the tests as passed.
 3. `format` it, then `check` it, and mend what it finds, before you call it done.
 
 Say in the reply how much flash and RAM it takes, where that is near the chip's limit.
@@ -331,6 +341,13 @@ Say in the reply how much flash and RAM it takes, where that is near the chip's 
   it from the beginning (an ESP32 needs this).
 - The loop is: change, build, test, flash, then monitor and check that the board does
   what it should. Report what the monitor showed, not what you expected it to show.
+- On Linux, the user needs permission to open the board's port. Where `flash`, `monitor`
+  or a test fails with Permission denied (Errno 13), the script says what to do: tell
+  the user in plain words. They add themselves to the group that may open it (`sudo
+  usermod -aG dialout $USER` on Debian, Ubuntu and Fedora; `uucp` in place of `dialout`
+  on Arch), then log out and back in. On Ubuntu, `brltty` (for braille displays) can take
+  a board with a CH340 chip (USB IDs `1a86:7523`) as soon as it is plugged in, so that it
+  is gone from `devices`: `sudo apt remove brltty` mends it.
 
 ## Tests for the board
 
@@ -391,10 +408,14 @@ firmware/main/bench/led.json
   Say in `about` what they are to do.
 - **A test that runs a script on this computer**, for what the board cannot do alone:
   audio sent to the speaker over Wi-Fi, a request to its web server, a reading checked
-  against a sum. `run` is the command and its words, run in `bench/`:
+  against a sum. `run` is the command and its words, run from `bench/`, so that a path
+  in it is from there (`tone.py`, `./play.sh`, `tools/send.py`):
   `["{python}", "tone.py", "--seconds", "3"]`. `{python}` is PlatformIO's own Python,
   which has pyserial and the standard library and nothing else; `{port}` is the board's
-  port, also in `ENCLOSE_PORT`. Keep its files in `bench/`.
+  port, also in `ENCLOSE_PORT`.
+  - What it runs is kept in `bench/`: the script, and what it uses (its helpers, a sound
+    to send), in folders of `bench/` where there are many. Never a word of `run` that
+    goes outside it (`../tone.py`): the app and `bench` refuse it.
   - What it prints is shown, a line at a time, beside what the board says: print plain
     lines a person can read ("sent 1.0 s of 440 Hz to 192.168.1.40"), never progress
     bars or colours.
@@ -406,8 +427,8 @@ firmware/main/bench/led.json
   - Where it needs the board's address on the network, have the firmware say it in the
     log when it joins, and a command answer it, and read it on the port (`"watch":
     false`), rather than having the user type it.
-  - The user is asked before it first runs, and again whenever it or a file of `bench/`
-    it names changes: it is code you wrote, run on their computer.
+  - The user is asked before it first runs, and again whenever anything in `bench/`
+    changes: it is code you wrote, run on their computer.
 
 The board is read at the firmware's `monitor_speed` (115200 where it has none).
 
@@ -511,14 +532,14 @@ node "<kit>/firmware.mjs" flag main add \
   --detail "The status LED is wired to GPIO12 (R7 to D2). The chip reads that pin as it starts to choose its flash voltage, and the LED pulls it the wrong way, so some boards will not boot. Moving the LED to GPIO21 is one trace on the board. Until then the firmware leaves the LED off."
 ```
 
-- **title:** what to do, 6 words at most.
+- **title:** what to do, 6 words and 48 characters at most.
 - **why:** what goes wrong, one line, 100 characters at most.
 - **severity:** `breaks` (it will not work), `risky` (it may not: in the cold, on a long
   cable, one board in ten) or `nice` (it would be better).
-- **board:** the change on the board, in a few words ("2 resistors, 4.7k", "move 1
-  trace").
-- **firmware:** the way round it in firmware, in a few words, where there is one
-  ("internal pull-ups for now"). Leave it out where there is none.
+- **board:** the change on the board, in a few words, 40 characters at most ("2
+  resistors, 4.7k", "move 1 trace").
+- **firmware:** the way round it in firmware, in a few words, 40 characters at most,
+  where there is one ("internal pull-ups for now"). Leave it out where there is none.
 - **detail:** what the user reads when they come back to it days later and ask what it
   was about, with no conversation to go on: a few sentences, 600 characters at most, in
   plain words. What you found and where (the part, the pin, the net, by the names on
