@@ -2464,7 +2464,7 @@ export const useStore = create<State>()((set, get) => ({
       get().say(
         useStore.getState().projects.find((one) => one.id === project.id)
           ?.codeToTrust
-          ? "Not sent: the project's code is not trusted yet"
+          ? "Not sent: trust the project first"
           : project.conversations.some(
                 (one) => one.id !== open?.id && one.status !== "idle"
               )
@@ -2655,7 +2655,7 @@ function ask(
       .say(
         useStore.getState().projects.find((one) => one.id === project.id)
           ?.codeToTrust
-          ? "Not asked: the project's code is not trusted yet"
+          ? "Not asked: trust the project first"
           : project.conversations.some(
                 (one) => one.id !== open?.id && one.status !== "idle"
               )

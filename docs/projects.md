@@ -190,12 +190,13 @@ instructions or settings of the folder's own, wherever it is in it: `CLAUDE.md`,
 whoever made it, so that nobody can tell your agent what to do by way of one.
 
 An Enclose file can be anybody's, so its projects open to be looked at, and nothing of
-them runs until you trust their code. A line at the foot of the view says so, with
-**Trust its code**; and the first message you send, the first assembly guide you ask
-for, or the first test of its firmware you run on a board asks first, since building a
-project runs its code on your computer: its model, its circuit boards and its firmware.
-Trusting one project trusts the others that came with it. Until then no agent works in
-it, and its build is not tried again as the app opens.
+them runs until you trust them. A line at the foot of the view says **File created by
+another user**, with **Learn more**, which says why in plain words, and **Trust
+project**. The first message you send, the first assembly guide you ask for, or the
+first test of its firmware you run on a board asks first too, since building a project
+runs its code on your computer: its model, its circuit boards and its firmware. Trusting
+one project trusts the others that came with it. Until then no agent works in it, and
+its build is not tried again as the app opens.
 
 On a Mac, Finder calls an Enclose file an Enclose Project and opens it with Enclose; on
 Linux, so does a desktop where the app was installed from its deb, rpm or pacman package.

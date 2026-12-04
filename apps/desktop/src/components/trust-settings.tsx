@@ -63,19 +63,27 @@ export function TrustCode({ project }: { project: Project }) {
       className="pointer-events-auto flex items-center gap-2.5 py-1.5 pr-1.5 pl-4"
     >
       <ShieldAlertIcon className="size-4 shrink-0" />
-      <span
-        className="mr-1 truncate"
-        title="Building it runs its code on this computer: its model, its circuit boards and its firmware. Until you trust it, it is only looked at."
-      >
-        Opened from an Enclose file: its code has not run
-      </span>
-      <Button
-        size="sm"
-        className="rounded-full px-3.5"
-        onClick={() => void window.cad.projects.trustCode(project.id, true)}
-      >
-        Trust its code
-      </Button>
+      <span className="mr-1 truncate">File created by another user</span>
+      <div className="flex items-center gap-1">
+        <Button
+          variant="secondary"
+          size="sm"
+          className="rounded-full px-3.5"
+          onClick={() =>
+            void window.cad.projects.trustCode(project.id, "explain")
+          }
+        >
+          Learn more
+        </Button>
+        {/* (pressed, it is the user's say-so: nothing more is asked) */}
+        <Button
+          size="sm"
+          className="rounded-full px-3.5"
+          onClick={() => void window.cad.projects.trustCode(project.id, "now")}
+        >
+          Trust project
+        </Button>
+      </div>
     </Floating>
   )
 }

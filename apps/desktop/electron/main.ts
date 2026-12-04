@@ -1268,10 +1268,35 @@ async function mayRun(id: string): Promise<boolean> {
   const name = projects.listed(id)?.name ?? "this project"
   const { response } = await dialog.showMessageBox(win, {
     type: "warning",
-    message: `Trust the code of “${name}”?`,
+    message: `Trust the project “${name}”?`,
     detail:
-      "It came from an Enclose file. Building it runs its code on this computer: its model, its circuit boards and its firmware, and whatever its agent is asked to do. Only trust it if you trust whoever made the file.",
+      "It came from another user. Building it runs its code on this computer: its model, its circuit boards and its firmware, and whatever its agent is asked to do. Only trust it if you trust whoever made the file.",
     buttons: ["Trust and Continue", "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+  })
+  if (response !== 0) return false
+  trustCode(id)
+  return true
+}
+
+/**
+ * Why a project that came from someone else waits to be trusted, in plain words (no
+ * "code"): what Learn more beside the line at the foot of the view opens. It can be
+ * trusted from there too. Whether it is trusted.
+ */
+async function explainTrust(id: string): Promise<boolean> {
+  if (!projects.codeToTrust(id)) return true
+  if (!win || CAPTURE) return false
+  const { response } = await dialog.showMessageBox(win, {
+    type: "info",
+    message: "Why is this project not trusted yet?",
+    detail: [
+      "This project was made by someone else and shared with you as an Enclose file.",
+      "A project holds instructions that your computer carries out when the design is built, changed or tested. Most projects are harmless, but one from someone you don't know could do something you never asked for.",
+      "Until you trust it, you can look at the model as much as you like, but Enclose won't build it, change it or test it. Trust it if you know the person who shared it.",
+    ].join("\n\n"),
+    buttons: ["Trust Project", "Not Now"],
     defaultId: 1,
     cancelId: 1,
   })
@@ -1830,9 +1855,10 @@ function wire() {
   })
   ipcMain.handle(
     CHANNEL.projectsTrustCode,
-    async (_, id: unknown, ask: unknown) => {
+    async (_, id: unknown, how: unknown) => {
       const which = String(id)
-      if (ask) return mayRun(which)
+      if (how === "ask") return mayRun(which)
+      if (how === "explain") return explainTrust(which)
       trustCode(which)
       return !projects.codeToTrust(which)
     }
@@ -2065,7 +2091,7 @@ function wire() {
         given.test !== WATCH &&
         !(await mayRun(String(given.projectId)))
       )
-        return { ok: false, said: "Its code is not trusted yet." }
+        return { ok: false, said: "The project is not trusted yet." }
       if (
         !dir ||
         typeof given.port !== "string" ||
