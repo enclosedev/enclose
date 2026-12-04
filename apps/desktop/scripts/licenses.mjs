@@ -57,14 +57,14 @@ function shipped() {
  * made to say what it brings (see `checkPrograms`).
  */
 export const PROGRAMS = {
-  build: "v2.53.0-4",
-  git: "2.53.0",
-  lfs: "3.7.1",
+  build: "v2.56.1",
+  git: "2.56.1",
+  lfs: "3.8.1",
 }
 
 const DUGITE = path.join(HERE, "node_modules", "dugite")
 
-/** The dugite-native release dugite fetches, as its own list of them says: `v2.53.0-4`. */
+/** The dugite-native release dugite fetches, as its own list of them says: `v2.56.1`. */
 export function dugiteBuild() {
   const listed = JSON.parse(
     fs.readFileSync(path.join(DUGITE, "script", "embedded-git.json"), "utf8")
