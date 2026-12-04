@@ -1280,31 +1280,6 @@ async function mayRun(id: string): Promise<boolean> {
   return true
 }
 
-/**
- * Why a project that came from someone else waits to be trusted, in plain words (no
- * "code"): what Learn more beside the line at the foot of the view opens. It can be
- * trusted from there too. Whether it is trusted.
- */
-async function explainTrust(id: string): Promise<boolean> {
-  if (!projects.codeToTrust(id)) return true
-  if (!win || CAPTURE) return false
-  const { response } = await dialog.showMessageBox(win, {
-    type: "info",
-    message: "Why is this project not trusted yet?",
-    detail: [
-      "This project was made by someone else and shared with you as an Enclose file.",
-      "A project holds instructions that your computer carries out when the design is built, changed or tested. Most projects are harmless, but one from someone you don't know could do something you never asked for.",
-      "Until you trust it, you can look at the model as much as you like, but Enclose won't build it, change it or test it. Trust it if you know the person who shared it.",
-    ].join("\n\n"),
-    buttons: ["Trust Project", "Not Now"],
-    defaultId: 1,
-    cancelId: 1,
-  })
-  if (response !== 0) return false
-  trustCode(id)
-  return true
-}
-
 /** The user trusts the code of a project that came from an Enclose file. */
 function trustCode(id: string) {
   if (!projects.codeToTrust(id)) return
@@ -1858,7 +1833,6 @@ function wire() {
     async (_, id: unknown, how: unknown) => {
       const which = String(id)
       if (how === "ask") return mayRun(which)
-      if (how === "explain") return explainTrust(which)
       trustCode(which)
       return !projects.codeToTrust(which)
     }

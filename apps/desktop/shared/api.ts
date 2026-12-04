@@ -1175,10 +1175,10 @@ export type CadApi = {
     export(id: string): Promise<boolean>
     /**
      * Trust the code of a project that came from an Enclose file (and of those that came
-     * with it): at once ("now"), once the user says yes to it ("ask"), or from what says
-     * why it waits to be ("explain"). Whether it is trusted.
+     * with it): at once ("now"), or once the user says yes to it ("ask"). Whether it is
+     * trusted.
      */
-    trustCode(id: string, how: "now" | "ask" | "explain"): Promise<boolean>
+    trustCode(id: string, how: "now" | "ask"): Promise<boolean>
     onChange(listener: (projects: Project[]) => void): () => void
     /**
      * Turn to this project: one made of what was handed to the app from outside it (an
