@@ -1,5 +1,6 @@
-// Enclose's server. For now, accounts: Better Auth's own routes under /api/auth, the page
-// the app signs in through, and what the app is told of the account signed in to.
+// Enclose's server: accounts (Better Auth's own routes under /api/auth, the page the app
+// signs in through, and what the app is told of the account signed in to), projects
+// backed up (src/backup.ts), and projects shared (src/share.ts), with their pages.
 //
 // (Nothing but the handler is exported from here: the Workers runtime takes each thing
 // this module exports for something it answers requests with, and will not start
@@ -7,6 +8,8 @@
 import { onThisMachine, STORAGE_LIMIT, type AccountReply } from "./account"
 import { authFor, providersOf } from "./auth"
 import { backedUp, backup, usedBy } from "./backup"
+import { find, shared, shares, takeDownKey } from "./share"
+import { goneSharePage, sharePage, takeDownPage } from "./share-page"
 import { tidy } from "./tidy"
 import { SITE, signInPage, signedInPage } from "./page"
 import { isPerson } from "./turnstile"
@@ -32,11 +35,16 @@ async function appSession(env: Env, request: Request) {
 const TURNSTILE = "https://challenges.cloudflare.com"
 
 /** A page, its own script and style let run by a nonce alone (and Turnstile's, where said). */
-function html(made: (nonce: string) => string, turnstile = false): Response {
+function html(
+  made: (nonce: string) => string,
+  turnstile = false,
+  status = 200
+): Response {
   const nonce = crypto.randomUUID().replaceAll("-", "")
   const scripts = turnstile ? ` ${TURNSTILE}` : ""
   const frames = turnstile ? `; frame-src ${TURNSTILE}` : ""
   return new Response(made(nonce), {
+    status,
     headers: {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
@@ -98,6 +106,11 @@ export default {
         403
       )
 
+    // A button in a report on Slack, clicked: its link has opened already, and nothing
+    // else is done for it here. Answered only so that Slack shows no warning by it.
+    if (url.pathname === "/slack/actions" && request.method === "POST")
+      return new Response(null, { status: 200 })
+
     if (url.pathname.startsWith("/api/auth/")) {
       const { auth, sending } = await authFor(env)
       const response = await auth.handler(request)
@@ -125,6 +138,57 @@ export default {
       const session = await appSession(env, request)
       if (!session) return json({ message: "Not signed in." }, 401)
       return backup(request, env, url.pathname, session.user.id)
+    }
+
+    if (
+      url.pathname === "/v1/shares" ||
+      url.pathname.startsWith("/v1/shares/")
+    ) {
+      const session = await appSession(env, request)
+      if (!session) return json({ message: "Not signed in." }, 401)
+      return shares(request, env, url.pathname, session.user.id)
+    }
+
+    // a share's page, and what it is made of
+    const share = /^\/p\/([a-z0-9]{12})(?:\/(.*))?$/.exec(url.pathname)
+    if (share) {
+      const [, id, rest = ""] = share
+      if (!rest && request.method === "GET") {
+        const found = await find(env, id)
+        if (found.state !== "shared")
+          return html(
+            (nonce) => goneSharePage(nonce, found.state === "taken-down"),
+            false,
+            found.state === "taken-down" ? 410 : 404
+          )
+        return html((nonce) =>
+          sharePage(nonce, {
+            id,
+            name: found.row.name,
+            bytes: found.row.bytes,
+            projects: found.about.projects.map((project) => project.name),
+          })
+        )
+      }
+      const answered = await shared(request, env, id, rest, url)
+      if (answered) return answered
+      // (the link a report comes with, to take it down: asking first)
+      if (rest === "take-down" && request.method === "GET") {
+        const found = await find(env, id)
+        const key = await takeDownKey(env, id)
+        return html((nonce) =>
+          takeDownPage(
+            nonce,
+            {
+              id,
+              name: found.state === "none" ? "" : found.row.name,
+              takenDown: found.state === "taken-down",
+            },
+            key
+          )
+        )
+      }
+      return json({ message: "Not found." }, 404)
     }
 
     if (url.pathname === "/v1/account" && request.method === "GET") {

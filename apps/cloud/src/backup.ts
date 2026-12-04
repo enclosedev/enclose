@@ -19,32 +19,36 @@ import { z } from "zod"
 
 import { FILE_LIMIT, SERVICE_LIMIT, STORAGE_LIMIT } from "./account"
 
-const HASH = /^[0-9a-f]{64}$/
+export const HASH = /^[0-9a-f]{64}$/
 /** How many hashes go to D1 in one value (as JSON): it takes no string over 2 MB. */
-const HASHES_AT_ONCE = 20_000
+export const HASHES_AT_ONCE = 20_000
 /** How many snapshots of each project are kept: the oldest go, past these. */
 export const SNAPSHOTS_KEPT = 30
 /** How many projects an account may back up. */
 export const PROJECTS_LIMIT = 500
 /** How big a request's JSON may be, bytes: a snapshot's, and every other's. */
 const SNAPSHOT_BODY = 10 * 1024 ** 2
-const OTHER_BODY = 256 * 1024
+export const OTHER_BODY = 256 * 1024
 const HOUR = 60 * 60 * 1000
 /** The row of `usage` that is all accounts together. */
 const ALL = "*"
 
-const fileKey = (user: string, hash: string) => `u/${user}/files/${hash}`
+export const fileKey = (user: string, hash: string) => `u/${user}/files/${hash}`
 const snapshotKey = (user: string, id: string) =>
   `u/${user}/snapshots/${id}.json`
 
-const json = (body: unknown, status = 200) =>
+export const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } })
 
-const refuse = (status: number, code: string, message: string, more = {}) =>
-  json({ code, message, ...more }, status)
+export const refuse = (
+  status: number,
+  code: string,
+  message: string,
+  more = {}
+) => json({ code, message, ...more }, status)
 
 /** A request's JSON, where it says so and is no bigger than `most` bytes: null otherwise. */
-async function bodyOf(request: Request, most: number): Promise<unknown> {
+export async function bodyOf(request: Request, most: number): Promise<unknown> {
   if (!request.headers.get("content-type")?.includes("application/json"))
     return null
   const size = Number(request.headers.get("content-length"))
@@ -111,7 +115,7 @@ export async function backedUp(
 }
 
 /** Which of these hashes the account keeps a file of. */
-async function kept(
+export async function kept(
   env: Env,
   user: string,
   hashes: string[]
@@ -134,6 +138,20 @@ const Remove = z.object({
   projects: z.array(z.string().min(1).max(200)).min(1).max(1000),
 })
 
+/** A path within a project: no way out of it, nor to the top of the disk. */
+export const ProjectPath = z
+  .string()
+  .min(1)
+  .max(1024)
+  .refine(
+    (path) =>
+      !path.startsWith("/") &&
+      !path.includes("\\") &&
+      !/^[A-Za-z]:/.test(path) &&
+      !path.split("/").some((part) => part === ".." || part === ""),
+    "not a path within the project"
+  )
+
 const Snapshot = z.object({
   project: z.object({
     id: z.string().min(1).max(200),
@@ -142,19 +160,7 @@ const Snapshot = z.object({
   files: z
     .array(
       z.object({
-        // a path within the project: no way out of it, nor to the top of the disk
-        path: z
-          .string()
-          .min(1)
-          .max(1024)
-          .refine(
-            (path) =>
-              !path.startsWith("/") &&
-              !path.includes("\\") &&
-              !/^[A-Za-z]:/.test(path) &&
-              !path.split("/").some((part) => part === ".." || part === ""),
-            "not a path within the project"
-          ),
+        path: ProjectPath,
         hash: z.string().regex(HASH),
         size: z.number().int().min(0).max(FILE_LIMIT),
       })
@@ -410,20 +416,26 @@ async function prune(env: Env, user: string, project: string) {
 }
 
 /**
- * Every file of the account's that no project uses any more (and, where `before` is said,
- * that was sent before then), gone: what says it is kept first, and what is kept after,
- * so that cut short in between, a file is left over, never missed. How many bytes that
- * frees.
+ * Every file of the account's that no project and no share uses any more (and, where
+ * `before` is said, that was sent before then; where `only` is, of those hashes alone),
+ * gone: what says it is kept first, and what is kept after, so that cut short in
+ * between, a file is left over, never missed. How many bytes that frees.
  */
-async function collect(
+export async function collect(
   env: Env,
   user: string,
-  before = Number.POSITIVE_INFINITY
+  before = Number.POSITIVE_INFINITY,
+  only?: string[]
 ): Promise<number> {
+  if (only && !only.length) return 0
   const { results: unused } = await env.DB.prepare(
-    `select "hash", "size" from "file" f where "userId" = ? and "createdAt" < ? and not exists (select 1 from "project_file" p where p."userId" = f."userId" and p."hash" = f."hash")`
+    `select "hash", "size" from "file" f where "userId" = ?1 and "createdAt" < ?2 and (?3 is null or "hash" in (select value from json_each(?3))) and not exists (select 1 from "project_file" p where p."userId" = f."userId" and p."hash" = f."hash") and not exists (select 1 from "share_file" s where s."userId" = f."userId" and s."hash" = f."hash")`
   )
-    .bind(user, Number.isFinite(before) ? before : Number.MAX_SAFE_INTEGER)
+    .bind(
+      user,
+      Number.isFinite(before) ? before : Number.MAX_SAFE_INTEGER,
+      only ? JSON.stringify(only) : null
+    )
     .all<{ hash: string; size: number }>()
   for (let at = 0; at < unused.length; at += HASHES_AT_ONCE)
     await env.DB.prepare(
@@ -482,13 +494,20 @@ export async function removeProjects(
   return freed
 }
 
-/** Everything an account keeps on Enclose Cloud, deleted (as the account is). */
+/** Everything an account keeps on Enclose Cloud, its shares too, deleted (as the account is). */
 export async function removeAll(env: Env, user: string): Promise<void> {
   const used = await usedBy(env, user)
   await env.DB.batch([
     env.DB.prepare(`delete from "file" where "userId" = ?`).bind(user),
     env.DB.prepare(`delete from "snapshot" where "userId" = ?`).bind(user),
     env.DB.prepare(`delete from "project_file" where "userId" = ?`).bind(user),
+    env.DB.prepare(
+      `delete from "share_file" where "shareId" in (select "id" from "share" where "userId" = ?)`
+    ).bind(user),
+    env.DB.prepare(
+      `delete from "share_report" where "shareId" in (select "id" from "share" where "userId" = ?)`
+    ).bind(user),
+    env.DB.prepare(`delete from "share" where "userId" = ?`).bind(user),
     env.DB.prepare(`delete from "usage" where "userId" = ?`).bind(user),
     env.DB.prepare(
       `update "usage" set "used" = max(0, "used" - ?) where "userId" = ?`

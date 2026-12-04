@@ -29,7 +29,7 @@ const DAY = 24 * 60 * 60
  */
 const LOCAL_SECRET = "enclose-local-secret-not-for-the-server-people-use"
 
-function secretOf(env: Env): string {
+export function secretOf(env: Env): string {
   if (env.BETTER_AUTH_SECRET) return env.BETTER_AUTH_SECRET
   if (!onThisMachine(env)) throw new Error("BETTER_AUTH_SECRET is not set.")
   return LOCAL_SECRET

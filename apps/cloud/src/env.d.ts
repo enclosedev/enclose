@@ -15,4 +15,6 @@ interface Env {
   APPLE_TEAM_ID?: string
   APPLE_KEY_ID?: string
   APPLE_PRIVATE_KEY?: string
+  /** where a share reported is told of: an incoming webhook of Enclose's Slack channel */
+  SLACK_WEBHOOK_URL?: string
 }

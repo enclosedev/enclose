@@ -515,6 +515,7 @@ npx wrangler d1 create enclose                          # its id goes in wrangle
 npx wrangler secret put BETTER_AUTH_SECRET --env production    # openssl rand -base64 32
 npx wrangler secret put RESEND_API_KEY --env production
 npx wrangler secret put TURNSTILE_SECRET --env production
+npx wrangler secret put SLACK_WEBHOOK_URL --env production     # where reported shares go
 npx wrangler r2 bucket create enclose-files              # R2 turned on for the account first
 ```
 
@@ -527,6 +528,12 @@ that whoever asked is a person: the page has the "Enclose sign-in" widget (its s
 unseen unless Cloudflare is unsure, and the server has Cloudflare check its token with
 `TURNSTILE_SECRET`. A code that could not be sent is said so on the page, as Resend's
 answer is in the server's logs (`npx wrangler tail --env production`).
+
+Reported shares are posted to Enclose's Slack channel by the "Enclose reports" Slack app,
+through its incoming webhook (`SLACK_WEBHOOK_URL`). Its Interactivity is on, with the
+Request URL `https://cloud.enclose.dev/slack/actions`: the server only answers there, so
+that Slack shows no warning by a report's buttons once clicked (their links open all the
+same).
 
 Google and Apple are offered once their keys are secrets on the server, each apart:
 
