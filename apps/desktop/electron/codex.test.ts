@@ -213,6 +213,8 @@ on("turn/start", (params) => {
       "app-server",
       "-c",
       'mcp_servers.viewport.url="http://127.0.0.1:1/key/viewport"',
+      "-c",
+      "mcp_servers.viewport.tool_timeout_sec=900",
     ])
     expect(seen.opening).toMatchObject({
       cwd: dir,

@@ -473,10 +473,14 @@ backed up as, so that it goes on being backed up as the same project, and its mo
 made again (what the model's build makes is not backed up). What a build deeper in a
 project makes is, though: `.gitignore`'s `build/` is every build folder to git, a circuit
 board's among them, which the model is made with and which is long to make again. Not a
-firmware's logs, which have what its board said over USB in them, nor its secrets
-(`include/secrets.h`), nor the program a release of it was built into (`firmware.bin`
-and `firmware.elf`), which has those secrets in it: a release brought back keeps its code
-and manifest, but has nothing to write to a board.
+firmware's logs, which have what its board said over USB in them. A firmware's secrets
+are never in the project: the app keeps them in `secrets.json` in its own data,
+sealed with `safeStorage`, and sends them to the board over USB
+([`electron/secrets.ts`](../apps/desktop/electron/secrets.ts)). A firmware from before
+that kept them in `include/secrets.h`, which is never backed up, nor is the program
+(`firmware.bin`, `firmware.elf`) of a release whose code included it, which has them in
+it: such a release brought back keeps its code and manifest, but has nothing to write to
+a board.
 
 Each account may keep 5 GB (`STORAGE_LIMIT`), files and snapshots together, and all of
 them together `SERVICE_LIMIT`, in [`src/account.ts`](../apps/cloud/src/account.ts). That

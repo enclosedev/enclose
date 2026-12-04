@@ -117,6 +117,14 @@ type Kit = {
   boardRevision: (root: string, file: unknown) => string | null
   isOwnCode: (file: string) => boolean
   codeOf: (text: string) => string
+  secretsOf: (text: string) => string[]
+  LIBRARY_VERSION: string
+  libraryNews: (from: string | null, to?: string) => string
+  libraryLine: (
+    code: string | null,
+    flashed: { port: string; library?: string | null } | null,
+    name: string
+  ) => string | null
   patternProblems: (
     files: { file: string; text: string }[],
     tests: string[]
@@ -899,6 +907,42 @@ describe("the Enclose pattern", () => {
       "busy-wait:6",
       "busy-wait:7",
     ])
+  })
+
+  it("says when a firmware is behind the app's library, and what it would bring", () => {
+    const now = kit.LIBRARY_VERSION
+    expect(kit.libraryLine(now, null, "main")).toBeNull()
+    expect(
+      kit.libraryLine(now, { port: "COM3", library: now }, "main")
+    ).toBeNull()
+    // its code behind, or the board, which was written before flashes said which
+    const code = kit.libraryLine("1.2.0", null, "main")!
+    expect(code).toContain("1.2.0 in its code")
+    expect(code).toContain("secrets")
+    expect(code).toContain("Ask the user whether to move main on")
+    const board = kit.libraryLine(now, { port: "COM3" }, "main")!
+    expect(board).toContain("one before 1.3.0 on the board last written (COM3)")
+    expect(kit.libraryNews("1.2.0", "1.3.0")).toMatch(/^1\.3\.0: secrets/)
+    expect(kit.libraryNews("1.3.0", "1.3.0")).toBe("")
+  })
+
+  it("keeps secrets out of the code", () => {
+    expect(
+      rules(
+        [
+          '#include "secrets.h"',
+          "#include <config/secret.hpp>",
+          '// #include "secrets.h", as it was',
+          'const char* ssid = enclose::secret("WIFI_SSID");',
+          'const char* key = enclose::secret("wifi key");',
+        ].join("\n")
+      )
+    ).toEqual(["secret-in-code:1", "secret-in-code:2", "secret-name:5"])
+    expect(
+      kit.secretsOf(
+        'enclose::secret("WIFI_SSID"); enclose::secret( "API_KEY" ); enclose::secret("WIFI_SSID");'
+      )
+    ).toEqual(["API_KEY", "WIFI_SSID"])
   })
 
   it("lets a line off a rule only with why", () => {

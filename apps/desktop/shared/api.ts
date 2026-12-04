@@ -14,6 +14,7 @@ import type {
   FirmwareTests,
 } from "./firmware-format"
 import type { ProjectMap } from "./map-format"
+import type { KeptSecret } from "./secrets-format"
 import type {
   InspirationBoard,
   InspirationFrames,
@@ -496,6 +497,24 @@ export type ThreadItem =
       state: "pending" | "answered" | "skipped"
       /** what was said to each, in their order: nothing where it was left to Claude */
       answers: string[]
+    }
+  | {
+      /**
+       * A secret a firmware reads (a Wi-Fi password, a key), asked for by the agent: the
+       * user puts it in a box of its own, and the app keeps it (electron/secrets.ts).
+       * What they put in reaches neither the agent nor this.
+       */
+      kind: "secret"
+      id: string
+      at: number
+      firmware: string
+      /** what the code reads it by: WIFI_PASSWORD */
+      name: string
+      /** what it is, in the agent's words: "The password of the Wi-Fi it joins" */
+      about: string
+      /** the board it is for alone, as the user knows it; null: every board of the firmware */
+      board: string | null
+      state: "pending" | "kept" | "skipped"
     }
   | {
       kind: "notice"
@@ -1256,6 +1275,22 @@ export type CadApi = {
      */
     part(number: string): Promise<JlcpcbPart | null>
   }
+  secrets: {
+    /**
+     * The secrets a project's firmware has kept, by name, never what is in them (see
+     * shared/secrets-format.ts); and why none can be kept on this computer, where none can.
+     */
+    list(
+      projectId: string
+    ): Promise<{ kept: KeptSecret[]; unavailable: string | null }>
+    /** Take one away: the next time the board is sent its secrets, it is taken off it. */
+    remove(
+      projectId: string,
+      firmware: string,
+      name: string,
+      board: string | null
+    ): Promise<boolean>
+  }
   firmware: {
     /** A project's firmware, by name: none if it has none. */
     read(projectId: string): Promise<FirmwareSummary[]>
@@ -1523,6 +1558,17 @@ export type CadApi = {
       questionId: string,
       answers: string[] | null
     ): Promise<void>
+    /**
+     * Give the secret the agent asked for (a "secret" item), which the app keeps, and
+     * the agent goes on, never told what it is; or why it could not be kept.
+     */
+    keepSecret(
+      projectId: string,
+      itemId: string,
+      value: string
+    ): Promise<{ ok: true } | { ok: false; why: string }>
+    /** Leave the secret the agent asked for ungiven. */
+    skipSecret(projectId: string, itemId: string): Promise<void>
     onItem(
       listener: (
         projectId: string,
@@ -1738,6 +1784,10 @@ export const CHANNEL = {
   threadMakeMain: "thread:make-main",
   threadAnswer: "thread:answer",
   threadTell: "thread:tell",
+  threadKeepSecret: "thread:keep-secret",
+  threadSkipSecret: "thread:skip-secret",
+  secretsList: "secrets:list",
+  secretsRemove: "secrets:remove",
   threadItem: "thread:item",
   changesUndo: "changes:undo",
   changesRedo: "changes:redo",

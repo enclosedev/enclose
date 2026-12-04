@@ -67,14 +67,53 @@ const deeperBuild = (file: string) => {
   )
 }
 
+/** A firmware release's own program, and its release's folder, within the project. */
+const RELEASED_PROGRAM =
+  /^(firmware\/[^/]+\/releases\/[^/]+)\/firmware\.(bin|elf)$/
+
+/** A secret's file, included: what a firmware's secrets were kept in before (kit/firmware.md). */
+const SECRET_FILE = /^\s*#\s*include\s*["<](?:[^">]*\/)?secrets?\.h(?:pp)?[">]/m
+
 /**
- * A firmware release's own program, built with its secrets.h in it (a Wi-Fi password):
- * kept on this computer, and not backed up until secrets are kept out of builds.
+ * Whether a firmware release was built with secrets in it: its code included a
+ * secrets.h (a Wi-Fi password), as firmware did before secrets were sent to the board
+ * apart. One whose code was not kept with it is taken to have been.
  */
-const releasedProgram = (file: string) =>
-  /^firmware\/[^/]+\/releases\/[^/]+\/firmware\.(bin|elf)$/.test(
-    file.split(path.sep).join("/")
-  )
+export function builtWithSecrets(release: string): boolean {
+  const source = path.join(release, "source")
+  if (!fs.existsSync(source)) return true
+  let found = false
+  let read = 0
+  const walk = (dir: string, depth: number) => {
+    let entries: fs.Dirent[]
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      if (found || read > 2000) return
+      const at = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        if (depth < 8) walk(at, depth + 1)
+      } else if (entry.name === "secrets.h") {
+        found = true
+      } else if (
+        entry.isFile() &&
+        /\.(c|cc|cpp|h|hh|hpp|ino)$/i.test(entry.name)
+      ) {
+        read++
+        try {
+          if (SECRET_FILE.test(fs.readFileSync(at, "utf8"))) found = true
+        } catch {
+          // (gone meanwhile)
+        }
+      }
+    }
+  }
+  walk(source, 0)
+  return found
+}
 
 export type CloudProject = { id: string; name: string; path: string }
 
@@ -151,6 +190,8 @@ export class CloudBackup {
   /** and how it ends */
   private run: Promise<void> | null = null
   /** the files hashed before, as they were then: not read again while unchanged */
+  /** each firmware release looked at, by its folder: whether it was built with secrets */
+  private readonly withSecrets = new Map<string, boolean>()
   private readonly hashes = new Map<
     string,
     { size: number; mtime: number; hash: string }
@@ -485,7 +526,7 @@ export class CloudBackup {
               ? ignored.stdout.split("\0").filter(Boolean).filter(deeperBuild)
               : []),
           ]),
-        ].filter((file) => !releasedProgram(file))
+        ].filter((file) => !this.secretProgram(dir, file))
     }
     const files: string[] = []
     const walk = async (at: string) => {
@@ -507,7 +548,24 @@ export class CloudBackup {
       }
     }
     await walk("")
-    return files.filter((file) => !releasedProgram(file))
+    return files.filter((file) => !this.secretProgram(dir, file))
+  }
+
+  /**
+   * Whether a file is a firmware release's program that was built with secrets in it:
+   * kept on this computer, never backed up. (A release is never changed: what was found
+   * of one is kept for as long as the app runs.)
+   */
+  private secretProgram(dir: string, file: string): boolean {
+    const found = RELEASED_PROGRAM.exec(file.split(path.sep).join("/"))
+    if (!found) return false
+    const release = path.join(dir, found[1])
+    let built = this.withSecrets.get(release)
+    if (built === undefined) {
+      built = builtWithSecrets(release)
+      this.withSecrets.set(release, built)
+    }
+    return built
   }
 
   private async hashOf(abs: string, stat: fs.Stats): Promise<string> {

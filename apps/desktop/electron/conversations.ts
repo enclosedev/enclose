@@ -58,6 +58,8 @@ function settled(item: ThreadItem): ThreadItem {
     return { ...item, state: "denied" }
   if (item.kind === "question" && item.state === "pending")
     return { ...item, state: "skipped" }
+  if (item.kind === "secret" && item.state === "pending")
+    return { ...item, state: "skipped" }
   if (item.kind === "assistant" && item.streaming)
     return { ...item, streaming: false }
   return item

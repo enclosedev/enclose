@@ -1,6 +1,6 @@
 {
   "name": "enclose",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Enclose's own: what every firmware it makes is built on. Written by kit/firmware.mjs; never edit it.",
   "license": "MIT",
   "frameworks": "*",

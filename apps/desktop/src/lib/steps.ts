@@ -121,7 +121,11 @@ export function atWork(
 ): string | null {
   const last = items.at(-1)
   if (!last) return null
-  if (last.kind === "permission" || last.kind === "question")
+  if (
+    last.kind === "permission" ||
+    last.kind === "question" ||
+    last.kind === "secret"
+  )
     return last.state === "pending"
       ? "Waiting for your answer in the conversation"
       : null

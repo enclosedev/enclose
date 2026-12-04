@@ -350,6 +350,16 @@ was built from. Each release is tagged in the project's history.
 A board has a revision of its own too (A, B), which the agent moves on when the board
 changes so that its firmware has to change with it.
 
+A secret a firmware needs (a Wi-Fi password, an API key, a key of one device's own) is
+never in its code, the project or what is built. When the firmware first needs one, the
+agent asks for it in the conversation, with a box of its own to paste it in: the app
+keeps it encrypted on your computer (the Keychain on a Mac, the keyring on Linux), and
+the agent is told only that it was kept. It is kept for every board of the firmware, or
+for one board alone where the agent asks for it so. After each flash the agent sends
+the board its secrets over USB, which it keeps across restarts and reflashes. The key
+button on a firmware's card on the [project map](#the-project-map) lists those kept, by
+name, and removes one, which is taken off a board the next time it is sent its secrets.
+
 [`kit/firmware.md`](../kit/firmware.md) says how it is all done, and is what the agent
 reads before it works on firmware.
 
@@ -447,7 +457,8 @@ project where they already do, in the folder of the project it is at work on.
   that is plugged in: the release as it was kept, or the draft as the code is now. It is
   there whether or not a board is: the agent finds the board, a new one never written
   to as well, and says so where none is plugged in. The list button beside a release's
-  Flash opens **Previous releases**, each with a Flash of its own. **Merge**, beside a draft's Flash, asks the agent to
+  Flash opens **Previous releases**, each with a Flash of its own. The key button opens
+  the firmware's **Secrets**, by name, each with a bin. **Merge**, beside a draft's Flash, asks the agent to
   release the draft as the version its card says; it releases it once its checks pass.
   The bin at the head of a draft's card discards the draft, asked again before it is
   done: the code goes back to the last release. The head turns red while the pointer is

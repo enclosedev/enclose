@@ -43,6 +43,14 @@ bool hasSettings();
 /** What was kept under `key`, exactly `size` bytes of it: false where there is none. */
 bool load(const char* key, void* data, size_t size);
 bool save(const char* key, const void* data, size_t size);
+/**
+ * A secret kept under `name` (see secret.h), apart from the settings: its length, -1
+ * where there is none; read into `into` too, with its end, where it has room for both.
+ * With another framework these may be left out: the board then keeps no secrets.
+ */
+int secretLoad(const char* name, char* into, size_t room);
+bool secretSave(const char* name, const char* value);
+bool secretErase(const char* name);
 /** Why the chip last started (the watchdog, a brown-out), where it says: null where not. */
 const char* resetReason();
 /** Start the chip again. */

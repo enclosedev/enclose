@@ -95,7 +95,7 @@ import {
   writtenKinds,
 } from "./firmware"
 import { Bench } from "./bench"
-import { Devices } from "./devices"
+import { Devices, findPython } from "./devices"
 import { mapOf } from "./map"
 import { jlcpcbParts } from "./jlcpcb"
 import { Drafts } from "./drafts"
@@ -163,6 +163,7 @@ import {
   type Boarded,
   type Referenced,
 } from "./threads"
+import { firmwareSecrets, Secrets } from "./secrets"
 import {
   listThemes,
   readDefaults,
@@ -286,6 +287,7 @@ let versions: Versions
 /** the conversation the window shows of each project, by project */
 const showing = new Map<string, string>()
 let settings: SettingsStore
+let secrets: Secrets
 /** where a dialog to save with opens: where the last thing was saved (see saving.ts) */
 let saving: SaveFolder
 /** the agents on this machine: Claude Code, Codex, Grok, opencode */
@@ -1596,6 +1598,7 @@ function wire() {
     versions.forget(project.id)
     pictures.forget(project.id)
     inspiration.forget(project.id)
+    secrets.forget(project.id)
     builds.get(project.id)?.()
     builds.delete(project.id)
     projects.remove(project.id)
@@ -2547,6 +2550,37 @@ function wire() {
       )
   )
 
+  ipcMain.handle(
+    CHANNEL.threadKeepSecret,
+    (_, id: string, itemId: string, value: unknown) => {
+      if (typeof value !== "string")
+        return { ok: false, why: "There is nothing in it." }
+      const kept = threads.keepSecret(String(id), String(itemId), value)
+      if (kept.ok) analytics?.record("firmware secret kept")
+      return kept
+    }
+  )
+  ipcMain.handle(CHANNEL.threadSkipSecret, (_, id: string, itemId: string) =>
+    threads.skipSecret(String(id), String(itemId))
+  )
+  ipcMain.handle(CHANNEL.secretsList, (_, id: string) => ({
+    kept: secrets.list(String(id)),
+    unavailable: secrets.unavailable(),
+  }))
+  ipcMain.handle(
+    CHANNEL.secretsRemove,
+    (_, id: string, firmware: string, name: string, board: unknown) => {
+      const removed = secrets.remove(
+        String(id),
+        String(firmware),
+        String(name),
+        typeof board === "string" ? board : null
+      )
+      if (removed) analytics?.record("firmware secret removed")
+      return removed
+    }
+  )
+
   ipcMain.handle(CHANNEL.providersList, () => providers.list())
   ipcMain.handle(CHANNEL.providersChange, (_, id: unknown, patch: unknown) => {
     const which = PROVIDERS.find((one) => one === id)
@@ -2854,6 +2888,7 @@ if (!app.requestSingleInstanceLock()) {
             safeStorage.decryptString(Buffer.from(sealed, "base64")),
         }
       : null
+    secrets = new Secrets(path.join(data, "secrets.json"), vault)
     settings = new SettingsStore(
       path.join(data, "settings.json"),
       {
@@ -2975,6 +3010,17 @@ if (!app.requestSingleInstanceLock()) {
       hold: (id, work) => locks.hold(id, work),
     })
     threads = new Threads({
+      secrets: (() => {
+        const kept = firmwareSecrets(secrets, () => findPython())
+        return {
+          ...kept,
+          send: async (...given: Parameters<typeof kept.send>) => {
+            const said = await kept.send(...given)
+            analytics?.record("firmware secrets sent")
+            return said
+          },
+        }
+      })(),
       dir: path.join(data, "threads"),
       projects,
       changes,

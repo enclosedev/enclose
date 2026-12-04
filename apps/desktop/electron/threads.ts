@@ -49,6 +49,7 @@ import {
   type StepsTook,
 } from "../shared/board-format"
 import { FIRMWARE_FOLDER } from "../shared/firmware-format"
+import { secretNameProblem } from "../shared/secrets-format"
 import {
   INSPIRATION_FILE,
   INSPIRATION_FOLDER,
@@ -94,6 +95,7 @@ import {
   type Summed,
 } from "./conversations"
 import { findModel, type Projects } from "./projects"
+import type { FirmwareSecrets } from "./secrets"
 import type { Shown } from "./pictures"
 import type { Launch } from "./providers"
 import type { AppScene } from "./reference"
@@ -102,6 +104,8 @@ import {
   assemblyTools,
   BOARDS,
   boardTools,
+  FIRMWARE,
+  firmwareTools,
   makingTools,
   MODEL,
   modelTools,
@@ -443,7 +447,12 @@ export type ThreadsDeps = {
    * null where it has no pictures, or the app keeps none.
    */
   inspiration?: (projectId: string) => string | null
+  /** a firmware's secrets: kept, listed and sent to a board (see secrets.ts) */
+  secrets?: FirmwareSecrets
 }
+
+/** What a firmware is called: the name of its folder in firmware/. */
+const FIRMWARE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
 /** Claude Code's tools that write files: not to be had while the project's files are locked. */
 const WRITING_TOOLS = ["Write", "Edit", "MultiEdit", "NotebookEdit"]
@@ -583,6 +592,15 @@ function describeTool(name: string, input: unknown, root: string) {
       return { name: "Create", detail: "a new version" }
     case START_TOOL:
       return { name: "Create", detail: "a new project" }
+    case toolName(FIRMWARE, "ask_secret"):
+      return { name: "Ask", detail: `for ${field(input, "name")}` }
+    case toolName(FIRMWARE, "secrets"):
+      return { name: "Check", detail: `${field(input, "firmware")}’s secrets` }
+    case toolName(FIRMWARE, "send_secrets"):
+      return {
+        name: "Send",
+        detail: `${field(input, "firmware")}’s secrets to the board`,
+      }
     case MAKE_BOARD_TOOL:
       return {
         name: "Create",
@@ -898,7 +916,11 @@ const FIRMWARE_GUIDE = "firmware.md"
  * needs is never made for the firmware's sake unasked, but raised for the user to decide
  * in a few words. How it is all done is in a file it reads when it comes to it.
  */
-export function programming(kit: string, canAsk: boolean): string[] {
+export function programming(
+  kit: string,
+  canAsk: boolean,
+  tool = knownAs("claude")
+): string[] {
   const reference = path.join(path.dirname(kit), FIRMWARE_GUIDE)
   const script = path.join(path.dirname(kit), FIRMWARE_SCRIPT)
   return [
@@ -907,6 +929,10 @@ export function programming(kit: string, canAsk: boolean): string[] {
     canAsk
       ? "- Writing firmware to a board (flash) changes a thing on the user's desk: do it only where the user asks for it in their message (the Flash button on the project map asks in their name), or once they have said yes to it in this conversation, asked with AskUserQuestion, saying which board and which version. Find the board among those plugged in as the reference says, a new board never written to as well."
       : "- Writing firmware to a board (flash) changes a thing on the user's desk: do it only where the user asked for it in this conversation (the Flash button on the project map asks in their name), and otherwise say it is ready to be written. Find the board among those plugged in as the reference says, a new board never written to as well.",
+    canAsk
+      ? `- Each time you work on a firmware, begin with node "${script}" status. Where it says the firmware is behind the app's Enclose library, ask the user with AskUserQuestion whether to move it on, saying in a few words what the newer library brings them (status says): a build, and a flash on their yes. Ask once in a conversation, and never only in your reply, where it is easily passed over.`
+      : `- Each time you work on a firmware, begin with node "${script}" status. Where it says the firmware is behind the app's Enclose library, say so in a line of its own at the top of your reply, with what the newer library brings, and ask whether to move it on: a build, and a flash on their yes.`,
+    `- A firmware never has a secret in its code or its files (a Wi-Fi password, an API key, a device's own key), nor one in your reply: it reads each with enclose::secret("NAME"), as the reference's Secrets says. Ask the user for one with ${tool(FIRMWARE, "ask_secret")} when the firmware first needs it (${tool(FIRMWARE, "secrets")} says which are kept), never in plain text, and send them to the board with ${tool(FIRMWARE, "send_secrets")} each time you flash it. Where the user pastes one in a message all the same, put it nowhere: ask them for it again with ${tool(FIRMWARE, "ask_secret")}, and say why.`,
     `- A firmware's tests for the board are part of it: a file each in ${FIRMWARE_FOLDER}/<name>/bench/, which the user runs from the Test card beside the board on the project map, to try each thing the firmware drives (a button, the LED, the speaker, Wi-Fi) and see what the board says. Write them as you build or port a firmware, for each thing it drives, and whenever the user asks for one, as the reference's Tests for the board says: what a test may do, the commands the board answers, and how to try one with node "${script}" bench.`,
     `- Where the firmware finds that the board needs changing (a pin that decides how the chip starts, a pull-up missing, a level that does not match), change nothing on the board for it: raise it as a flag (node "${script}" flag <name> add), which the user sees as a card of a few words and decides on, and get round it in firmware meanwhile where that can be done. Say each in the reply in one line. What the user has decided of a flag, carry out the next time you work on that firmware, and mark it done.`,
     '- A firmware always has a version, its own, apart from the project\'s versions in the app, which the user sees on the project map. Its first release is 0.0.1: make it as soon as the firmware builds, its tests pass and check passes (a port: once it does what it did before), without being asked. What is changed after a release is its draft, the next version in the making ("v1.0.1 draft" on the map), while the release stays as it was kept. Release a draft when a change worth a version is done and works (something new it does, a fix that matters, a new board revision), or when the user asks: never for each step of getting there. Where the user names the version ("call it 1.0.0"), release that; otherwise the reference says how its number is chosen and what goes in its changelog.',
@@ -1265,7 +1291,7 @@ function guide(
     ...(trying ? tooling(tool, kit) : []),
     ...(trying && manifest ? assembling(tool, kit) : []),
     ...(trying ? wiring(tool, kit, canAsk) : []),
-    ...(trying ? programming(kit, canAsk) : []),
+    ...(trying ? programming(kit, canAsk, tool) : []),
     ...(job ? locked(tool, job) : []),
     ...(trying ? versioning(tool) : []),
     ...(trying ? projecting(tool, canAsk) : []),
@@ -1801,6 +1827,11 @@ export class Threads {
   private summarising = new Map<string, Promise<void>>()
   private resum = new Set<string>()
   private counter = 0
+  /** the secrets asked for that wait on the user, by item id: what each is to be kept as */
+  private secretAsks = new Map<
+    string,
+    { projectId: string; firmware: string; name: string; serial: string | null }
+  >()
   /** the messages put to be summed up: one at a time, and none of them twice */
   private gists: Promise<void> = Promise.resolve()
   private asked = new Set<string>()
@@ -2278,7 +2309,133 @@ export class Threads {
 
   /** Answer what Claude asked: one thing said to each question, or null to leave them. */
   tell(projectId: string, questionId: string, answers: string[] | null) {
+    // (a secret asked for is answered only by its being kept: see keepSecret)
+    if (this.secretAsks.has(questionId)) return
     this.book(projectId).run?.asked.get(questionId)?.(answers)
+  }
+
+  /**
+   * Keep the secret the user gave for what the agent asked for, which then goes on: or
+   * why it could not be kept, which they are shown, and asked again.
+   */
+  keepSecret(
+    projectId: string,
+    itemId: string,
+    value: string
+  ): { ok: true } | { ok: false; why: string } {
+    const asked = this.secretAsks.get(itemId)
+    const settle = this.books.get(projectId)?.run?.asked.get(itemId)
+    if (
+      !asked ||
+      asked.projectId !== projectId ||
+      !settle ||
+      !this.deps.secrets
+    )
+      return { ok: false, why: "It is no longer asked for." }
+    try {
+      this.deps.secrets.keep(
+        projectId,
+        asked.firmware,
+        asked.name,
+        value,
+        asked.serial
+      )
+    } catch (error) {
+      return {
+        ok: false,
+        why: error instanceof Error ? error.message : String(error),
+      }
+    }
+    settle(["kept"])
+    return { ok: true }
+  }
+
+  /** Leave a secret the agent asked for ungiven: it goes on without it. */
+  skipSecret(projectId: string, itemId: string) {
+    if (this.secretAsks.get(itemId)?.projectId !== projectId) return
+    this.books.get(projectId)?.run?.asked.get(itemId)?.(null)
+  }
+
+  /**
+   * The tools a turn's agent has of a project's firmware secrets: one asked for waits on
+   * the user, in an item of the conversation, as a question does (see keepSecret).
+   */
+  private firmwareSecrets(
+    secrets: FirmwareSecrets,
+    projectId: string,
+    root: string,
+    conversation: Conversation,
+    run: Run,
+    signal: AbortSignal
+  ): AppTool[] {
+    const folder = (firmware: string) => {
+      const dir = path.join(root, FIRMWARE_FOLDER, firmware)
+      if (
+        !FIRMWARE_NAME.test(firmware) ||
+        !fs.existsSync(path.join(dir, "firmware.json"))
+      )
+        throw new Error(
+          `There is no firmware ${JSON.stringify(firmware)} in ${FIRMWARE_FOLDER}/: name it by its folder there.`
+        )
+      return dir
+    }
+    return firmwareTools({
+      ask: async ({ firmware, name, about, port }) => {
+        folder(firmware)
+        const unavailable = secrets.unavailable()
+        if (unavailable) throw new Error(unavailable)
+        const wrong = secretNameProblem(name)
+        if (wrong) throw new Error(wrong)
+        const board = port ? await secrets.board(port) : null
+        if (board && board.serial === null)
+          throw new Error(
+            `The board on ${port} has no USB serial number of its own, so nothing can be kept for it alone: keep it for every board of ${firmware}.`
+          )
+        if (signal.aborted) throw new Error("Stopped.")
+        return new Promise<string>((resolve) => {
+          const item = {
+            kind: "secret" as const,
+            id: `secret-${++this.counter}-${Date.now()}`,
+            at: Date.now(),
+            firmware,
+            name,
+            about: about.trim().slice(0, 200),
+            board: board?.label ?? null,
+          }
+          const settle = (answers: string[] | null) => {
+            if (!run.asked.delete(item.id)) return
+            this.secretAsks.delete(item.id)
+            waits(run)
+            const kept = answers !== null
+            this.put(projectId, conversation, {
+              ...item,
+              state: kept ? "kept" : "skipped",
+            })
+            this.deps.onSummary()
+            resolve(
+              kept
+                ? `The user gave ${name}, and the app keeps it, for ${board ? `the board on ${port} alone` : `every board of ${firmware}`}. Send it to the board with send_secrets.`
+                : `The user skipped it: nothing is kept for ${name}. Go on without it, and say what the firmware cannot do until it is given.`
+            )
+          }
+          run.asked.set(item.id, settle)
+          this.secretAsks.set(item.id, {
+            projectId,
+            firmware,
+            name,
+            serial: board?.serial ?? null,
+          })
+          waits(run)
+          signal.addEventListener("abort", () => settle(null), { once: true })
+          this.put(projectId, conversation, { ...item, state: "pending" })
+          this.deps.onSummary()
+        })
+      },
+      list: async (firmware) =>
+        secrets.list(projectId, folder(firmware), firmware),
+      send: async (firmware, port) =>
+        secrets.send(projectId, folder(firmware), firmware, port),
+    })
   }
 
   stop(projectId: string) {
@@ -3010,6 +3167,18 @@ export class Threads {
                 return "The board is stopped: what was made of it so far stays in its files, and the model can be changed now."
               },
             }),
+            ...(this.deps.secrets
+              ? {
+                  [FIRMWARE]: this.firmwareSecrets(
+                    this.deps.secrets,
+                    projectId,
+                    project.path,
+                    conversation,
+                    run,
+                    abort.signal
+                  ),
+                }
+              : {}),
           }),
     }
 

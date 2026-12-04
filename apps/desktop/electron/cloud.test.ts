@@ -277,18 +277,29 @@ describe("backing up on Enclose Cloud", () => {
     expect(site.snapshots[0].files.map((one) => one.path)).toEqual(["model.py"])
   })
 
-  it("leaves out a firmware's secrets, its board's logs and its releases' programs", async () => {
+  it("leaves out a firmware's secrets, its board's logs and the programs built with secrets", async () => {
     const files = {
       "model.py": "x",
       "firmware/main/include/secrets.h": '#define WIFI_PASSWORD "x"',
       "firmware/main/build/monitor.log": "pairing code",
       "firmware/main/build/flashed.json": "{}",
+      // a release whose code was not kept with it, and one built with its secrets.h
       "firmware/main/releases/1.0.0/firmware.bin": "program",
       "firmware/main/releases/1.0.0/manifest.json": "{}",
+      "firmware/main/releases/1.1.0/firmware.elf": "program",
+      "firmware/main/releases/1.1.0/source/src/wifi.cpp":
+        '#include <WiFi.h>\n#include "secrets.h"\n',
+      // and one that reads its secrets off the board (enclose::secret)
+      "firmware/main/releases/1.2.0/firmware.bin": "program",
+      "firmware/main/releases/1.2.0/source/src/wifi.cpp":
+        '// no secrets.h\nconst char* p = enclose::secret("WIFI_PASSWORD");\n',
     }
     const kept = [
       "firmware/main/build/flashed.json",
       "firmware/main/releases/1.0.0/manifest.json",
+      "firmware/main/releases/1.1.0/source/src/wifi.cpp",
+      "firmware/main/releases/1.2.0/firmware.bin",
+      "firmware/main/releases/1.2.0/source/src/wifi.cpp",
       "model.py",
     ]
     // of a repository, the firmware's .gitignore leaving out its build and secrets
