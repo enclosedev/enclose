@@ -182,14 +182,23 @@ was, and opening it again makes another copy.
 What goes in is each project as it stands: its files and its models, its circuit boards
 and its firmware with their releases. What stays out is what is yours, or can be made
 again: its history and conversations, the Pythons made in it, what PlatformIO and npm
-fetch and build (`.pio`, `node_modules`), `.env` files, the agent's settings of its own
-(`.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json`) and the secrets
-kept for its firmware, which were never in the folder.
+fetch and build (`.pio`, `node_modules`), `.env` files, and the secrets kept for its
+firmware, which were never in the folder. So does whatever an agent takes for
+instructions or settings of the folder's own, wherever it is in it: `CLAUDE.md`,
+`AGENTS.md`, `GROK.md`, `.mcp.json`, `opencode.json`, and the `.claude`, `.codex`,
+`.grok`, `.opencode` and `.agents` folders. They are left out again as a file is opened,
+whoever made it, so that nobody can tell your agent what to do by way of one.
 
-An Enclose file can be anybody's, so nothing of it runs as it opens: no build starts,
-not even the next time the app opens, until you ask for something. On a Mac, Finder
-calls one an Enclose Project and opens it with Enclose; on Linux, so does a desktop where
-the app was installed from its deb, rpm or pacman package.
+An Enclose file can be anybody's, so its projects open to be looked at, and nothing of
+them runs until you trust their code. A line at the foot of the view says so, with
+**Trust its code**; and the first message you send, the first assembly guide you ask
+for, or the first test of its firmware you run on a board asks first, since building a
+project runs its code on your computer: its model, its circuit boards and its firmware.
+Trusting one project trusts the others that came with it. Until then no agent works in
+it, and its build is not tried again as the app opens.
+
+On a Mac, Finder calls an Enclose file an Enclose Project and opens it with Enclose; on
+Linux, so does a desktop where the app was installed from its deb, rpm or pacman package.
 
 Inside, it is a tar archive squeezed with Brotli, as the examples are, with an
 `enclose-file.json` first that says what group it is and which folder holds each

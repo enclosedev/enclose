@@ -13,8 +13,11 @@
 // What goes in is a project as it stands, its model built with it, so it opens with
 // nothing to run: not its history (.git), the Pythons made in it, what PlatformIO or npm
 // fetch and build, or what may hold a secret (.env). Nothing in it is run as it is
-// opened, either: whoever made the file is not the user, so the agent's settings of its
-// own are taken out, and no build starts until the user asks for something.
+// opened, either: whoever made the file is not the user. What an agent takes for its
+// own instructions or settings (CLAUDE.md, AGENTS.md, .claude/, .mcp.json and the like)
+// is taken out wherever it is, so that nobody can tell the user's agent what to do by
+// way of a file; and no build starts until the user trusts the projects' code (see
+// `received` in projects.ts).
 import fs from "node:fs"
 import path from "node:path"
 import { Readable } from "node:stream"
@@ -33,7 +36,6 @@ import {
 } from "./archive"
 import { boardsTogether } from "./examples"
 import {
-  OWN_SETTINGS,
   dropOwnSettings,
   folderName,
   makeFolder,
@@ -70,18 +72,38 @@ const NEVER = new Set([
   // PlatformIO's own: its toolchains and libraries, and what it builds a firmware in
   ".pio",
 ])
-/** The agent's settings a folder has of its own, as the archive writes where they are. */
-const SETTINGS = new Set(
-  OWN_SETTINGS.map((file) => file.split(path.sep).join("/"))
-)
+/**
+ * What the agents the app runs take for instructions or settings of a folder's own,
+ * wherever in it they are (in lower case): what can tell the agent what to do, have it
+ * run commands without asking, or load code into it (an opencode plugin). Claude Code's,
+ * Codex's, Grok's and opencode's, and the skills folder several of them read.
+ */
+const AGENTS_OWN = new Set([
+  ".claude",
+  "claude.md",
+  "claude.local.md",
+  ".mcp.json",
+  ".codex",
+  "agents.md",
+  "agents.override.md",
+  ".grok",
+  "grok.md",
+  ".opencode",
+  "opencode.json",
+  "opencode.jsonc",
+  ".agents",
+])
+
+/** Whether a file or folder is what an agent takes for instructions or settings. */
+export const agentsOwn = (name: string) => AGENTS_OWN.has(name.toLowerCase())
 
 /** Whether a file or folder of a project stays out of its Enclose file. */
-export function leftOut(name: string, at: string): boolean {
+export function leftOut(name: string): boolean {
   return (
     NEVER.has(name) ||
     name === ".env" ||
     name.startsWith(".env.") ||
-    SETTINGS.has(at)
+    agentsOwn(name)
   )
 }
 
@@ -238,7 +260,8 @@ export type Written = { dir: string; name: string; was: string }
 
 /**
  * Write each project of an Enclose file to a folder of its own in `into`, named as a new
- * project's is. The agent's settings of their own are left out, and the boards are taken
+ * project's is. What an agent takes for instructions or settings is left out, wherever
+ * it is (a file may be made by anything, not only by the app), and the boards are taken
  * to be as new as what was built of them: nothing is to run as the projects open. Where
  * one cannot be written, none is: the folders were made a moment ago, and are all copies.
  */
@@ -253,6 +276,7 @@ export function writeProjects(
       const dir = makeFolder(into, folderName(project.name, now))
       written.push({ dir, name: project.name, was: project.id })
       for (const file of opened.files.get(project.folder) ?? []) {
+        if (file.path.split("/").some(agentsOwn)) continue
         const to = resolveInside(dir, file.path)
         if (!to) throw new Error(`"${file.path}" is not a place in a project`)
         fs.mkdirSync(path.dirname(to), { recursive: true })

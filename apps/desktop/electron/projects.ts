@@ -74,8 +74,10 @@ type Saved = {
   /** the group it is listed in, which every project is */
   group?: string
   /**
-   * Made of an Enclose file, which may be anybody's: nothing of it is run unasked, as
-   * the build of files that wait to be made a model of is, once the app opens again.
+   * Made of an Enclose file, which may be anybody's, and its code not trusted yet:
+   * nothing of it is run until the user says it may be (`trustCode`). No turn of an
+   * agent begins in it, no bench test runs, and its build is not tried again as the app
+   * opens.
    */
   received?: boolean
 }
@@ -981,6 +983,7 @@ export class Projects {
           redo: null,
           conversations: [],
           settingsToTrust: false,
+          codeToTrust: p.received === true,
           group,
         }
       const manifest = this.found.get(p.id)?.manifest ?? null
@@ -1022,6 +1025,7 @@ export class Projects {
         conversations: conversations(p.id),
         settingsToTrust:
           !madeHere(p) && p.trusted === undefined && ownSettings(p.path),
+        codeToTrust: p.received === true,
         group,
       }
     })
@@ -1137,6 +1141,25 @@ export class Projects {
       project.trusted === true ||
       !ownSettings(project.path)
     )
+  }
+
+  /** Whether a project came from an Enclose file whose code the user has yet to trust. */
+  codeToTrust(id: string): boolean {
+    return this.saved.find((p) => p.id === id)?.received === true
+  }
+
+  /**
+   * The user trusts the code of a project that came from an Enclose file: its builds
+   * may run from now on, and so may those of the others of its group that came with it,
+   * since a turn in one reads and builds the others.
+   */
+  trustCode(id: string) {
+    const project = this.saved.find((p) => p.id === id)
+    if (!project?.received) return
+    for (const one of this.saved)
+      if (one.received && one.group === project.group) delete one.received
+    this.save()
+    this.onChange()
   }
 
   /** The user says whether the agent goes by the settings the folder has of its own. */

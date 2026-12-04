@@ -1257,6 +1257,36 @@ function showProject(id: string) {
   else send(CHANNEL.projectsShow, id)
 }
 
+/**
+ * Whether a project's code may run: yes, unless it came from an Enclose file whose code
+ * the user has yet to trust. Then they are asked, once, before anything of it is built
+ * or run (an agent's turn, a bench test). Trusting one trusts those that came with it.
+ */
+async function mayRun(id: string): Promise<boolean> {
+  if (!projects.codeToTrust(id)) return true
+  if (!win || CAPTURE) return false
+  const name = projects.listed(id)?.name ?? "this project"
+  const { response } = await dialog.showMessageBox(win, {
+    type: "warning",
+    message: `Trust the code of “${name}”?`,
+    detail:
+      "It came from an Enclose file. Building it runs its code on this computer: its model, its circuit boards and its firmware, and whatever its agent is asked to do. Only trust it if you trust whoever made the file.",
+    buttons: ["Trust and Continue", "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+  })
+  if (response !== 0) return false
+  trustCode(id)
+  return true
+}
+
+/** The user trusts the code of a project that came from an Enclose file. */
+function trustCode(id: string) {
+  if (!projects.codeToTrust(id)) return
+  projects.trustCode(id)
+  analytics?.record("enclose file trusted")
+}
+
 /** Paths handed to the app, as a desktop hands them: a file: URL is the file. */
 function handedPaths(args: string[]): string[] {
   return args.flatMap((arg) => {
@@ -1798,6 +1828,15 @@ function wire() {
     const project = projects.get(id)
     if (project) void shell.openPath(project.path)
   })
+  ipcMain.handle(
+    CHANNEL.projectsTrustCode,
+    async (_, id: unknown, ask: unknown) => {
+      const which = String(id)
+      if (ask) return mayRun(which)
+      trustCode(which)
+      return !projects.codeToTrust(which)
+    }
+  )
   // A project's group, every project of it, saved as one Enclose file to send or keep.
   ipcMain.handle(CHANNEL.projectsExport, async (_, id: unknown) => {
     const listed = list()
@@ -2008,7 +2047,7 @@ function wire() {
   }
   ipcMain.handle(
     CHANNEL.benchStart,
-    (
+    async (
       _,
       given: {
         projectId: string
@@ -2020,6 +2059,13 @@ function wire() {
       }
     ): Promise<BenchStarted> => {
       const dir = firmwareDir(given?.projectId, given?.firmware)
+      // a test of the firmware's own runs its scripts here: Watch only listens
+      if (
+        dir &&
+        given.test !== WATCH &&
+        !(await mayRun(String(given.projectId)))
+      )
+        return { ok: false, said: "Its code is not trusted yet." }
       if (
         !dir ||
         typeof given.port !== "string" ||
@@ -2104,7 +2150,7 @@ function wire() {
   })
   ipcMain.handle(
     CHANNEL.assemblyMake,
-    (
+    async (
       _,
       id: string,
       conversationId: string | null,
@@ -2112,7 +2158,7 @@ function wire() {
       given: Partial<Manner> | null
     ) => {
       const project = projects.get(String(id))
-      if (!project?.manifest) return null
+      if (!project?.manifest || !(await mayRun(project.id))) return null
       const manner = mannerFrom(given)
       const [thing] = objectsFrom(of ? [of] : [])
       const into = threads.assemble(
@@ -2638,7 +2684,7 @@ function wire() {
   )
   ipcMain.handle(
     CHANNEL.threadSend,
-    (
+    async (
       _,
       id: string,
       conversationId: string | null,
@@ -2651,6 +2697,8 @@ function wire() {
       quotes: unknown,
       board: unknown
     ) => {
+      // (what came from an Enclose file is built by the turn: its code is trusted first)
+      if (!(await mayRun(String(id)))) return null
       const manner = mannerFrom(given)
       const noted = Array.isArray(notes)
         ? notes.filter((note) => note?.part?.id)
@@ -2694,8 +2742,10 @@ function wire() {
   )
   ipcMain.handle(
     CHANNEL.threadLookOver,
-    (_, id: string, seen: unknown, manner: Partial<Manner> | null) =>
-      lookOver(String(id), seenFrom(seen), mannerFrom(manner))
+    async (_, id: string, seen: unknown, manner: Partial<Manner> | null) =>
+      (await mayRun(String(id)))
+        ? lookOver(String(id), seenFrom(seen), mannerFrom(manner))
+        : null
   )
   ipcMain.handle(CHANNEL.threadStop, (_, id: string) => threads.stop(id))
   ipcMain.handle(CHANNEL.threadStopJob, (_, id: string) => threads.stopJob(id))

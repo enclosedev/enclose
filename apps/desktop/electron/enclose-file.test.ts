@@ -44,30 +44,43 @@ afterEach(() => {
 
 describe("leftOut", () => {
   it.each([
-    [".git", ".git"],
-    [".venv", ".venv"],
-    ["__pycache__", "x/__pycache__"],
-    [".pio", "firmware/talk/.pio"],
-    ["node_modules", "pcb/node_modules"],
-    [".env", ".env"],
-    [".env.local", "firmware/talk/.env.local"],
-    ["settings.json", ".claude/settings.json"],
-    ["settings.local.json", ".claude/settings.local.json"],
-    [".mcp.json", ".mcp.json"],
-  ])("leaves %s out (at %s)", (name, at) => {
-    expect(leftOut(name, at)).toBe(true)
+    ".git",
+    ".venv",
+    "__pycache__",
+    ".pio",
+    "node_modules",
+    ".env",
+    ".env.local",
+    // what an agent takes for its own instructions or settings
+    ".claude",
+    "CLAUDE.md",
+    "claude.md",
+    "CLAUDE.local.md",
+    ".mcp.json",
+    ".codex",
+    "AGENTS.md",
+    "AGENTS.override.md",
+    ".grok",
+    "GROK.md",
+    ".opencode",
+    "opencode.json",
+    "opencode.jsonc",
+    ".agents",
+  ])("leaves %s out", (name) => {
+    expect(leftOut(name)).toBe(true)
   })
 
   it.each([
-    ["model.py", "model.py"],
-    ["build", "build"],
-    ["main.glb", "pcb/build/main.glb"],
-    ["firmware.bin", "firmware/talk/releases/0.0.1/firmware.bin"],
-    ["CLAUDE.md", ".claude/CLAUDE.md"],
-    ["settings.json", "tools/settings.json"],
-    [".environment", ".environment"],
-  ])("keeps %s (at %s)", (name, at) => {
-    expect(leftOut(name, at)).toBe(false)
+    "model.py",
+    "build",
+    "main.glb",
+    "firmware.bin",
+    "settings.json",
+    "README.md",
+    ".environment",
+    "agents.py",
+  ])("keeps %s", (name) => {
+    expect(leftOut(name)).toBe(false)
   })
 })
 
@@ -93,7 +106,7 @@ describe("packGroup and readEncloseFile", () => {
   it("gives back each project's files, under what the group and each was called", async () => {
     const file = path.join(root, "Sound speaker.enclose")
     const packed = await packGroup("Sound speaker", speaker(), file)
-    expect(packed.files).toBe(6)
+    expect(packed.files).toBe(5)
     expect(packed.bytes).toBe(fs.statSync(file).size)
     expect(fs.existsSync(`${file}.part`)).toBe(false)
 
@@ -109,14 +122,13 @@ describe("packGroup and readEncloseFile", () => {
     const paths = (folder: string) =>
       opened.files.get(folder)!.map((one) => one.path)
     expect(paths("sound-speaker")).toEqual([
-      ".claude/CLAUDE.md",
       "build/base.glb",
       "build/enclose.model.json",
       "firmware/talk/src/main.cpp",
       "model.py",
     ])
     expect(paths("push-to-talk-mic")).toEqual(["model.py"])
-    expect(opened.files.get("sound-speaker")![4].data.toString()).toBe(
+    expect(opened.files.get("sound-speaker")![3].data.toString()).toBe(
       "speaker"
     )
   })
@@ -185,7 +197,7 @@ describe("readIndex", () => {
 })
 
 describe("writeProjects", () => {
-  it("makes each project a new folder, without the agent's settings of its own", () => {
+  it("makes each project a new folder, without anything an agent takes for its own, however deep", () => {
     const into = path.join(root, "Enclose")
     fs.mkdirSync(into)
     const written = writeProjects(
@@ -204,6 +216,10 @@ describe("writeProjects", () => {
             [
               { path: "model.py", data: Buffer.from("m") },
               { path: ".mcp.json", data: Buffer.from("{}") },
+              { path: ".claude/commands/build.md", data: Buffer.from("x") },
+              { path: "firmware/talk/AGENTS.md", data: Buffer.from("x") },
+              { path: "pcb/deep/er/CLAUDE.md", data: Buffer.from("x") },
+              { path: ".opencode/plugin/run.js", data: Buffer.from("x") },
               { path: "pcb/main.circuit.tsx", data: Buffer.from("c") },
             ],
           ],

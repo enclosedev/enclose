@@ -2829,6 +2829,9 @@ export class Threads {
     const project = this.deps.projects.get(projectId)
     const book = this.book(projectId)
     if (!project || book.run || this.closing) return null
+    // No agent works in what came from an Enclose file until the user trusts its code:
+    // a turn builds the model, and an agent may be told anything by what is in it.
+    if (project.received) return null
     // While a board is made in the background the folder is its conversation's: what is
     // said in another waits there until the board is done, or stopped.
     const elsewhere =

@@ -794,6 +794,8 @@ function talking(
     provider = "codex" as ProviderId,
     /** the other projects of the project's group, where it is one of several */
     siblings = null as ReturnType<ThreadsDeps["projects"]["siblings"]>,
+    /** the project came from an Enclose file, its code not trusted yet */
+    received = false,
   } = {}
 ) {
   const flag = path.join(dir, "go")
@@ -863,7 +865,13 @@ on("turn/interrupt", () => {
   const threads = new Threads({
     dir: path.join(dir, "conversations"),
     projects: {
-      get: () => ({ path: dir, manifest: null, build: null, name: "Box" }),
+      get: () => ({
+        path: dir,
+        manifest: null,
+        build: null,
+        name: "Box",
+        ...(received ? { received: true } : {}),
+      }),
       takeSession: () => null,
       hasMeshes: () => false,
       goesByOwnSettings: () => true,
@@ -1011,6 +1019,13 @@ describe("compacting a conversation", () => {
     threads
       .items(ID, conversation)
       .flatMap((item) => (item.kind === "notice" ? [item.text] : []))
+
+  it("begins no turn in what came from an Enclose file until its code is trusted", () => {
+    const { threads, served } = talking(dir, { received: true })
+    expect(threads.send(ID, null, "Make a lid", [], [], manner)).toBeNull()
+    expect(threads.summaries(ID)).toEqual([])
+    expect(served()).toBe(0)
+  })
 
   it("says how full the conversation is, and keeps it with the conversation", async () => {
     const { say, go, full, now, idle } = talking(dir)

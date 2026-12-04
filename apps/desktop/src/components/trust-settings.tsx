@@ -1,3 +1,5 @@
+import { ShieldAlertIcon } from "lucide-react"
+
 import type { Project } from "@shared/api"
 import { Floating } from "@/components/floating"
 import { ClaudeIcon } from "@/components/icons"
@@ -43,6 +45,37 @@ export function TrustSettings({ project }: { project: Project }) {
           Trust this folder's settings
         </Button>
       </div>
+    </Floating>
+  )
+}
+
+/**
+ * At the foot of the view, for a project that came from an Enclose file, which may be
+ * anybody's: nothing of it is built or run, and no agent works in it, until the user
+ * trusts its code. The model is there to look at meanwhile. Asked again, as a dialog,
+ * when a message is sent first.
+ */
+export function TrustCode({ project }: { project: Project }) {
+  if (!project.codeToTrust) return null
+  return (
+    <Floating
+      role="status"
+      className="pointer-events-auto flex items-center gap-2.5 py-1.5 pr-1.5 pl-4"
+    >
+      <ShieldAlertIcon className="size-4 shrink-0" />
+      <span
+        className="mr-1 truncate"
+        title="Building it runs its code on this computer: its model, its circuit boards and its firmware. Until you trust it, it is only looked at."
+      >
+        Opened from an Enclose file: its code has not run
+      </span>
+      <Button
+        size="sm"
+        className="rounded-full px-3.5"
+        onClick={() => void window.cad.projects.trustCode(project.id, true)}
+      >
+        Trust its code
+      </Button>
     </Floating>
   )
 }

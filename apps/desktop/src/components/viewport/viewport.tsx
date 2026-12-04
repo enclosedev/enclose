@@ -19,7 +19,7 @@ import { Floating } from "@/components/floating"
 import { InspirationMode } from "@/components/inspiration/inspiration-mode"
 import { MapMode } from "@/components/map/map-mode"
 import { LookingAtPictures, NotingHint } from "@/components/inspiration/looking"
-import { TrustSettings } from "@/components/trust-settings"
+import { TrustCode, TrustSettings } from "@/components/trust-settings"
 import { Options } from "@/components/blueprint/options"
 import { Logo } from "@/components/mark"
 import { atWork } from "@/lib/steps"
@@ -2084,11 +2084,12 @@ function Model({ project }: { project: Project }) {
       {/* at the foot of the view, in the middle: what the app has to tell, and what to
           do with the parts picked out together and with the scene the model is set in,
           over how far apart the parts are pulled. Each is a pill floating over the model;
-          newer versions of the app and of the agents, a folder's settings to trust, and what was just done, are told
+          newer versions of the app and of the agents, a folder's settings to trust, the code of what came from an Enclose file, and what was just done, are told
           with no model there as well */}
       <div className="pointer-events-none absolute inset-x-0 bottom-5 flex flex-col items-center gap-2.5">
         <Updates />
         <TrustSettings project={project} />
+        <TrustCode project={project} />
         {loaded ? (
           <>
             {switching && <Switching project={project} />}

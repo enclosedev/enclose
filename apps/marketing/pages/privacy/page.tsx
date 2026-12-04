@@ -29,7 +29,7 @@ export default function Privacy() {
         </li>
         <li>
           that a group was saved as an Enclose file: how many projects and files went in it,
-          and how big it came to;
+          and how big it came to; and that the code of projects opened from one was trusted;
         </li>
         <li>
           that a project was moved to another group, a group renamed, or a change handed

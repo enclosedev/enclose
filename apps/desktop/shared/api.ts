@@ -292,6 +292,12 @@ export type Project = {
    */
   settingsToTrust: boolean
   /**
+   * The project came from an Enclose file, which may be anybody's, and the user is yet
+   * to trust its code: until they do, nothing of it is built or run, and no agent works
+   * in it.
+   */
+  codeToTrust: boolean
+  /**
    * The group it is listed in, with the other projects that are parts of the same
    * thing: what that goes by (null for a new project's, until it is given a name, and
    * listed as New Project), whether the user pinned it to the top of the list, and when
@@ -1167,6 +1173,11 @@ export type CadApi = {
      * picks. Whether it was saved.
      */
     export(id: string): Promise<boolean>
+    /**
+     * Trust the code of a project that came from an Enclose file (and of those that came
+     * with it), having asked the user first where `ask` says to. Whether it is trusted.
+     */
+    trustCode(id: string, ask: boolean): Promise<boolean>
     onChange(listener: (projects: Project[]) => void): () => void
     /**
      * Turn to this project: one made of what was handed to the app from outside it (an
@@ -1742,6 +1753,7 @@ export const CHANNEL = {
   projectsTrustSettings: "projects:trust-settings",
   projectsReveal: "projects:reveal",
   projectsExport: "projects:export",
+  projectsTrustCode: "projects:trust-code",
   projectsShow: "projects:show",
   projectsChanged: "projects:changed",
   projectsStarted: "projects:started",

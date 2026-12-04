@@ -37,6 +37,8 @@ const api: CadApi = {
       ipcRenderer.invoke(CHANNEL.projectsTrustSettings, id, trusted),
     reveal: (id) => ipcRenderer.invoke(CHANNEL.projectsReveal, id),
     export: (id) => ipcRenderer.invoke(CHANNEL.projectsExport, id),
+    trustCode: (id, ask) =>
+      ipcRenderer.invoke(CHANNEL.projectsTrustCode, id, ask),
     onChange: (listener) => on(CHANNEL.projectsChanged, listener),
     onShow: (listener) => on(CHANNEL.projectsShow, listener),
     onStarted: (listener) => on(CHANNEL.projectsStarted, listener),

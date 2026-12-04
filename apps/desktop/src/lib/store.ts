@@ -2462,11 +2462,14 @@ export const useStore = create<State>()((set, get) => ({
         },
       }))
       get().say(
-        project.conversations.some(
-          (one) => one.id !== open?.id && one.status !== "idle"
-        )
-          ? "Not sent: the agent is at work in another conversation. Send it once that is done"
-          : "The message could not be sent just now"
+        useStore.getState().projects.find((one) => one.id === project.id)
+          ?.codeToTrust
+          ? "Not sent: the project's code is not trusted yet"
+          : project.conversations.some(
+                (one) => one.id !== open?.id && one.status !== "idle"
+              )
+            ? "Not sent: the agent is at work in another conversation. Send it once that is done"
+            : "The message could not be sent just now"
       )
     }
     set((state) => ({
@@ -2650,11 +2653,14 @@ function ask(
     useStore
       .getState()
       .say(
-        project.conversations.some(
-          (one) => one.id !== open?.id && one.status !== "idle"
-        )
-          ? "Not asked: the agent is at work in another conversation. Ask once that is done"
-          : "Your agent could not be asked just now"
+        useStore.getState().projects.find((one) => one.id === project.id)
+          ?.codeToTrust
+          ? "Not asked: the project's code is not trusted yet"
+          : project.conversations.some(
+                (one) => one.id !== open?.id && one.status !== "idle"
+              )
+            ? "Not asked: the agent is at work in another conversation. Ask once that is done"
+            : "Your agent could not be asked just now"
       )
   }
   useStore.setState({ threadOpen: true })
