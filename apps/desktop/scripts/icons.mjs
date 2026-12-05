@@ -2,7 +2,9 @@
 // picture behind the installer's window, made from installer/background.svg. And the
 // icon the app has when it is run from a checkout, made from icons/icon-dev.png: the
 // same mark on another colour, so that the app being worked on is told at a glance from
-// the one that is installed. Run it again when a drawing changes.
+// the one that is installed. And the icon of an Enclose file in Finder, made from
+// icons/document.png (drawn in the enclose-brand studio, its Document icon), a Mac
+// .icns only. Run it again when a drawing changes.
 //   npm run icons
 //
 // The macOS pieces need a Mac: sips draws the .icns iconsets and the installer's
@@ -49,7 +51,7 @@ async function scale(from, size, to) {
 // macOS: one file holding five sizes, each at one pixel to the point and at two.
 // Only a Mac can make these; elsewhere the committed .icns files are left alone.
 if (mac) {
-  for (const name of ["icon", "icon-dev"]) {
+  for (const name of ["icon", "icon-dev", "document"]) {
     const iconset = join(work, `${name}.iconset`)
     mkdirSync(iconset)
     for (const points of [16, 32, 128, 256, 512]) {

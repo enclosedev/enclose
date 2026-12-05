@@ -181,6 +181,13 @@ try {
           // is linked to by this)
           artifactName: "Enclose-${version}-${arch}.${ext}",
           notarize: notarized,
+          // The icon of an Enclose file (made by `npm run icons` from
+          // icons/document.png), in Contents/Resources beside the app's own, where the
+          // file type's CFBundleTypeIconFile and UTTypeIconFile below find it. Added
+          // to the extraResources every system has.
+          extraResources: [
+            { from: "icons/document.icns", to: "document.icns" },
+          ],
           // A Mac asks its user before an app, or anything the app runs, reads one of these
           // folders, and shows them this as the reason.
           extendInfo: {
@@ -191,8 +198,10 @@ try {
             NSDownloadsFolderUsageDescription:
               "Enclose opens the projects and CAD files you have in Downloads.",
             // An Enclose file (Sound speaker.enclose) is a kind of file of the app's own:
-            // Finder says "Enclose Project" of one, and opens it with the app. With no
-            // picture of its own, macOS draws the app's icon on a page for it. It is a
+            // Finder says "Enclose Project" of one, opens it with the app, and shows it
+            // with an icon of its own (document.icns: a page with the mark on it), as
+            // it is drawn, where without one macOS would put the app's icon on a blank
+            // page. It is a
             // package: a group's folder, its projects in it (electron/packages.ts),
             // shown and sent as the one file; or the same packed into one, as a share
             // page downloads it (electron/enclose-file.ts). Being a package, Finder
@@ -202,6 +211,7 @@ try {
                 UTTypeIdentifier: "dev.enclose.project",
                 UTTypeDescription: "Enclose Project",
                 UTTypeConformsTo: ["com.apple.package", "public.content"],
+                UTTypeIconFile: "document.icns",
                 UTTypeTagSpecification: {
                   "public.filename-extension": ["enclose"],
                   "public.mime-type": ["application/x-enclose-project"],
@@ -212,6 +222,7 @@ try {
               {
                 CFBundleTypeName: "Enclose Project",
                 CFBundleTypeRole: "Editor",
+                CFBundleTypeIconFile: "document.icns",
                 LSHandlerRank: "Owner",
                 LSItemContentTypes: ["dev.enclose.project"],
                 LSTypeIsPackage: true,

@@ -118,6 +118,15 @@ the copy of Electron the app is run as carries (`scripts/electron-name.mjs`), so
 Mac asked for Enclose by name shows the app being worked on apart from the one that is
 installed. It does not go into the installer.
 
+An Enclose file (`Sound speaker.enclose`) has an icon of its own in Finder:
+[`icons/document.png`](../apps/desktop/icons/document.png), a page with the mark on it,
+drawn in the brand studio (the enclose-brand repository, its Document icon) and exported
+from there at 1024 pixels. The same command makes `document.icns` from it, which the app
+carries in `Contents/Resources` and names as the file type's icon (`CFBundleTypeIconFile`
+and `UTTypeIconFile` in [`scripts/dist.mjs`](../apps/desktop/scripts/dist.mjs)). macOS
+shows it as it is drawn; without it, macOS puts the app's icon on a blank page. It is a
+Mac thing only: on Linux the file manager shows an Enclose file with its generic icon.
+
 The same command makes the picture behind the window the
 [installer](#the-installer) opens, from the drawing of it,
 [`installer/background.svg`](../apps/desktop/installer/background.svg): once at a pixel
