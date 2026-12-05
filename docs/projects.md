@@ -1,8 +1,11 @@
 # Projects
 
-A project is a folder. Drop one on the window, or use the + under the project cards to
-open one (Cmd+O) or to start a new project (Cmd+N). An [Enclose file](#enclose-files),
-a group of projects in one file, opens the same way. STEP, STL and OBJ files can be
+A project is a folder, kept with the others of its group in an
+[Enclose file](#enclose-files): `Sound speaker.enclose`, in `~/Documents/Enclose` unless
+the settings say elsewhere. Drop a folder on the window, or use the + under the project
+cards to open one (Cmd+O), and it is copied into an Enclose file of its own, the folder
+itself left as it was; or start a new project (Cmd+N). An Enclose file from someone
+else opens the same way. STEP, STL and OBJ files can be
 dropped and opened the same way: see [Starting from CAD files](#starting-from-cad-files).
 
 The cards are listed by group, under a heading for each (see [Groups](#groups)): the
@@ -58,11 +61,11 @@ by it.
 ## New projects
 
 A new project is given a stand-in name to begin with ("Quiet heron") and a folder to
-match, in `~/Documents/Enclose` unless the settings say elsewhere:
-`2026-10-05-2336-quiet-heron`, which is when it was made and then the name in lower case
-with dashes. Once something has been made in it and the agent has finished, the project
-takes the name of its model and its folder is renamed to match:
-`2026-10-05-2336-pill-box`. A folder you opened yourself is never renamed.
+match, `2026-10-05-2336-quiet-heron`, which is when it was made and then the name in
+lower case with dashes. It is in an Enclose file of its own, `New Project.enclose`, until
+it has a name. Once something has been made in it and the agent has finished, the project
+takes the name of its model, and so do its folder and its group's Enclose file:
+`Pill box.enclose`, with `2026-10-05-2336-pill-box` in it.
 
 ## Renaming a project
 
@@ -89,14 +92,14 @@ project from the sidebar. Nothing else about it changes: its folder, its convers
 and versions, its backup and its group's share page all stay as they were, and it goes
 on being backed up. Show it again from **Settings, Account, Projects**, with the eye
 beside it (or beside its group, for all of the group), or by opening its folder again.
-The folder beside the eye shows the project's folder in Finder. Each time something is
+The folder beside the eye shows its group's Enclose file in Finder. Each time something is
 hidden, a note at the foot of the view says where to show it again, with **Undo**; it goes
 by itself after a few seconds.
 
 To be rid of a project for good, press the bin beside it in **Settings, Account,
 Projects** (or beside its group's name, for all of the group). The box that opens lists what goes, each with a box to tick, and
 **Delete project** works only once every one is ticked: its folder is moved to the
-Trash, its conversations and the secrets kept for its firmware are deleted, its backup
+Trash (a whole group's Enclose file, for all of the group), its conversations and the secrets kept for its firmware are deleted, its backup
 is deleted from Enclose Cloud, and it is taken off its group's share page (published
 again without it), or the page is taken down where it was the last of the group. A
 project on Enclose Cloud that is not on this computer can be deleted from there the same
@@ -105,7 +108,7 @@ way.
 A project whose folder is not where it was, on a drive that is not plugged in say, or
 moved or deleted, stays on the list, dimmed, after the others, and says **Folder not
 found · Locate…**; where it was is on the pointer. Click it to say where the folder is
-now, and the project goes on from there. Its conversations and all else the app kept of
+now, and the project goes on from a copy of it in its group's Enclose file. Its conversations and all else the app kept of
 it are kept as they were: put the folder back where it was, or open it again from
 there, and it is the same project, with them. The app looks again each time its window
 is turned to. Its eye hides it like any other.
@@ -183,26 +186,38 @@ app.
 
 ## Enclose files
 
-A group can go to someone else, or be kept, as one file: right-click any of its cards for
-**Save group as Enclose file** (**Save as Enclose file**, for a project on its own), and
-pick where it goes. Every project of the group is in it, a speaker with its mic and its
-cable clip, so the one thing goes as one, under the group's name: `Sound speaker.enclose`.
+Each group is one Enclose file, called as the group is: `Sound speaker.enclose`, with
+the speaker, its mic and its cable clip in it, in `~/Documents/Enclose` unless the
+settings say elsewhere. On a Mac, Finder shows it as one file, an Enclose Project, which
+opens in Enclose; right-click it for **Show Package Contents** to see the projects'
+folders. On Linux it is a folder called that way. Right-click a project's card for **Show
+in Finder** to find its group's.
+
+The app keeps them as the groups are. Rename a group and its file is renamed; move a
+project to another group and its folder moves into that group's file; delete a whole
+group in Settings, Account, and its file goes to the Trash. A folder is never moved while
+an agent is at work in its group: that waits until the work is done.
+
+To send a group to someone, [share it](#sharing-a-group) from the app: what goes is the
+projects as they stand, without their history, `.env` files or agents' settings (see
+below). Or send its file as it is, dragged from Finder to Mail or AirDrop: that is
+everything in the projects' folders, history and all.
 
 Double-click one, drop it on the window or on the app's icon, or open it with Cmd+O, and
-each of its projects is made again where new projects go, together in a group of their
-own, with their models built as they were and the links between them on the
+each of its projects is made again where new projects go, together in a new Enclose file
+of their own, with their models built as they were and the links between them on the
 [project map](working-with-the-agent.md#the-project-map). What was opened is left as it
-was, and opening it again makes another copy.
+was, and opening it again makes another copy. One of your own groups' files, opened,
+turns to that group.
 
-What goes in is each project as it stands: its files and its models, its circuit boards
-and its firmware with their releases. What stays out is what is yours, or can be made
-again: its history and conversations, the Pythons made in it, what PlatformIO and npm
-fetch and build (`.pio`, `node_modules`), `.env` files, and the secrets kept for its
-firmware, which were never in the folder. So does whatever an agent takes for
-instructions or settings of the folder's own, wherever it is in it: `CLAUDE.md`,
-`AGENTS.md`, `GROK.md`, `.mcp.json`, `opencode.json`, and the `.claude`, `.codex`,
-`.grok`, `.opencode` and `.agents` folders. They are left out again as a file is opened,
-whoever made it, so that nobody can tell your agent what to do by way of one.
+What comes in is each project as it stands: its files and its models, its circuit boards
+and its firmware with their releases. What stays out is what was the sender's own, or
+can be made again: its history, the Pythons made in it, what PlatformIO and npm fetch
+and build (`.pio`, `node_modules`), `.env` files, and links to anywhere else. So does
+whatever an agent takes for instructions or settings of the folder's own, wherever it is
+in it: `CLAUDE.md`, `AGENTS.md`, `GROK.md`, `.mcp.json`, `opencode.json`, and the
+`.claude`, `.codex`, `.grok`, `.opencode` and `.agents` folders, so that nobody can tell
+your agent what to do by way of one.
 
 An Enclose file can be anybody's, so its projects open to be looked at, and nothing of
 them runs until you trust them. A line at the foot of the view says **File created by
@@ -213,12 +228,17 @@ runs its code on your computer: its model, its circuit boards and its firmware. 
 one project trusts the others that came with it. Until then no agent works in it, and
 its build is not tried again as the app opens.
 
-On a Mac, Finder calls an Enclose file an Enclose Project and opens it with Enclose; on
-Linux, so does a desktop where the app was installed from its deb, rpm or pacman package.
+Inside, it is a folder for each project and an `enclose-file.json` that says what group
+it is and which folder holds each one
+([`electron/packages.ts`](../apps/desktop/electron/packages.ts)). A share page's
+download is the same packed into one file, a tar archive squeezed with Brotli, as the
+examples are ([`electron/enclose-file.ts`](../apps/desktop/electron/enclose-file.ts)),
+and opens the same way.
 
-Inside, it is a tar archive squeezed with Brotli, as the examples are, with an
-`enclose-file.json` first that says what group it is and which folder holds each
-project ([`electron/enclose-file.ts`](../apps/desktop/electron/enclose-file.ts)).
+The projects from before there were Enclose files are put in them the first time the
+app opens after it is updated, with a window that says **Porting your projects** until
+it is done. Those in `~/Documents/Enclose` are moved in. Those opened from anywhere else
+are copied in, and the folders they were in are left as they were.
 
 ## Sharing a group
 

@@ -93,15 +93,17 @@ describe("sortOpened", () => {
     })
   })
 
-  it("sets Enclose files apart, and opens a folder called as one as a folder", () => {
+  it("sets Enclose files and packages apart, and opens a folder only called as one as a folder", () => {
     write("Sound speaker.enclose", "x")
     write("Lamp.ENCLOSE", "x")
-    write("Packaged.enclose/model.py")
+    write("Packaged.enclose/enclose-file.json", "{}")
+    write("Called.enclose/model.py")
     const file = path.join(root, "Sound speaker.enclose")
     const shouting = path.join(root, "Lamp.ENCLOSE")
-    const dir = path.join(root, "Packaged.enclose")
-    const opened = sortOpened([file, shouting, dir])
-    expect(opened.enclosed).toEqual([file, shouting])
+    const packaged = path.join(root, "Packaged.enclose")
+    const dir = path.join(root, "Called.enclose")
+    const opened = sortOpened([file, shouting, packaged, dir])
+    expect(opened.enclosed).toEqual([file, shouting, packaged])
     expect(opened.folders).toEqual([dir])
     expect(opened.refused).toEqual([])
   })

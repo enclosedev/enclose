@@ -17,6 +17,10 @@ function on<Args extends unknown[]>(
 
 const api: CadApi = {
   platform: process.platform,
+  porting: {
+    state: () => ipcRenderer.invoke(CHANNEL.portingState),
+    onChange: (listener) => on(CHANNEL.portingChanged, listener),
+  },
   projects: {
     list: () => ipcRenderer.invoke(CHANNEL.projectsList),
     add: (kind) => ipcRenderer.invoke(CHANNEL.projectsAdd, kind),
@@ -41,7 +45,6 @@ const api: CadApi = {
       ipcRenderer.invoke(CHANNEL.projectsTrustSettings, id, trusted),
     reveal: (id) => ipcRenderer.invoke(CHANNEL.projectsReveal, id),
     locate: (id) => ipcRenderer.invoke(CHANNEL.projectsLocate, id),
-    export: (id) => ipcRenderer.invoke(CHANNEL.projectsExport, id),
     trustCode: (id, how) =>
       ipcRenderer.invoke(CHANNEL.projectsTrustCode, id, how),
     onChange: (listener) => on(CHANNEL.projectsChanged, listener),

@@ -190,15 +190,18 @@ try {
               "Enclose opens the projects and CAD files you have on your Desktop.",
             NSDownloadsFolderUsageDescription:
               "Enclose opens the projects and CAD files you have in Downloads.",
-            // An Enclose file (Sound speaker.enclose: a group of projects in one file,
-            // electron/enclose-file.ts) is a kind of file of the app's own: Finder says
-            // "Enclose Project" of one, and opens it with the app. With no picture of
-            // its own, macOS draws the app's icon on a page for it.
+            // An Enclose file (Sound speaker.enclose) is a kind of file of the app's own:
+            // Finder says "Enclose Project" of one, and opens it with the app. With no
+            // picture of its own, macOS draws the app's icon on a page for it. It is a
+            // package: a group's folder, its projects in it (electron/packages.ts),
+            // shown and sent as the one file; or the same packed into one, as a share
+            // page downloads it (electron/enclose-file.ts). Being a package, Finder
+            // keeps what is in it out of the way, but for Show Package Contents.
             UTExportedTypeDeclarations: [
               {
                 UTTypeIdentifier: "dev.enclose.project",
                 UTTypeDescription: "Enclose Project",
-                UTTypeConformsTo: ["public.data", "public.content"],
+                UTTypeConformsTo: ["com.apple.package", "public.content"],
                 UTTypeTagSpecification: {
                   "public.filename-extension": ["enclose"],
                   "public.mime-type": ["application/x-enclose-project"],
@@ -211,6 +214,7 @@ try {
                 CFBundleTypeRole: "Editor",
                 LSHandlerRank: "Owner",
                 LSItemContentTypes: ["dev.enclose.project"],
+                LSTypeIsPackage: true,
               },
             ],
           },

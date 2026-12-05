@@ -1122,8 +1122,24 @@ export type Update =
   | { state: "downloading"; version: string; fraction: number }
   | { state: "ready" | "restarting"; version: string }
 
+/**
+ * How far the app is with bringing the projects from before there were packages into
+ * them, as it opens: how many of their folders are in, of how many.
+ */
+export type Porting = { done: number; total: number }
+
 export type CadApi = {
   platform: string
+  /**
+   * The projects from before there were packages, being brought into them as the app
+   * opens: the window says so, and nothing else, until it is done.
+   */
+  porting: {
+    /** How far it is, or null where nothing is being brought in. */
+    state(): Promise<Porting | null>
+    /** Hear how far it is; null once it is done. */
+    onChange(listener: (porting: Porting | null) => void): () => void
+  }
   changes: {
     /** Take back what the latest turn did to a project's files. */
     undo(projectId: string): Promise<Undone>
@@ -1213,11 +1229,6 @@ export type CadApi = {
      */
     locate(id: string): Promise<string | null>
     reveal(id: string): Promise<void>
-    /**
-     * Save the project's group, every project of it, as one Enclose file, where the user
-     * picks. Whether it was saved.
-     */
-    export(id: string): Promise<boolean>
     /**
      * Trust the code of a project that came from an Enclose file (and of those that came
      * with it): at once ("now"), or once the user says yes to it ("ask"). Whether it is
@@ -1792,6 +1803,8 @@ export type CadApi = {
 }
 
 export const CHANNEL = {
+  portingState: "porting:state",
+  portingChanged: "porting:changed",
   projectsList: "projects:list",
   projectsAdd: "projects:add",
   projectsOpen: "projects:open",
@@ -1809,7 +1822,6 @@ export const CHANNEL = {
   projectsTrustSettings: "projects:trust-settings",
   projectsReveal: "projects:reveal",
   projectsLocate: "projects:locate",
-  projectsExport: "projects:export",
   projectsTrustCode: "projects:trust-code",
   projectsShow: "projects:show",
   projectsChanged: "projects:changed",

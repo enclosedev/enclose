@@ -16,7 +16,7 @@ Each thing counted is an event: its name, and a few words and numbers that say w
 |---|---|
 | `app opened` | |
 | `project added` | Whether it was new, an example, CAD files, a folder, an Enclose file or a share's link; which example; how many CAD files; for an Enclose file, how many projects it held; for a new one, whether it was started in a group already there |
-| `enclose file saved` | How many projects and files went in it, and how many megabytes it came to |
+| `projects ported` | As the app opened after it was updated, how many projects were put in Enclose files, and how many were left to try again |
 | `enclose file trusted` | That the code of projects opened from an Enclose file was trusted |
 | `group shared` | Whether it was done, failed, offline, out of room or taken down; whether it was an update; how many projects; how many megabytes; how long it took |
 | `share stopped` | Whether it had been taken down |

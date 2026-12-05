@@ -41,6 +41,7 @@ import {
   type ObjectRef,
   type PartNote,
   type PermissionAnswer,
+  type Porting,
   type Project,
   type Quote,
   type ReferenceSource,
@@ -131,10 +132,12 @@ import {
 } from "./imports"
 import { fetched, startFrom } from "./examples"
 import {
-  packGroup,
+  copyPackage,
   readEncloseFile,
+  readPackageIndex,
   relink,
   writeProjects,
+  type Written,
 } from "./enclose-file"
 import { ENCLOSE_ENDING, isEncloseFile } from "../shared/enclose-file-format"
 import { archived, archiveName, GuideServer } from "./guide-page"
@@ -260,6 +263,14 @@ const NEWER_EVERY_MS = 6 * 60 * 60 * 1000
 
 const ELSEWHERE = (CHECKOUT && process.env.ENCLOSE_USER_DATA) || null
 if (ELSEWHERE) app.setPath("userData", ELSEWHERE)
+/**
+ * Whether the projects from before there were packages are brought into them, and the
+ * folders the user opens where they are copied in (packages.ts). Not by a run from a
+ * checkout that keeps its state where the installed app does, unless asked
+ * (ENCLOSE_PORT=1): its projects are the user's own.
+ */
+const PORT =
+  app.isPackaged || ELSEWHERE !== null || process.env.ENCLOSE_PORT === "1"
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -756,6 +767,8 @@ const unturned = new Map<string, string>()
 function follow() {
   // (turns stopped for the app to be quit end with nothing to be turned to)
   if (leaving !== null) return
+  // (and a folder that waited for a turn to end can be moved now)
+  tidy()
   for (const [id, conversationId] of showing) {
     if (versions.on(id) === conversationId) continue
     if (unturned.get(id) === conversationId) continue
@@ -1134,6 +1147,113 @@ function followFolder(from: string, to: string) {
   )
 }
 
+/**
+ * Whether nothing is at work in a project's folder, nor about to be: no turn of an agent
+ * or job on a board, no build, no version being put in place or kept. Then its folder
+ * can be moved (see `tidy`).
+ */
+function atRest(id: string): boolean {
+  return !(
+    threads.working(id) ||
+    builds.has(id) ||
+    forPython.has(id) ||
+    versions.busy(id) ||
+    turning.has(id) ||
+    colouring.has(id)
+  )
+}
+
+/** whether the folders are being seen to, and whether they are to be again after */
+let tidying = false
+let tidyAgain = false
+/** when they are looked at again, where something waits for a project to be at rest */
+let tidyLater: NodeJS.Timeout | null = null
+
+/**
+ * See that each project's folder is in its group's package, called as its group is
+ * (projects.ts, `settle`): after a group is renamed, a project is put in another, or a
+ * folder is opened. Not while Enclose Cloud is backing up or restoring, or a group is
+ * being shared, which read the folders where they were; and only in groups at rest.
+ * What has to wait is looked at again in a while, and as each turn ends.
+ */
+function tidy() {
+  if (tidying) {
+    tidyAgain = true
+    return
+  }
+  if (tidyLater) clearTimeout(tidyLater)
+  tidyLater = null
+  const cloudBusy =
+    cloud && !["idle", "failed", "full"].includes(cloud.state.state)
+  if (cloudBusy || sharing?.state.working) {
+    tidyLater = setTimeout(tidy, TIDY_AGAIN_MS)
+    return
+  }
+  tidying = true
+  void projects
+    .settle(atRest, followFolder, { port: PORT })
+    .catch((error: unknown) => console.error("[packages]", error))
+    .finally(() => {
+      tidying = false
+      if (tidyAgain) {
+        tidyAgain = false
+        tidy()
+      } else if (projects.unsettled(PORT))
+        tidyLater = setTimeout(tidy, TIDY_AGAIN_MS)
+    })
+}
+
+/** How long the folders that had to wait are left before they are looked at again. */
+const TIDY_AGAIN_MS = 5000
+
+/** How far the projects from before there were packages are brought into them: null once they are. */
+let porting: Porting | null = null
+/** The least time the window says so: however quick it is, it can be read. */
+const PORTING_SHOWN_MS = 1500
+/** The most the window is waited for, to say so, before it is begun on all the same. */
+const PORTING_LOAD_MS = 10_000
+
+/**
+ * Bring the projects from before there were packages into them, as the app opens after
+ * it is updated (projects.ts, `settle`): before anything else is done with their folders.
+ * The window is opened for it, and says so, and nothing else, until it is done; it is
+ * then loaded afresh, as it would have been. What could not be brought in stays where it
+ * is, and is tried again the next time.
+ */
+async function port() {
+  const total = projects.toPort()
+  porting = { done: 0, total }
+  createWindow(null)
+  // (begun once the window says so, which a window still loading would not)
+  const window = win
+  if (window)
+    await new Promise<void>((resolve) => {
+      const go = () => resolve()
+      window.webContents.once("did-finish-load", go)
+      setTimeout(go, PORTING_LOAD_MS)
+    })
+  const started = Date.now()
+  try {
+    await projects.settle(() => true, followFolder, {
+      port: true,
+      step: (done) => {
+        porting = { done, total }
+        send(CHANNEL.portingChanged, porting)
+      },
+    })
+  } catch (error) {
+    console.error("[porting]", error)
+  }
+  const wait = PORTING_SHOWN_MS - (Date.now() - started)
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+  porting = null
+  const left = projects.toPort()
+  analytics?.record("projects ported", {
+    projects: total - left,
+    ...(left > 0 && { left }),
+  })
+}
+
 // --- opening what was made elsewhere --------------------------------------------------
 
 /** what stops the build of each project whose files are being made a model of */
@@ -1220,7 +1340,8 @@ function open(paths: string[]): {
   for (const dir of opened.folders) {
     const known = projects.knows(dir)
     if (!known) analytics?.record("project added", { from: "folder" })
-    id = projects.add(dir)
+    // (copied into a package of its own, where projects go: the folder is left as it is)
+    id = projects.add(dir, undefined, null, undefined, { copy: PORT })
     // its history kept from now on, unless it is a repository of somebody's own already
     if (!known) void backups.prepare(id, "Opened in Enclose")
   }
@@ -1246,28 +1367,42 @@ function open(paths: string[]): {
 }
 
 /**
- * Make an Enclose file's projects again, in a group of their own, where new projects go.
- * Each is a project made here, with its history kept from now on; nothing of it is run
- * (`received`): no build starts until the user asks for something. Returns the first.
+ * Make an Enclose file's projects again, in a group of their own, where new projects go:
+ * a file, or a package (packages.ts) sent as it is. Each is a project made here, with its
+ * history kept from now on; nothing of it is run (`received`): no build starts until the
+ * user asks for something. Returns the first. A package that is one of the user's own
+ * groups already is that group: its first project is returned, and nothing is made.
  */
 async function openEnclosed(
   file: string,
   from: "enclose file" | "share link" = "enclose file"
 ): Promise<string> {
-  const read = await readEncloseFile(file)
+  const ours = projects.atPackage(file)
+  if (ours) return ours
   const { projectsFolder } = settings.get()
-  const written = writeProjects(read, projectsFolder)
-  let group: string | null = null
+  let written: Written[]
+  let group: string | null
+  if (fs.statSync(file).isDirectory()) {
+    const index = readPackageIndex(file)
+    written = await copyPackage(file, projectsFolder)
+    group = index.group
+  } else {
+    const read = await readEncloseFile(file)
+    written = writeProjects(read, projectsFolder)
+    group = read.index.group
+  }
+  let into: string | null = null
   const ids = new Map<string, string>()
   for (const one of written) {
-    const id = projects.add(one.dir, { name: one.name, received: true }, group)
-    group ??= projects.groupOf(id)
+    // (each goes in the group's package, as it is added)
+    const id = projects.add(one.dir, { name: one.name, received: true }, into)
+    into ??= projects.groupOf(id)
     ids.set(one.was, id)
   }
-  if (group && read.index.group) projects.renameGroup(group, read.index.group)
+  if (into && group) projects.renameGroup(into, group)
   // the links between them, by the ids they have here: before their history begins
   relink(
-    written.map((one) => one.dir),
+    [...ids.values()].flatMap((id) => projects.get(id)?.path ?? []),
     ids
   )
   for (const id of ids.values())
@@ -1276,6 +1411,8 @@ async function openEnclosed(
     from,
     projects: written.length,
   })
+  // (its package called as the group is)
+  tidy()
   return ids.get(written[0].was)!
 }
 
@@ -1671,6 +1808,7 @@ async function openFor(paths: string[]): Promise<Project | null> {
 // --- wiring ---------------------------------------------------------------------------
 
 function wire() {
+  ipcMain.handle(CHANNEL.portingState, () => porting)
   protocol.handle(MODEL_SCHEME, async (request) => {
     const url = new URL(request.url)
     const from = servedFrom(url.hostname)
@@ -1829,9 +1967,24 @@ function wire() {
       // (the one thing that is asked of the disk: done first, each in turn, and where
       // one can't be, nothing more is: those already in the Trash are deleted, the rest
       // are as they were)
+      // A group deleted whole goes to the Trash as its package, as it is in the Finder:
+      // Sound speaker.enclose, and not its projects' folders one by one.
+      const whole = new Map<string, string>()
+      for (const group of new Set(here.map((one) => one.group))) {
+        const home = group && projects.packageOf(group)
+        const all = group ? projects.inGroup(group)?.projects : undefined
+        if (home && all?.every((id) => ids.includes(id))) whole.set(group, home)
+      }
+      for (const [group, home] of whole)
+        try {
+          await shell.trashItem(home)
+        } catch {
+          const name = projects.inGroup(group)?.name ?? "The group"
+          return `“${name}” couldn't be moved to the Trash, so it wasn't deleted.`
+        }
       const groups = new Set<string>()
       for (const one of here) {
-        if (!one.missing)
+        if (!one.missing && !(one.group && whole.has(one.group)))
           try {
             await shell.trashItem(one.path)
           } catch {
@@ -1840,6 +1993,8 @@ function wire() {
         forgetProject(one.id)
         if (one.group) groups.add(one.group)
       }
+      // (a package left with nothing in it is taken away)
+      tidy()
       const signedIn = account?.state.state === "in"
       const backup = signedIn && cloud ? await cloud.delete(ids) : null
       // each group's share page: published again without them, or taken down where
@@ -1865,7 +2020,11 @@ function wire() {
   )
   ipcMain.handle(CHANNEL.projectsShowInFolder, (_, id: unknown) => {
     const project = typeof id === "string" ? projects.get(id) : null
-    if (project) shell.showItemInFolder(project.path)
+    // (its group's package, where it is in one: what the Finder shows of it)
+    if (project)
+      shell.showItemInFolder(
+        (project.group && projects.packageOf(project.group)) || project.path
+      )
   })
   ipcMain.handle(CHANNEL.projectsHideGroup, (_, group: unknown) => {
     const listed = typeof group === "string" ? projects.inGroup(group) : null
@@ -1883,6 +2042,8 @@ function wire() {
     (_, group: string, name: string) => {
       projects.renameGroup(String(group), String(name))
       analytics?.record("project group renamed")
+      // (its package is called as it is now)
+      tidy()
     }
   )
   ipcMain.handle(
@@ -1892,6 +2053,8 @@ function wire() {
       analytics?.record("project moved", {
         into: group === null ? "new" : "group",
       })
+      // (its folder goes in the other group's package)
+      tidy()
     }
   )
   ipcMain.handle(CHANNEL.projectsRename, (_, id: string, name: string) => {
@@ -1903,6 +2066,8 @@ function wire() {
       versions.busy(String(id))
     )
     projects.rename(String(id), String(name), idle ? followFolder : undefined)
+    // (a group called as its project is, its package is too)
+    tidy()
   })
   ipcMain.handle(
     CHANNEL.projectsTrustSettings,
@@ -1979,58 +2144,6 @@ function wire() {
       return !projects.codeToTrust(which)
     }
   )
-  // A project's group, every project of it, saved as one Enclose file to send or keep.
-  ipcMain.handle(CHANNEL.projectsExport, async (_, id: unknown) => {
-    const listed = list()
-    const project = listed.find((one) => one.id === id)
-    if (!win || !project) return false
-    const together = listed.filter(
-      (one) => one.group.id === project.group.id && projects.get(one.id)
-    )
-    if (together.length === 0) return false
-    const group = project.group.name
-    const called = (group ?? project.name).replace(/[/\\:*?"<>|]+/g, " ").trim()
-    const picked = await dialog.showSaveDialog(win, {
-      title: "Save as Enclose file",
-      defaultPath: saving.offer(`${called || "Project"}${ENCLOSE_ENDING}`),
-      filters: [
-        { name: "Enclose files", extensions: [ENCLOSE_ENDING.slice(1)] },
-      ],
-    })
-    if (picked.canceled || !picked.filePath) return false
-    const to = picked.filePath.toLowerCase().endsWith(ENCLOSE_ENDING)
-      ? picked.filePath
-      : picked.filePath + ENCLOSE_ENDING
-    try {
-      const packed = await packGroup(
-        group,
-        together.map((one) => ({
-          id: one.id,
-          name: one.name,
-          path: projects.get(one.id)!.path,
-        })),
-        to
-      )
-      saving.savedIn(path.dirname(to))
-      analytics?.record("enclose file saved", {
-        projects: together.length,
-        files: packed.files,
-        megabytes: Math.round(packed.bytes / 1024 ** 2),
-      })
-      shell.showItemInFolder(to)
-      return true
-    } catch (error) {
-      console.error("[enclose file]", error)
-      if (!CAPTURE)
-        await dialog.showMessageBox(win, {
-          type: "info",
-          message: "The Enclose file could not be saved",
-          detail: error instanceof Error ? error.message : String(error),
-        })
-      return false
-    }
-  })
-
   ipcMain.handle(CHANNEL.modelRead, (_, id: string): ModelSource | null => {
     // while an agent is at work, the model as it has it written so far, where that is
     // newer than what it last built
@@ -3264,7 +3377,7 @@ if (!app.requestSingleInstanceLock()) {
     linked(url)
   })
 
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
     // Run from a checkout, the app in the Dock is Electron's own, and so is its icon:
     // it is given the app's mark on another colour, which tells it from the app that is
     // installed. An app made into a package has the icon in it, and macOS draws that one.
@@ -3320,7 +3433,8 @@ if (!app.requestSingleInstanceLock()) {
       path.join(data, "projects.json"),
       broadcast,
       (id, root, board) => previews.written(id, root, board),
-      { later: true }
+      // (each group's projects in a package of its own, where projects go)
+      { later: true, where: () => settings.get().projectsFolder }
     )
     // (one thing at a time in a project's folder, whichever of these it is)
     const locks = new Locks()
@@ -3398,7 +3512,6 @@ if (!app.requestSingleInstanceLock()) {
       linked(linkWaiting)
       linkWaiting = null
     }
-    void account.refresh()
     cloud = new CloudBackup({
       server: ACCOUNT_SERVER,
       token: () => account?.token ?? null,
@@ -3673,6 +3786,13 @@ if (!app.requestSingleInstanceLock()) {
       updates.start()
     }
 
+    // The projects from before there were packages are brought into them first, before
+    // anything reads their folders where they were: a backup to Enclose Cloud, which the
+    // account starts once it is heard from.
+    const ported = PORT && projects.toPort() > 0
+    if (ported) await port()
+    void account.refresh()
+
     const args = process.argv
       .slice(app.isPackaged ? 1 : 2)
       .filter((arg) => !arg.startsWith("-"))
@@ -3693,8 +3813,12 @@ if (!app.requestSingleInstanceLock()) {
       console.error("[open]", error)
     }
     // The window is opened before anything more is read: it loads meanwhile, and asks for
-    // the projects once it has, which is answered when all this is done.
-    createWindow(first)
+    // the projects once it has, which is answered when all this is done. (Opened to say
+    // the projects were being brought into packages, it is loaded afresh.)
+    if (ported && win && !win.isDestroyed()) {
+      win.webContents.reload()
+      if (first) showProject(first)
+    } else createWindow(first)
     unreadable(
       projects.aside &&
         `The list of your projects could not be read, so it starts empty: add their folders again. The file was moved aside as it was, to ${projects.aside}.`,
@@ -3702,6 +3826,8 @@ if (!app.requestSingleInstanceLock()) {
         `Your settings could not be read, so the defaults are in use. The file was moved aside as it was, to ${settings.aside}.`
     )
     projects.locateAll()
+    // (a package to be called as its group is now, or a folder opened meanwhile)
+    tidy()
 
     // Files that were still being made a model of when the app was last quit, or that
     // could not be: tried again, now that whatever was wanting may be there. Only in

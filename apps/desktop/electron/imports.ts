@@ -9,7 +9,7 @@ import path from "node:path"
 import readline from "node:readline"
 
 import type { BringingIn } from "../shared/api"
-import { isEncloseFile } from "../shared/enclose-file-format"
+import { INDEX_FILE, isEncloseFile } from "../shared/enclose-file-format"
 import { CONFIG_NAMES } from "../shared/manifest-format"
 import {
   findModel,
@@ -119,7 +119,14 @@ export function sortOpened(
       opened.refused.push(given)
       continue
     }
-    if (stat.isDirectory()) {
+    // (a group's package is an Enclose file, unpacked, where it says so: packages.ts)
+    if (
+      stat.isDirectory() &&
+      isEncloseFile(given) &&
+      fs.existsSync(path.join(given, INDEX_FILE))
+    )
+      opened.enclosed.push(given)
+    else if (stat.isDirectory()) {
       const files = known(given) || isProject(given) ? [] : cadFilesIn(given)
       if (files.length === 0) opened.folders.push(given)
       else
