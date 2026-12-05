@@ -32,6 +32,7 @@ import { useBoards } from "@/components/pcb/boards"
 import { BoardsPanel } from "@/components/pcb/boards-panel"
 import { ReferencePanel } from "@/components/reference-panel"
 import { Updates } from "@/components/updates"
+import { HiddenNotice } from "@/components/hidden-notice"
 import { Switch, Tools } from "@/components/tools"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -2084,10 +2085,11 @@ function Model({ project }: { project: Project }) {
       {/* at the foot of the view, in the middle: what the app has to tell, and what to
           do with the parts picked out together and with the scene the model is set in,
           over how far apart the parts are pulled. Each is a pill floating over the model;
-          newer versions of the app and of the agents, a folder's settings to trust, the code of what came from an Enclose file, and what was just done, are told
+          newer versions of the app and of the agents, what was just hidden from the sidebar, a folder's settings to trust, the code of what came from an Enclose file, and what was just done, are told
           with no model there as well */}
       <div className="pointer-events-none absolute inset-x-0 bottom-5 flex flex-col items-center gap-2.5">
         <Updates />
+        <HiddenNotice />
         <TrustSettings project={project} />
         <TrustCode project={project} />
         {loaded ? (
@@ -2168,7 +2170,16 @@ const nothing = () => {}
 
 /** The middle of the window: the open project's model, or what to do about not having one. */
 export function Viewport({ project }: { project: Project | null }) {
-  if (!project) return <Welcome />
+  if (!project)
+    return (
+      <>
+        <Welcome />
+        {/* (with nothing open, as once the last project is hidden, it is told here) */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-5 flex flex-col items-center">
+          <HiddenNotice />
+        </div>
+      </>
+    )
   // keyed by project, so one project's model never lingers under another's name
   return <Model key={project.id} project={project} />
 }

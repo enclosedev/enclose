@@ -222,6 +222,11 @@ export type Project = {
    * but taking it off the list, and nothing else here says anything of its folder.
    */
   missing?: boolean
+  /**
+   * Hidden from the sidebar by the user (and from all else the window does), kept as it
+   * is otherwise, and shown again from Settings, Account.
+   */
+  hidden?: true
   branch: string | null
   /** the model manifest found in the folder, relative to it; null if there is none yet */
   manifest: string | null
@@ -1098,7 +1103,6 @@ export type CloudProject = {
   name: string
   bytes: number | null
   here: boolean
-  on: boolean
 }
 
 /**
@@ -1169,11 +1173,6 @@ export type CadApi = {
     /** where on disk something dropped on the window is */
     pathOf(file: File): string
     /**
-     * Take the project off the list and forget its conversations, asking first if it has
-     * any. Its folder is kept, with everything in it.
-     */
-    remove(id: string): Promise<void>
-    /**
      * Call the project something else. It is the project that is renamed, in the app:
      * its folder is left as it is called.
      */
@@ -1185,6 +1184,22 @@ export type CadApi = {
     pin(group: string, pinned: boolean): Promise<void>
     /** Call a group of projects something else. */
     renameGroup(group: string, name: string): Promise<void>
+    /**
+     * Hide projects from the sidebar, or show them there again (`hidden` false): kept as
+     * they are otherwise (see Project["hidden"]).
+     */
+    hide(ids: string[], hidden?: boolean): Promise<void>
+    /** Hide all of a group's projects from the sidebar at once. */
+    hideGroup(group: string): Promise<void>
+    /**
+     * Delete projects for good (one, or a group's), on this computer or on Enclose Cloud
+     * alone: their folders to the Trash, all the app kept of them, their backups, and
+     * them from their group's share page (taken down where none is left). Asked about by
+     * the window first, not here. What went wrong, where something did.
+     */
+    delete(ids: string[]): Promise<string | null>
+    /** Show a project's folder in the folder it is in (Finder, on a Mac). */
+    showInFolder(id: string): Promise<void>
     /** Put a project in another group, or in a new one of its own (null). */
     move(id: string, group: string | null): Promise<void>
     /**
@@ -1192,6 +1207,11 @@ export type CadApi = {
      * own (see Project.settingsToTrust).
      */
     trustSettings(id: string, trusted: boolean): Promise<void>
+    /**
+     * Ask where a project's folder is now, where it was not found: the project goes on
+     * from the folder chosen. What went wrong, where something did.
+     */
+    locate(id: string): Promise<string | null>
     reveal(id: string): Promise<void>
     /**
      * Save the project's group, every project of it, as one Enclose file, where the user
@@ -1730,11 +1750,6 @@ export type CadApi = {
     stop(): Promise<void>
     /** the projects, here and on Enclose Cloud, as backed up or not: null where it can't say */
     projects(): Promise<CloudProject[] | null>
-    /**
-     * Back up all but these: those on Enclose Cloud are taken off it, and none of them
-     * backed up again. What went wrong, where something did.
-     */
-    choose(off: string[]): Promise<string | null>
     /** show a file left out for being too big, in its folder */
     reveal(path: string): Promise<void>
     /** bring these projects back from Enclose Cloud, onto this computer */
@@ -1783,13 +1798,17 @@ export const CHANNEL = {
   projectsCreate: "projects:create",
   projectsExample: "projects:example",
   projectsExampleProgress: "projects:example-progress",
-  projectsRemove: "projects:remove",
   projectsRename: "projects:rename",
   projectsPin: "projects:pin",
   projectsRenameGroup: "projects:rename-group",
+  projectsHide: "projects:hide",
+  projectsHideGroup: "projects:hide-group",
+  projectsDelete: "projects:delete",
+  projectsShowInFolder: "projects:show-in-folder",
   projectsMove: "projects:move",
   projectsTrustSettings: "projects:trust-settings",
   projectsReveal: "projects:reveal",
+  projectsLocate: "projects:locate",
   projectsExport: "projects:export",
   projectsTrustCode: "projects:trust-code",
   projectsShow: "projects:show",
@@ -1898,7 +1917,6 @@ export const CHANNEL = {
   cloudBackUp: "cloud:back-up",
   cloudStop: "cloud:stop",
   cloudProjects: "cloud:projects",
-  cloudChoose: "cloud:choose",
   cloudReveal: "cloud:reveal",
   cloudRestore: "cloud:restore",
   cloudChanged: "cloud:changed",

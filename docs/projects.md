@@ -30,7 +30,8 @@ project is given, by you or by its model, becomes the group's too, and after tha
 are renamed on their own. A project the agent starts from a conversation goes in the
 group of the project it was started from.
 
-- **Rename** a group by clicking its name, over its cards.
+- **Rename** a group by clicking its name, over its cards. The same box has **Hide
+  group**, which hides all of its projects from the sidebar at once.
 - The **+** beside it starts a new project in that group.
 - The **pin** beside that pins the whole group to the top of the list. Pinned groups are
   listed in the order they were pinned, the one pinned last at the top; pressed again, the
@@ -81,19 +82,33 @@ exporter in again, takes out the colours that now go against the app's (green on
 anything that is not a board), builds the model again and checks it. Nothing else about
 the model is changed. See [How a model is drawn](view.md#colours).
 
-## Removing a project
+## Hiding and deleting a project
 
-The × on a card removes the project from the app. Its folder stays, with everything in
-it, but what was said about it is forgotten, which the app asks about first: open the
-folder again and it is a new project. The one folder it clears away is one that came to
-nothing, which the app made and nothing was put in.
+The crossed-out eye on a card, or **Hide project** in its right-click menu, hides the
+project from the sidebar. Nothing else about it changes: its folder, its conversations
+and versions, its backup and its group's share page all stay as they were, and it goes
+on being backed up. Show it again from **Settings, Account, Projects**, with the eye
+beside it (or beside its group, for all of the group), or by opening its folder again.
+The folder beside the eye shows the project's folder in Finder. Each time something is
+hidden, a note at the foot of the view says where to show it again, with **Undo**; it goes
+by itself after a few seconds.
+
+To be rid of a project for good, press the bin beside it in **Settings, Account,
+Projects** (or beside its group's name, for all of the group). The box that opens lists what goes, each with a box to tick, and
+**Delete project** works only once every one is ticked: its folder is moved to the
+Trash, its conversations and the secrets kept for its firmware are deleted, its backup
+is deleted from Enclose Cloud, and it is taken off its group's share page (published
+again without it), or the page is taken down where it was the last of the group. A
+project on Enclose Cloud that is not on this computer can be deleted from there the same
+way.
 
 A project whose folder is not where it was, on a drive that is not plugged in say, or
 moved or deleted, stays on the list, dimmed, after the others, and says **Folder not
-found**; where it was is on the pointer. Nothing can be done in it but removing it,
-with its ×. Its conversations and all else the app kept of it are kept as they were:
-put the folder back where it was, or open it again from there, and it is the same
-project, with them. The app looks again each time its window is turned to.
+found · Locate…**; where it was is on the pointer. Click it to say where the folder is
+now, and the project goes on from there. Its conversations and all else the app kept of
+it are kept as they were: put the folder back where it was, or open it again from
+there, and it is the same project, with them. The app looks again each time its window
+is turned to. Its eye hides it like any other.
 
 ## History and backup
 

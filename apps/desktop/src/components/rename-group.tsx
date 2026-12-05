@@ -1,30 +1,39 @@
-// What a group of projects goes by, written over: see sidebar.tsx.
+// What a group of projects goes by, written over; or the group hidden from the sidebar:
+// see sidebar.tsx.
 import * as React from "react"
 import { Dialog } from "@base-ui/react/dialog"
+import { EyeOffIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { useStore } from "@/lib/store"
 
 /** The most letters a group's name can have: as many as a project's. */
 const LONGEST = 80
 
 /**
  * A group of projects called something else, asked from its heading in the list: what
- * is written is its name, however the user likes, whatever its projects are called.
+ * is written is its name, however the user likes, whatever its projects are called. Or
+ * the group hidden from the sidebar, all its projects at once: nothing of them is lost,
+ * and they are shown again from Settings, Account, so it is not asked about first.
  */
-export function RenameGroup({
-  name,
-  onNamed,
-  onCancel,
+export function GroupDialog({
+  group,
+  onClose,
 }: {
-  /** what it goes by now */
-  name: string
-  onNamed: (name: string) => void
-  onCancel: () => void
+  group: {
+    id: string
+    /** what it goes by now */
+    name: string
+    /** what it has been called by the user, if anything: null for the stand-in */
+    named: string | null
+  }
+  onClose: () => void
 }) {
-  const [written, setWritten] = React.useState(name)
+  const hideGroup = useStore((state) => state.hideGroup)
+  const [written, setWritten] = React.useState(group.name)
   const said = written.replace(/\s+/g, " ").trim()
   return (
-    <Dialog.Root open onOpenChange={(open) => !open && onCancel()}>
+    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/40 duration-150 dark:bg-black/60 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
         <Dialog.Popup
@@ -44,7 +53,11 @@ export function RenameGroup({
             className="flex flex-col gap-4"
             onSubmit={(event) => {
               event.preventDefault()
-              if (said) onNamed(said.slice(0, LONGEST))
+              if (!said) return
+              const named = said.slice(0, LONGEST)
+              onClose()
+              if (named !== group.named)
+                void window.cad.projects.renameGroup(group.id, named)
             }}
           >
             <input
@@ -58,7 +71,19 @@ export function RenameGroup({
               onFocus={(event) => event.target.select()}
               className="h-10 w-full rounded-4xl border border-input bg-input/30 px-4 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
             />
-            <div className="flex justify-end gap-2">
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                className="mr-auto text-muted-foreground"
+                onClick={() => {
+                  onClose()
+                  void hideGroup(group.id)
+                }}
+              >
+                <EyeOffIcon data-icon="inline-start" />
+                Hide group
+              </Button>
               <Dialog.Close render={<Button variant="ghost" />}>
                 Cancel
               </Dialog.Close>

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
 
 import type { CloudState } from "../shared/api"
 import type { Git } from "./backup"
@@ -135,7 +135,6 @@ function backup(
   const recorded: Record<string, unknown>[] = []
   let done = 0
   let clock = 0
-  let off: string[] = []
   const restoreInto = fs.mkdtempSync(
     path.join(os.tmpdir(), "enclose-restored-")
   )
@@ -152,8 +151,6 @@ function backup(
     get: site.get,
     onChange: (state) => states.push(state),
     done: () => done++,
-    notBackedUp: () => off,
-    setNotBackedUp: (ids) => (off = ids),
     online: () => online,
     reveal: (file) => revealed.push(file),
     makeFolder: (name) => {
@@ -172,7 +169,6 @@ function backup(
     states,
     recorded,
     done: () => done,
-    off: () => off,
     goOffline: () => (online = false),
     added,
     restoreInto,
@@ -428,56 +424,30 @@ describe("backing up on Enclose Cloud", () => {
     cloud.stop()
   })
 
-  it("lists the projects, here and on Enclose Cloud, and takes those turned off off it", async () => {
+  it("lists the projects, here and on Enclose Cloud, and deletes one's backup from it", async () => {
     const a = project({ "a.txt": "a" })
     const b = project({ "b.txt": "b" })
     const site = server()
-    const { cloud, off } = backup(
-      [
-        { id: "a", name: "A", path: a },
-        { id: "b", name: "B", path: b },
-      ],
-      site
-    )
+    const here = [
+      { id: "a", name: "A", path: a },
+      { id: "b", name: "B", path: b },
+    ]
+    const { cloud } = backup(here, site)
     await cloud.backUp()
     expect(await cloud.projects()).toEqual([
-      { id: "a", name: "A", bytes: 10, here: true, on: true },
-      { id: "b", name: "B", bytes: 10, here: true, on: true },
+      { id: "a", name: "A", bytes: 10, here: true },
+      { id: "b", name: "B", bytes: 10, here: true },
     ])
-    expect(await cloud.choose(["a"])).toBeNull()
+    // deleted here, then from Enclose Cloud
+    here.splice(0, 1)
+    expect(await cloud.delete(["a"])).toBeNull()
     expect(site.removed).toEqual(["a"])
-    expect(off()).toEqual(["a"])
-    // and is not backed up again
+    // and not backed up again
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(site.snapshots.at(-1)?.project.id).toBe("b")
-    expect((await cloud.projects())?.find((one) => one.id === "a")).toEqual({
-      id: "a",
-      name: "A",
-      bytes: null,
-      here: true,
-      on: false,
-    })
-  })
-
-  it("backs a project turned back on up, though a backup was under way", async () => {
-    const a = project({ "a.txt": "a" })
-    const b = project({ "b.txt": "b" })
-    const site = server()
-    const { cloud } = backup(
-      [
-        { id: "a", name: "A", path: a },
-        { id: "b", name: "B", path: b },
-      ],
-      site
-    )
-    ;(cloud as unknown as { deps: CloudDeps }).deps.setNotBackedUp(["b"])
-    const going = cloud.backUp()
-    // turned back on while that one is at it
-    expect(await cloud.choose([])).toBeNull()
-    await going
-    await vi.waitFor(() =>
-      expect(site.snapshots.map((sent) => sent.project.id)).toContain("b")
-    )
+    expect(await cloud.projects()).toEqual([
+      { id: "b", name: "B", bytes: 10, here: true },
+    ])
   })
 
   it("waits for a connection, and goes on by itself", async () => {
@@ -630,15 +600,5 @@ describe("backing up on Enclose Cloud", () => {
       false
     )
     expect(fs.readdirSync(other.restoreInto)).toEqual([])
-  })
-
-  it("backs a project brought back up again, though it was turned off before", async () => {
-    const dir = project({ "model.py": "x" })
-    const site = server()
-    await backup([{ id: "p1", name: "Stool", path: dir }], site).cloud.backUp()
-    const other = backup([], site)
-    ;(other.cloud as unknown as { deps: CloudDeps }).deps.setNotBackedUp(["p1"])
-    await other.cloud.restore(["p1"])
-    expect(other.off()).toEqual([])
   })
 })

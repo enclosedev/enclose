@@ -1779,53 +1779,101 @@ function wire() {
     }
     return list().find((p) => p.id === id) ?? null
   })
-  ipcMain.handle(CHANNEL.projectsRemove, async (_, id: string) => {
-    // (one whose folder is not there can be taken off the list as well)
-    const project = projects.listed(String(id))
-    if (!project) return
-    // What has been said about it goes with it, and cannot be had back: that is asked
-    // about first. (A run with nobody at it has nobody to ask.)
-    // (and so are the secrets kept for its firmware, which the folder never had)
-    const said = threads.count(project.id)
-    const kept = secrets.list(project.id).length
-    if ((said > 0 || kept > 0) && win && !CAPTURE) {
-      const { name } = project
-      const gone = [
-        ...(said > 0
-          ? [said === 1 ? "its conversation" : `its ${said} conversations`]
-          : []),
-        ...(kept > 0
-          ? [
-              kept === 1
-                ? "the secret kept for its firmware"
-                : `the ${kept} secrets kept for its firmware`,
-            ]
-          : []),
-      ].join(" and ")
-      const { response } = await dialog.showMessageBox(win, {
-        type: "warning",
-        message: `Remove “${name}” from Enclose?`,
-        detail: `${gone[0].toUpperCase()}${gone.slice(1)} will be forgotten${
-          kept > 0 ? " (boards keep what was sent to them)" : ""
-        }. The folder stays where it is, with everything in it.`,
-        buttons: ["Remove", "Cancel"],
-        defaultId: 0,
-        cancelId: 1,
+  /** A project taken off the list, with everything the app kept about it. */
+  const forgetProject = (id: string) => {
+    threads.forget(id)
+    changes.forget(id)
+    showing.delete(id)
+    unturned.delete(id)
+    versions.forget(id)
+    pictures.forget(id)
+    inspiration.forget(id)
+    secrets.forget(id)
+    builds.get(id)?.()
+    builds.delete(id)
+    projects.remove(id)
+  }
+  // Hidden from the sidebar, or shown there again: nothing else of them changes (their
+  // folders, conversations, backups and share pages stay as they are).
+  ipcMain.handle(CHANNEL.projectsHide, (_, ids: unknown, hidden: unknown) => {
+    const which = Array.isArray(ids)
+      ? ids.filter((id): id is string => typeof id === "string")
+      : []
+    if (projects.hide(which, hidden !== false))
+      analytics?.record(hidden === false ? "project shown" : "project hidden", {
+        projects: which.length,
       })
-      if (response !== 0) return
+  })
+  // Deleted for good, all of it (asked about in the window first, each thing that goes
+  // ticked off: see delete-project.tsx): its folder to the Trash, what the app kept of
+  // it, its backup on Enclose Cloud, and it from its group's share page (published
+  // again without it, or taken down where it was the last). One on Enclose Cloud alone
+  // has only its backup. What went wrong, where something did.
+  ipcMain.handle(
+    CHANNEL.projectsDelete,
+    async (_, given: unknown): Promise<string | null> => {
+      const ids = Array.isArray(given)
+        ? [
+            ...new Set(
+              given.filter((id): id is string => typeof id === "string")
+            ),
+          ]
+        : []
+      if (ids.length === 0) return null
+      const here = ids.flatMap((id) => {
+        const listed = projects.listed(id)
+        return listed ? [{ ...listed, group: projects.groupOf(id) }] : []
+      })
+      if (here.some((one) => threads.working(one.id)))
+        return "An agent is at work in it. Stop it first, then delete it."
+      // (the one thing that is asked of the disk: done first, each in turn, and where
+      // one can't be, nothing more is: those already in the Trash are deleted, the rest
+      // are as they were)
+      const groups = new Set<string>()
+      for (const one of here) {
+        if (!one.missing)
+          try {
+            await shell.trashItem(one.path)
+          } catch {
+            return `The folder of “${one.name}” couldn't be moved to the Trash, so it wasn't deleted.`
+          }
+        forgetProject(one.id)
+        if (one.group) groups.add(one.group)
+      }
+      const signedIn = account?.state.state === "in"
+      const backup = signedIn && cloud ? await cloud.delete(ids) : null
+      // each group's share page: published again without them, or taken down where
+      // none of the group is left
+      let share: string | null = null
+      let shared = false
+      for (const group of groups) {
+        if (!sharing?.state.shares[group]) continue
+        shared = true
+        if (projects.inGroup(group)) void sharing.publish(group)
+        else share = (await sharing.stop(group)) ?? share
+      }
+      analytics?.record("project deleted", {
+        projects: ids.length,
+        here: here.length,
+        shared,
+      })
+      if (backup)
+        return `The backup couldn't be deleted from Enclose Cloud: ${backup} It's listed under Not on this computer, to try again.`
+      if (share) return `The share page couldn't be taken down: ${share}`
+      return null
     }
-    threads.forget(project.id)
-    changes.forget(project.id)
-    showing.delete(project.id)
-    unturned.delete(project.id)
-    versions.forget(project.id)
-    pictures.forget(project.id)
-    inspiration.forget(project.id)
-    secrets.forget(project.id)
-    builds.get(project.id)?.()
-    builds.delete(project.id)
-    projects.remove(project.id)
-    analytics?.record("project removed")
+  )
+  ipcMain.handle(CHANNEL.projectsShowInFolder, (_, id: unknown) => {
+    const project = typeof id === "string" ? projects.get(id) : null
+    if (project) shell.showItemInFolder(project.path)
+  })
+  ipcMain.handle(CHANNEL.projectsHideGroup, (_, group: unknown) => {
+    const listed = typeof group === "string" ? projects.inGroup(group) : null
+    if (!listed) return
+    // (those whose folders were not found have cards of their own, and stay)
+    const hiding = listed.projects.filter((id) => !projects.listed(id)?.missing)
+    if (projects.hide(hiding, true))
+      analytics?.record("project group hidden", { projects: hiding.length })
   })
   ipcMain.handle(CHANNEL.projectsPin, (_, group: string, pinned: boolean) =>
     projects.pin(String(group), pinned === true)
@@ -1889,11 +1937,6 @@ function wire() {
   ipcMain.handle(CHANNEL.cloudBackUp, () => cloud!.backUp())
   ipcMain.handle(CHANNEL.cloudStop, () => cloud!.stop())
   ipcMain.handle(CHANNEL.cloudProjects, () => cloud!.projects())
-  ipcMain.handle(CHANNEL.cloudChoose, (_, off: unknown) =>
-    cloud!.choose(
-      Array.isArray(off) ? off.filter((id) => typeof id === "string") : []
-    )
-  )
   ipcMain.handle(CHANNEL.cloudReveal, (_, file: unknown) =>
     cloud!.reveal(String(file))
   )
@@ -1902,6 +1945,27 @@ function wire() {
       Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : []
     )
   )
+  ipcMain.handle(CHANNEL.projectsLocate, async (_, id: unknown) => {
+    // (a project whose folder was not found: the user points to where it is now)
+    const project = typeof id === "string" ? projects.listed(id) : null
+    if (!project?.missing || !win) return null
+    const picked = await dialog.showOpenDialog(win, {
+      title: `Where is “${project.name}”?`,
+      buttonLabel: "Choose",
+      defaultPath: path.dirname(project.path),
+      properties: ["openDirectory"],
+    })
+    if (picked.canceled || !picked.filePaths[0]) return null
+    const done = projects.relocate(
+      project.id,
+      picked.filePaths[0],
+      followFolder
+    )
+    if (done === "done") analytics?.record("project located")
+    return done === "taken"
+      ? "That folder is another project on the list already."
+      : null
+  })
   ipcMain.handle(CHANNEL.projectsReveal, (_, id: string) => {
     const project = projects.get(id)
     if (project) void shell.openPath(project.path)
@@ -3346,8 +3410,6 @@ if (!app.requestSingleInstanceLock()) {
       get: toEnclose,
       onChange: (state) => send(CHANNEL.cloudChanged, state),
       done: () => void account?.refresh(),
-      notBackedUp: () => settings.notBackedUp(ACCOUNT_SERVER),
-      setNotBackedUp: (ids) => settings.setNotBackedUp(ACCOUNT_SERVER, ids),
       online: () => net.isOnline(),
       reveal: (file) => shell.showItemInFolder(file),
       makeFolder: (name) =>

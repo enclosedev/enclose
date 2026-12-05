@@ -2,27 +2,22 @@ import * as React from "react"
 import { Dialog } from "@base-ui/react/dialog"
 import { Lock } from "lucide-react"
 
-import type {
-  AccountState,
-  CloudProject,
-  CloudState,
-  TooBig,
-} from "@shared/api"
+import type { AccountState, CloudState, TooBig } from "@shared/api"
 import { Logo, Mark } from "@/components/mark"
 import { Group, Row } from "@/components/setting"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { Switch } from "@/components/ui/switch"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { YourProjects } from "@/components/your-projects"
 import { useStore } from "@/lib/store"
 
 /** The dialogs over the settings: Esc puts them away, and not the settings under them. */
 export const ACCOUNT_DIALOGS =
-  '[data-slot="sign-in"], [data-slot="delete-account"]'
+  '[data-slot="sign-in"], [data-slot="delete-account"], [data-slot="delete-project"]'
 
 /** So many bytes, as a person reads them: "0 B", "340 MB", "1.2 GB". */
 export function sizeOf(bytes: number): string {
@@ -71,6 +66,8 @@ export function AccountPage() {
           </a>
         </p>
       )}
+      {/* (signed in, they are listed with the account's files, over deleting it) */}
+      {account.state !== "in" && <YourProjects />}
       <SignIn account={account} />
     </>
   )
@@ -147,6 +144,7 @@ function SignedIn({
         </Button>
       </div>
       <YourFiles account={account} />
+      <YourProjects />
       <Group>
         <Row
           title="Delete account"
@@ -280,23 +278,6 @@ function YourFiles({
           backedUp={backedUp}
           known={backup !== null}
         />
-        {backedUp && cloud.state === "idle" && (
-          <NotHere at={backup?.at ?? null} />
-        )}
-        {cloud.state === "full" ? (
-          <Projects
-            title="Free up room"
-            detail="Remove projects you don't need from Enclose Cloud."
-          />
-        ) : (
-          backedUp &&
-          cloud.state === "idle" && (
-            <Projects
-              title="Projects"
-              detail="Choose which projects are backed up."
-            />
-          )
-        )}
         {cloud.state === "idle" && cloud.tooBig.length > 0 && (
           <TooBigFiles files={cloud.tooBig} />
         )}
@@ -388,7 +369,7 @@ function FilesRow({
       return (
         <Row
           title="Not enough room"
-          detail={`${sizeOf(Math.max(0, cloud.used + cloud.needed - cloud.limit))} over your ${sizeOf(cloud.limit)}.`}
+          detail={`${sizeOf(Math.max(0, cloud.used + cloud.needed - cloud.limit))} over your ${sizeOf(cloud.limit)}. Delete projects you don't need, below.`}
           balance
         >
           <div className="flex items-center gap-4">
@@ -452,69 +433,6 @@ function FilesRow({
   )
 }
 
-/**
- * The projects on Enclose Cloud that are not on this computer (as on a new one, signed in
- * to the account): each brought back here at a click, into a folder of its own where new
- * projects go. Asked of Enclose Cloud again each time it has been backed up to.
- */
-function NotHere({ at }: { at: number | null }) {
-  const [projects, setProjects] = React.useState<CloudProject[] | null>(null)
-  React.useEffect(() => {
-    let live = true
-    void window.cad.cloud.projects().then((listed) => {
-      if (live) setProjects(listed?.filter((one) => !one.here) ?? null)
-    })
-    return () => {
-      live = false
-    }
-  }, [at])
-  if (!projects?.length) return null
-  const restore = (ids: string[]) => void window.cad.cloud.restore(ids)
-  return (
-    <div className="flex flex-col gap-3 px-4 py-4">
-      <div className="flex items-center justify-between gap-6">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-sm font-medium">Not on this computer</span>
-          <span className="text-sm text-balance text-muted-foreground">
-            Download your projects from Enclose Cloud to work on them here.
-          </span>
-        </div>
-        {projects.length > 1 && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => restore(projects.map((one) => one.id))}
-          >
-            Download all
-          </Button>
-        )}
-      </div>
-      <ul className="flex flex-col gap-1">
-        {projects.map((project) => (
-          <li
-            key={project.id}
-            className="flex items-center justify-between gap-4 rounded-xl bg-muted/40 py-2 pr-2 pl-3"
-          >
-            <span className="flex min-w-0 flex-col">
-              <span className="truncate text-sm">{project.name}</span>
-              <span className="truncate text-xs text-muted-foreground">
-                {project.bytes !== null ? sizeOf(project.bytes) : ""}
-              </span>
-            </span>
-            <Button
-              variant="ghost"
-              size="xs"
-              onClick={() => restore([project.id])}
-            >
-              Download
-            </Button>
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
-}
-
 /** How many files too big are listed before "Show all". */
 const FIRST = 5
 
@@ -565,130 +483,6 @@ function TooBigFiles({ files }: { files: TooBig[] }) {
         </Button>
       )}
     </div>
-  )
-}
-
-/**
- * Which projects are backed up: listed in place, at "Choose projects", each with a switch.
- * Turned off, one is removed from Enclose Cloud and not backed up again, once that is
- * saved; turned on, it is backed up again (as far as the account has room for it).
- */
-function Projects({ title, detail }: { title: string; detail: string }) {
-  const [open, setOpen] = React.useState(false)
-  return (
-    <div className="flex flex-col gap-3 px-4 py-4">
-      <div className="flex items-center justify-between gap-6">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-sm font-medium">{title}</span>
-          <span className="text-sm text-balance text-muted-foreground">
-            {open
-              ? "Turned off, a project is removed from Enclose Cloud and not backed up again. It stays on this computer."
-              : detail}
-          </span>
-        </div>
-        {!open && (
-          <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-            Choose projects
-          </Button>
-        )}
-      </div>
-      {open && <ProjectChoices onDone={() => setOpen(false)} />}
-    </div>
-  )
-}
-
-function ProjectChoices({ onDone }: { onDone: () => void }) {
-  const [projects, setProjects] = React.useState<CloudProject[] | null>(null)
-  const [failed, setFailed] = React.useState(false)
-  const [off, setOff] = React.useState<Set<string>>(new Set())
-  const [busy, setBusy] = React.useState(false)
-  const [trouble, setTrouble] = React.useState<string | null>(null)
-
-  React.useEffect(() => {
-    let live = true
-    void window.cad.cloud.projects().then((listed) => {
-      if (!live) return
-      if (!listed) return setFailed(true)
-      setProjects(listed)
-      setOff(new Set(listed.filter((one) => !one.on).map((one) => one.id)))
-    })
-    return () => {
-      live = false
-    }
-  }, [])
-
-  const save = async () => {
-    setBusy(true)
-    const why = await window.cad.cloud.choose([...off])
-    setBusy(false)
-    if (why) setTrouble(why)
-    else onDone()
-  }
-
-  if (failed)
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        Couldn't reach Enclose Cloud. Try again in a moment.
-      </p>
-    )
-  if (!projects) return <Spinner className="size-4 text-muted-foreground" />
-  const changed = projects.some((one) => off.has(one.id) === one.on)
-  const freed = projects
-    .filter((one) => off.has(one.id) && one.on && one.bytes !== null)
-    .reduce((sum, one) => sum + (one.bytes ?? 0), 0)
-  return (
-    <>
-      <ul className="flex flex-col gap-1">
-        {projects.map((project) => {
-          const on = !off.has(project.id)
-          return (
-            <li key={project.id}>
-              <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl bg-muted/40 py-2.5 pr-4 pl-3">
-                <span className="flex min-w-0 flex-col">
-                  <span className="truncate text-sm">{project.name}</span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {project.bytes !== null
-                      ? sizeOf(project.bytes)
-                      : "Not backed up"}
-                    {!project.here && " · Not on this computer"}
-                  </span>
-                </span>
-                <Switch
-                  checked={on}
-                  // (one on Enclose Cloud alone can be taken off it, but not put back)
-                  disabled={busy || (!project.here && !on)}
-                  onCheckedChange={(checked) => {
-                    const next = new Set(off)
-                    if (checked) next.delete(project.id)
-                    else next.add(project.id)
-                    setOff(next)
-                  }}
-                />
-              </label>
-            </li>
-          )
-        })}
-      </ul>
-      {trouble && (
-        <p role="alert" className="text-sm text-destructive">
-          {trouble}
-        </p>
-      )}
-      <div className="flex items-center justify-end gap-2">
-        <Button variant="ghost" size="sm" disabled={busy} onClick={onDone}>
-          Cancel
-        </Button>
-        {/* (nothing is taken off Enclose Cloud before this) */}
-        <Button
-          size="sm"
-          disabled={busy || !changed}
-          onClick={() => void save()}
-        >
-          {busy && <Spinner data-icon="inline-start" />}
-          {freed > 0 ? `Save and free ${sizeOf(freed)}` : "Save"}
-        </Button>
-      </div>
-    </>
   )
 }
 

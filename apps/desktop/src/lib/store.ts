@@ -17,6 +17,7 @@ import { callingOn, notCalledOn } from "@/lib/mentions"
 import { connectInspiration } from "@/lib/inspiration"
 import { fitted } from "@/lib/pictures"
 import { keptAsWas } from "@/lib/same"
+import { noteHidden } from "@/lib/hidden-notice"
 import { usePreferences } from "@/lib/preferences"
 import { flashKey, useFlashing } from "@/lib/flashing"
 import { cueOf, play } from "@/lib/sounds"
@@ -50,6 +51,7 @@ import type { PartMaterial } from "@shared/materials"
 import { MOST_AT_ONCE, PICTURE_TYPES, withoutMark } from "@shared/pictures"
 
 import {
+  NEW_GROUP,
   COMPACT,
   EFFORTS,
   PROVIDERS,
@@ -680,6 +682,8 @@ type State = {
    * list, and in nothing else the window does, until their folders are back.
    */
   missing: Project[]
+  /** The projects hidden from the sidebar (see Project["hidden"]), shown again from Settings. */
+  hidden: Project[]
   activeId: string | null
   /**
    * The examples a project is being made of, by example: how many bytes of each have
@@ -933,7 +937,10 @@ type State = {
   createProject(group?: string): Promise<void>
   /** Make a project of one of the app's examples, fetching it first, and open it. */
   startExample(id: string): Promise<void>
-  removeProject(id: string): Promise<void>
+  /** Hide a project from the sidebar: kept as it is otherwise (Project["hidden"]). */
+  hideProject(id: string): Promise<void>
+  /** Hide all of a group's projects from the sidebar. */
+  hideGroup(group: string): Promise<void>
   setView(patch: Partial<View>): void
   /**
    * Cut the model open: the way it was last left cut, where that still `fits`; or, if it
@@ -1433,6 +1440,7 @@ export const useStore = create<State>()((set, get) => ({
   ready: false,
   projects: [],
   missing: [],
+  hidden: [],
   activeId: null,
   starting: {},
   items: {},
@@ -1573,8 +1581,22 @@ export const useStore = create<State>()((set, get) => ({
     if (project) get().activate(project.id)
   },
 
-  async removeProject(id) {
-    await window.cad.projects.remove(id)
+  hideProject(id) {
+    const project = get().projects.find((one) => one.id === id)
+    if (project) noteHidden({ name: project.name, ids: [id], group: false })
+    return window.cad.projects.hide([id])
+  },
+
+  hideGroup(group) {
+    // (as the main process has it: those whose folders were not found stay)
+    const hiding = get().projects.filter((one) => one.group.id === group)
+    if (hiding.length)
+      noteHidden({
+        name: hiding[0].group.name ?? NEW_GROUP,
+        ids: hiding.map((one) => one.id),
+        group: true,
+      })
+    return window.cad.projects.hideGroup(group)
   },
 
   setView(patch) {
@@ -2824,11 +2846,12 @@ function reconcile(listed: Project[]) {
   // that has not changed is not drawn again)
   const projects = keptAsWas(
     before,
-    listed.filter((p) => !p.missing)
+    listed.filter((p) => !p.missing && !p.hidden)
   )
   useStore.setState({
     projects,
-    missing: listed.filter((p) => p.missing),
+    missing: listed.filter((p) => p.missing && !p.hidden),
+    hidden: listed.filter((p) => p.hidden),
     cuts: kept,
     ...coloursOf(colours, materials, projects),
   })
