@@ -134,9 +134,13 @@ const say = (text) => { $("trouble").textContent = text || "" }
 const back = location.pathname === "/sign-in/done"
 // where the app listens for the sign-in, on this machine: its port, where it said one
 const port = /^\\d{4,5}$/.test(asked.get("loopback") || "") && Number(asked.get("loopback")) <= 65535 ? asked.get("loopback") : null
+// signing in on the site itself, from a shared project's page, and back to it: the
+// browser is signed in then, and nothing is handed to the app
+const then = /^\\/p\\/[a-z0-9]{12}$/.test(asked.get("then") || "") ? asked.get("then") : null
+const query = then ? "" : "?" + pass.toString()
 let email = ""
 
-const lost = !back && (pass.get("client_id") !== ${JSON.stringify(CLIENT_ID)} || !pass.get("state") || !pass.get("code_challenge"))
+const lost = !back && !then && (pass.get("client_id") !== ${JSON.stringify(CLIENT_ID)} || !pass.get("state") || !pass.get("code_challenge"))
 if (lost) show("lost-step")
 
 // Turnstile's token, that this is a person: one for each code asked for
@@ -241,6 +245,10 @@ async function alreadyIn() {
   } catch {
     return
   }
+  if (then) {
+    if (data && data.user) location.replace(then)
+    return
+  }
   if (!data || !data.user || $("email-step").hidden || $("email").value) return
   $("as").textContent = data.user.email
   show("account-step")
@@ -268,10 +276,11 @@ async function withProvider(button) {
   button.disabled = true
   say("")
   try {
-    const data = await post("/sign-in/social?" + pass.toString(), {
+    const done = then || "/sign-in/done" + (port ? "?loopback=" + port : "")
+    const data = await post("/sign-in/social" + query, {
       provider: button.dataset.provider,
-      callbackURL: "/sign-in/done" + (port ? "?loopback=" + port : ""),
-      errorCallbackURL: "/sign-in/done" + (port ? "?loopback=" + port : ""),
+      callbackURL: done,
+      errorCallbackURL: done,
     })
     if (!data || !data.url) throw new Error("Something went wrong. Try again.")
     location.href = data.url
@@ -310,7 +319,8 @@ async function signIn(event) {
   say("")
   try {
     const otp = $("code").value.replace(/\\s+/g, "")
-    const data = await post("/sign-in/email-otp?" + pass.toString(), { email, otp })
+    const data = await post("/sign-in/email-otp" + query, { email, otp })
+    if (then) return location.replace(then)
     const identifier = data && data.electron_authorization_code
     if (!identifier) throw new Error("Signed in, but Enclose could not be told. Start again from Enclose.")
     handOver(linkFor(identifier).token)

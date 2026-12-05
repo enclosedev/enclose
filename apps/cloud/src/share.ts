@@ -417,6 +417,33 @@ export async function shared(
     })
   }
 
+  // A file its page draws a project's model from, by the project's place in the share
+  // and the file's path in the project, as the manifest names them: so that the app's
+  // own code reads them as it reads them from the project's folder.
+  const viewed = /^view\/(\d{1,4})\/(.+)$/.exec(rest)
+  if (viewed && request.method === "GET") {
+    let path = ""
+    try {
+      path = decodeURIComponent(viewed[2])
+    } catch {
+      // (not a path any file has)
+    }
+    const one = about.projects[Number(viewed[1])]?.files.find(
+      (file) => file.path === path
+    )
+    const kept = one && (await env.FILES.get(fileKey(row.userId, one.hash)))
+    if (!kept) return refuse(404, "NOT_FOUND", "That isn't shared.")
+    return new Response(kept.body, {
+      headers: {
+        "content-type": "application/octet-stream",
+        "content-length": String(kept.size),
+        etag: `"${one.hash}"`,
+        // (a path's file changes as the share is updated: asked again after a while)
+        "cache-control": "public, max-age=60",
+      },
+    })
+  }
+
   const file = /^files\/([0-9a-f]{64})$/.exec(rest)
   if (file && request.method === "GET") {
     const shows = about.projects.some((project) =>

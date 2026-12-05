@@ -19,6 +19,7 @@
     "icons": "node scripts/icons.mjs",
     "scenes": "node scripts/scenes.mjs",
     "examples": "node scripts/examples.mjs",
+    "share-viewer": "node scripts/share-viewer.mjs",
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "test": "vitest run",
