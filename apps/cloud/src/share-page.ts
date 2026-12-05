@@ -338,21 +338,17 @@ const $ = (id) => document.getElementById(id)
 let shown = null
 let asked = 0
 let exploded = false
-// in the middle of what is left of the view, as the model is: beside the cards, over the buttons
-const shift = () => (innerWidth > 720 ? $("side").getBoundingClientRect().right / 2 : 0)
+// the model, in the middle of the window across, and of what is over the buttons down
 const lift = () => (innerWidth > 720 ? (innerHeight - $("foot").getBoundingClientRect().top) / 2 : 0)
-const centred = (element) => { element.style.transform = "translate(" + shift() + "px, " + -lift() + "px)" }
 function say(text) {
   $("waiting").hidden = true
   $("status").textContent = text
   $("status").hidden = !text
-  centred($("status"))
 }
 /** How far along its model is: 0 to 1, or null while there is no telling. */
 function waiting(name, done, total) {
   $("status").hidden = true
   $("waiting").hidden = false
-  centred($("waiting"))
   $("opening").textContent = "Opening " + name
   $("loading").textContent = total > 0 ? "Loading " + done + " of " + total + " parts" : "Loading the model"
   const progress = total > 0 ? done / total : null
@@ -376,7 +372,6 @@ async function view(index, model, name) {
       base: "/p/" + ID + "/view/" + index + "/",
       model,
       // (beside the panel, where it is laid over the view, and not behind it)
-      shift,
       lift,
       onProgress: (done, total) => { if (mine === asked) waiting(name, done, total) },
     })
