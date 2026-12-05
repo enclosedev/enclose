@@ -1,19 +1,50 @@
 // Sharing a group on Enclose Cloud, from its card's menu: asked first, since anybody
 // with the link may then have it; how far along it is while it goes; then its link, to
-// copy or open, with Update and Stop sharing. Signed out, it signs in first.
+// copy or open, with the code for an Add to Enclose button that leads to it (for a
+// website or a README), Update and Stop sharing. Signed out, it signs in first.
 // The work is the app's (electron/share.ts): closed, it goes on, and opened again shows
 // how far it has got.
 import { Dialog } from "@base-ui/react/dialog"
 import { NEW_GROUP } from "@shared/api"
-import { Check, Link } from "lucide-react"
+import { Check, Link, SquareArrowUpRightExit, SquareText } from "lucide-react"
 import * as React from "react"
 
 import { Button } from "@/components/ui/button"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { sizeOf } from "@/lib/model"
 import { useStore } from "@/lib/store"
 
 /** How long Copied shows after a copy, ms. */
 const COPIED_MS = 1600
+
+/** An Add to Enclose button leading to a share's page: the badge is the server's. */
+export function badgeCode(url: string): string {
+  const badge = new URL("/badge.svg", url).href
+  return `<a href="${url}"><img src="${badge}" alt="Add to Enclose" height="40"></a>`
+}
+
+/** The small round buttons at the end of the link. */
+const TINY =
+  "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+
+function Tip({
+  label,
+  children,
+}: {
+  label: string
+  children: React.ReactElement
+}) {
+  return (
+    <Tooltip disableHoverablePopup>
+      <TooltipTrigger render={children} />
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
+}
 
 export function ShareDialog() {
   const group = useStore((state) => state.sharing)
@@ -22,7 +53,8 @@ export function ShareDialog() {
   const account = useStore((state) => state.account)
   const shares = useStore((state) => state.shares)
   const [stopping, setStopping] = React.useState(false)
-  const [copied, setCopied] = React.useState(false)
+  /** Which was copied just now: the link or the button's code. */
+  const [copied, setCopied] = React.useState<"link" | "code" | null>(null)
   const [trouble, setTrouble] = React.useState<string | null>(null)
 
   const together = projects.filter((one) => one.group.id === group)
@@ -31,12 +63,15 @@ export function ShareDialog() {
   const working = shares.working
   const failed = shares.failed?.group === group ? shares.failed.trouble : null
 
-  const copy = React.useCallback((url: string) => {
-    void navigator.clipboard.writeText(url).then(() => {
-      setCopied(true)
-      setTimeout(() => setCopied(false), COPIED_MS)
-    })
-  }, [])
+  const copy = React.useCallback(
+    (text: string, what: "link" | "code" = "link") => {
+      void navigator.clipboard.writeText(text).then(() => {
+        setCopied(what)
+        setTimeout(() => setCopied(null), COPIED_MS)
+      })
+    },
+    []
+  )
 
   // shared just now, with the dialog open: its link is copied at once
   const wasWorking = React.useRef(false)
@@ -167,21 +202,49 @@ export function ShareDialog() {
       </p>
     )
     body = (
-      <button
-        type="button"
-        title="Copy link"
-        onClick={() => copy(share.url)}
-        className="mt-2 mb-4 flex h-12 w-full cursor-pointer items-center gap-3 rounded-full bg-foreground/5 px-5 text-left transition-colors outline-none hover:bg-foreground/8 focus-visible:ring-[3px] focus-visible:ring-ring/50"
-      >
-        {copied ? (
-          <Check className="size-4 shrink-0" />
-        ) : (
-          <Link className="size-4 shrink-0" />
-        )}
-        <span className="min-w-0 flex-1 truncate">
-          {copied ? "Copied" : share.url.replace(/^https?:\/\//, "")}
-        </span>
-      </button>
+      <div className="mb-4 flex h-12 w-full items-center gap-1 rounded-full bg-foreground/5 pr-2 transition-colors has-[>button:first-child:hover]:bg-foreground/8">
+        <button
+          type="button"
+          title="Copy link"
+          onClick={() => copy(share.url)}
+          className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-full pl-5 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
+          {copied === "link" ? (
+            <Check className="size-4 shrink-0" />
+          ) : (
+            <Link className="size-4 shrink-0" />
+          )}
+          <span className="min-w-0 flex-1 truncate">
+            {copied === "link"
+              ? "Copied"
+              : share.url.replace(/^https?:\/\//, "")}
+          </span>
+        </button>
+        <Tip label={copied === "code" ? "Copied" : "Copy button"}>
+          <button
+            type="button"
+            aria-label="Copy button"
+            onClick={() => copy(badgeCode(share.url), "code")}
+            className={TINY}
+          >
+            {copied === "code" ? (
+              <Check className="size-4" />
+            ) : (
+              <SquareText className="size-4" />
+            )}
+          </button>
+        </Tip>
+        <Tip label="Open page">
+          <button
+            type="button"
+            aria-label="Open page"
+            onClick={() => group && void window.cad.shares.open(group)}
+            className={TINY}
+          >
+            <SquareArrowUpRightExit className="size-4" />
+          </button>
+        </Tip>
+      </div>
     )
     actions = (
       <>
@@ -191,12 +254,6 @@ export function ShareDialog() {
           onClick={() => setStopping(true)}
         >
           Stop sharing
-        </Button>
-        <Button
-          variant="secondary"
-          onClick={() => group && void window.cad.shares.open(group)}
-        >
-          Open page
         </Button>
         <Button className="min-w-28" onClick={publish}>
           Update
@@ -232,13 +289,15 @@ export function ShareDialog() {
     >
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/40 duration-150 dark:bg-black/60 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
-        <Dialog.Popup className="no-drag fixed top-1/2 left-1/2 z-50 flex w-96 -translate-1/2 flex-col gap-4 rounded-3xl bg-card px-6 pt-6 pb-5 shadow-2xl ring-1 ring-foreground/10 duration-150 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0">
+        <Dialog.Popup className="no-drag fixed top-1/2 left-1/2 z-50 flex w-110 -translate-1/2 flex-col gap-4 rounded-3xl bg-card px-6 pt-6 pb-5 shadow-2xl ring-1 ring-foreground/10 duration-150 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0">
           <div className="flex flex-col gap-1">
             <Dialog.Title className="truncate text-base font-semibold">
               {title}
             </Dialog.Title>
             {lead && (
-              <div className="text-sm text-muted-foreground">{lead}</div>
+              <div className="text-sm text-balance text-muted-foreground">
+                {lead}
+              </div>
             )}
           </div>
           <div className="flex flex-col gap-3 text-sm text-muted-foreground">
