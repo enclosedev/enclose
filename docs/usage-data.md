@@ -20,7 +20,7 @@ Each thing counted is an event: its name, and a few words and numbers that say w
 | `enclose file trusted` | That the code of projects opened from an Enclose file was trusted |
 | `group shared` | Whether it was done, failed, offline, out of room or taken down; whether it was an update; how many projects; how many megabytes; how long it took |
 | `share stopped` | Whether it had been taken down |
-| `project removed` | |
+| `project deleted` | How many projects were deleted for good, how many of them were on this computer, and whether any were in a shared group |
 | `project moved` | Whether it went into another group or a new one of its own |
 | `project group renamed` | |
 | `project hidden` | How many projects were hidden from the sidebar |
