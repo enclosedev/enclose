@@ -274,9 +274,10 @@ export default function Privacy() {
         them but to keep the service running, or where the law requires it.
       </p>
       <p>
-        A project you turn off in Settings, Account, is removed from Enclose Cloud with every
-        file no other project of yours has, and not backed up again. Deleting your account
-        removes everything it kept there.
+        A project you delete in Settings, Account, is removed from Enclose Cloud with every
+        file no other project of yours has, and from its group’s share page; its folder goes
+        to your Trash. Hiding a project from the sidebar changes none of this: it stays
+        backed up. Deleting your account removes everything it kept there.
       </p>
 
       <h2>Circuit boards</h2>

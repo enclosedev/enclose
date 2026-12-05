@@ -7,7 +7,7 @@ import {
   PinIcon,
   PlusIcon,
   ForwardIcon,
-  XIcon,
+  EyeOffIcon,
 } from "lucide-react"
 
 import { NEW_GROUP, type ConversationSummary, type Project } from "@shared/api"
@@ -34,7 +34,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { RenameGroup } from "@/components/rename-group"
+import { GroupDialog } from "@/components/rename-group"
 import { Spinner } from "@/components/ui/spinner"
 import {
   DISCARD,
@@ -343,9 +343,9 @@ const OVER_VIEW = "text-white/70 mix-blend-difference"
 
 /**
  * Over the projects of a group, as wide as their cards: what the group goes by, which is
- * renamed by clicking it, a line out to what is done with the group: a new project in it,
- * sharing it (lit while it is shared, turning while it goes up), and pinning all of it
- * to the top of the list.
+ * renamed by clicking it (where the whole group can be hidden too), a line out to what
+ * is done with the group: a new project in it, sharing it (lit while it is shared,
+ * turning while it goes up), and pinning all of it to the top of the list.
  */
 function GroupHeading({ group }: { group: Project["group"] }) {
   const createProject = useStore((state) => state.createProject)
@@ -439,14 +439,9 @@ function GroupHeading({ group }: { group: Project["group"] }) {
         </TooltipContent>
       </Tooltip>
       {renaming && (
-        <RenameGroup
-          name={name}
-          onNamed={(named) => {
-            setRenaming(false)
-            if (named !== group.name)
-              void window.cad.projects.renameGroup(group.id, named)
-          }}
-          onCancel={() => setRenaming(false)}
+        <GroupDialog
+          group={{ id: group.id, name, named: group.name }}
+          onClose={() => setRenaming(false)}
         />
       )}
     </div>
@@ -461,9 +456,9 @@ function GroupHeading({ group }: { group: Project["group"] }) {
 function ProjectCard({ project, now }: { project: Project; now: number }) {
   const active = useStore((state) => state.activeId === project.id)
   const openConversation = useStore((state) => state.openConversation)
-  const removeProject = useStore((state) => state.removeProject)
-  // In PCB mode the cross that takes the project away is not on its card: a red cross
-  // is what leaves PCB mode there, and the two are not to be taken for each other. (The
+  const hideProject = useStore((state) => state.hideProject)
+  // In PCB mode the button that hides the project is not on its card: a red cross is
+  // what leaves PCB mode there, and the two are not to be taken for each other. (The
   // card's menu still has it, which is not pressed by mistake.)
   const onBoard = useStore((state) => state.view.board !== null)
   const { cover, under, open } = useStack(project, now)
@@ -572,12 +567,12 @@ function ProjectCard({ project, now }: { project: Project; now: number }) {
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label={`Remove ${project.name}`}
-            title="Remove project"
-            className="pointer-events-auto absolute top-1.5 right-1.5 opacity-0 transition-[opacity,color,background-color] group-hover/card:opacity-100 hover:bg-red-600 hover:text-white focus-visible:opacity-100 dark:hover:bg-red-600"
-            onClick={() => void removeProject(project.id)}
+            aria-label={`Hide ${project.name}`}
+            title="Hide project"
+            className="pointer-events-auto absolute top-1.5 right-1.5 opacity-0 transition-[opacity,color,background-color] group-hover/card:opacity-100 focus-visible:opacity-100"
+            onClick={() => void hideProject(project.id)}
           >
-            <XIcon />
+            <EyeOffIcon />
           </Button>
         )}
         {under.length > 0 && !spread && (
@@ -655,32 +650,49 @@ function ProjectCard({ project, now }: { project: Project; now: number }) {
 
 /**
  * A project whose folder is not where it was: dimmed, saying so, with where it was to be
- * seen on the pointer, and nothing to open. It can be taken off the list; and it is a
- * project again, with its conversations, once its folder is back (the app looks again
- * each time its window is turned to).
+ * seen on the pointer, and nothing to open. Clicked, it asks where the folder is now, and
+ * goes on from there; it can be taken off the list too. It is a project again, with its
+ * conversations, once its folder is back where it was as well (the app looks again each
+ * time its window is turned to).
  */
 function MissingCard({ project }: { project: Project }) {
-  const removeProject = useStore((state) => state.removeProject)
+  const hideProject = useStore((state) => state.hideProject)
+  const [trouble, setTrouble] = React.useState<string | null>(null)
   return (
-    <div className="relative w-49">
-      <div
-        title={project.path}
-        className={cn(CARD, UNLIT, "opacity-60 hover:bg-sidebar-accent/45")}
+    <div className="group/missing relative w-49">
+      <button
+        type="button"
+        title={`Was at ${project.path}`}
+        onClick={async () =>
+          setTrouble(await window.cad.projects.locate(project.id))
+        }
+        className={cn(
+          CARD,
+          UNLIT,
+          "w-full cursor-pointer text-left opacity-60 transition-opacity outline-none hover:bg-sidebar-accent/45 hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        )}
       >
         <span className={cn(NAME, "pr-5")}>{project.name}</span>
         <span className={cn(SMALL, "text-muted-foreground")}>
-          Folder not found
+          {trouble ?? (
+            <>
+              Folder not found ·{" "}
+              <span className="text-foreground underline-offset-2 group-hover/missing:underline">
+                Locate…
+              </span>
+            </>
+          )}
         </span>
-      </div>
+      </button>
       <Button
         variant="ghost"
         size="icon-xs"
-        aria-label={`Remove ${project.name}`}
-        title="Remove project"
-        className="pointer-events-auto absolute top-1.5 right-1.5 transition-[color,background-color] hover:bg-red-600 hover:text-white dark:hover:bg-red-600"
-        onClick={() => void removeProject(project.id)}
+        aria-label={`Hide ${project.name}`}
+        title="Hide project"
+        className="pointer-events-auto absolute top-1.5 right-1.5 transition-[color,background-color]"
+        onClick={() => void hideProject(project.id)}
       >
-        <XIcon />
+        <EyeOffIcon />
       </Button>
     </div>
   )
@@ -797,7 +809,7 @@ function ProjectMenu({
   /** the card's button, then what goes in it */
   children: [React.ReactElement, ...React.ReactNode[]]
 }) {
-  const removeProject = useStore((state) => state.removeProject)
+  const hideProject = useStore((state) => state.hideProject)
   const recolour = useStore((state) => state.recolour)
   const setSharing = useStore((state) => state.setSharing)
   const shared = useStore((state) =>
@@ -867,12 +879,9 @@ function ProjectMenu({
         </ContextMenuGroup>
         <ContextMenuSeparator />
         <ContextMenuGroup>
-          {/* the folder stays; what was said about it goes, which is asked about first */}
-          <ContextMenuItem
-            variant="destructive"
-            onClick={() => void removeProject(project.id)}
-          >
-            Remove
+          {/* kept as it is, all of it, and shown again from Settings, Account */}
+          <ContextMenuItem onClick={() => void hideProject(project.id)}>
+            Hide project
           </ContextMenuItem>
         </ContextMenuGroup>
       </ContextMenuContent>

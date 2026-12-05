@@ -404,6 +404,17 @@ describe("Projects", () => {
     projects.renameGroup(group, "  Sound   speaker ")
     projects.rename(mic, "Mic 2")
     expect(projects.list(idle)[1].group.name).toBe("Sound speaker")
+
+    // what is in it, to be taken off the list all together
+    expect(projects.inGroup(group)).toEqual({
+      name: "Sound speaker",
+      projects: [speaker, mic],
+    })
+    expect(projects.inGroup("nothing")).toBeNull()
+    projects.remove(speaker)
+    projects.remove(mic)
+    expect(projects.inGroup(group)).toBeNull()
+    expect(projects.list(idle).map((p) => p.id)).toEqual([other])
     projects.close()
   })
 
@@ -599,6 +610,72 @@ describe("Projects", () => {
     expect(projects.add(path.join(root, "thing"))).toBe(id)
     expect(projects.get(id)?.manifest).toBe(path.join(root, "thing/model.json"))
     projects.close()
+  })
+
+  it("finds a missing project's folder where the user points, somewhere else", () => {
+    write("thing/model.json", MANIFEST)
+    write("other/model.json", MANIFEST)
+    const file = path.join(root, "state/projects.json")
+    const first = new Projects(file, () => {})
+    const id = first.add(path.join(root, "thing"))
+    const other = first.add(path.join(root, "other"))
+    first.close()
+    fs.renameSync(path.join(root, "thing"), path.join(root, "moved"))
+    const projects = new Projects(file, () => {})
+    const moves: [string, string][] = []
+    const moved = (from: string, to: string) => void moves.push([from, to])
+    // not to a folder that is another project, nor to nothing
+    expect(projects.relocate(id, path.join(root, "other"), moved)).toBe("taken")
+    expect(projects.relocate(id, path.join(root, "nowhere"), moved)).toBeNull()
+    expect(projects.relocate(other, path.join(root, "moved"), moved)).toBeNull()
+    expect(projects.relocate(id, path.join(root, "moved"), moved)).toBe("done")
+    expect(moves).toEqual([
+      [path.join(root, "thing"), path.join(root, "moved")],
+    ])
+    expect(projects.listed(id)?.missing).toBe(false)
+    expect(projects.get(id)?.manifest).toBe(path.join(root, "moved/model.json"))
+    projects.close()
+    // and it is kept there
+    expect(new Projects(file, () => {}).listed(id)?.path).toBe(
+      path.join(root, "moved")
+    )
+  })
+
+  it("hides projects from the sidebar and shows them again, keeping all of them", () => {
+    const file = path.join(root, "state/projects.json")
+    let changes = 0
+    const projects = new Projects(file, () => void changes++)
+    fs.mkdirSync(path.join(root, "a"))
+    fs.mkdirSync(path.join(root, "b"))
+    const a = projects.add(path.join(root, "a"))
+    const b = projects.add(path.join(root, "b"), undefined, groupOf(a))
+    const before = changes
+    expect(projects.hide([a, b], true)).toBe(true)
+    expect(changes).toBe(before + 1)
+    // already hidden, nothing changes
+    expect(projects.hide([a], true)).toBe(false)
+    expect(projects.list(idle).map((p) => [p.id, p.hidden])).toEqual([
+      [a, true],
+      [b, true],
+    ])
+    // kept so, and in their group as before
+    projects.close()
+    const again = new Projects(file, () => {})
+    expect(again.list(idle).every((p) => p.hidden)).toBe(true)
+    expect(again.inGroup(again.groupOf(a)!)?.projects).toEqual([a, b])
+    expect(again.hide([a], false)).toBe(true)
+    expect(again.list(idle).map((p) => [p.id, p.hidden])).toEqual([
+      [a, undefined],
+      [b, true],
+    ])
+    // and one opened again is shown again
+    expect(again.add(path.join(root, "b"))).toBe(b)
+    expect(again.list(idle).some((p) => p.hidden)).toBe(false)
+    again.close()
+
+    function groupOf(id: string) {
+      return projects.groupOf(id) ?? undefined
+    }
   })
 
   it("takes a missing project off the list when asked", () => {

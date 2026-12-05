@@ -133,9 +133,6 @@ export type CloudDeps = {
   onChange: (state: CloudState) => void
   /** a backup is done: what the account keeps is to be asked again */
   done: () => void
-  /** the projects taken off Enclose Cloud, not backed up again */
-  notBackedUp: () => string[]
-  setNotBackedUp: (ids: string[]) => void
   /** whether the machine has a network to be on (a server out of reach, else, is down) */
   online: () => boolean
   /** show a file in its folder */
@@ -394,7 +391,6 @@ export class CloudBackup {
     } catch {
       return null
     }
-    const off = new Set(this.deps.notBackedUp())
     const here = this.deps.projects()
     const kept = new Map(cloud.map((one) => [one.id, one]))
     const listed: Chosen[] = here.map((project) => ({
@@ -402,23 +398,23 @@ export class CloudBackup {
       name: project.name,
       bytes: kept.get(project.id)?.bytes ?? null,
       here: true,
-      on: !off.has(project.id),
     }))
     const ids = new Set(here.map((project) => project.id))
     for (const one of cloud)
-      if (!ids.has(one.id)) listed.push({ ...one, here: false, on: true })
+      if (!ids.has(one.id)) listed.push({ ...one, here: false })
     // (the biggest on Enclose Cloud first: what frees most)
     return listed.sort((a, b) => (b.bytes ?? -1) - (a.bytes ?? -1))
   }
 
   /**
-   * Back up all but these: each taken off Enclose Cloud, and none backed up again; then
-   * the rest backed up. What went wrong, where something did.
+   * Delete these projects' backups from Enclose Cloud, for good: projects deleted, or
+   * kept on Enclose Cloud alone. (One still on this computer would be backed up again.)
+   * What went wrong, where something did.
    */
-  async choose(off: string[]): Promise<string | null> {
-    // (the backup under way ended first: the one after it backs up what is chosen now)
+  async delete(ids: string[]): Promise<string | null> {
+    // (the backup under way ended first: it may have been sending one of these)
     await this.stop()
-    const removing = [...new Set(off)]
+    const removing = [...new Set(ids)]
     if (removing.length)
       try {
         await this.ask(
@@ -435,7 +431,6 @@ export class CloudBackup {
           ? "Couldn't reach Enclose Cloud. Check your connection and try again."
           : troubleOf(error)
       }
-    this.deps.setNotBackedUp(removing)
     this.deps.done()
     void this.backUp()
     return null
@@ -455,10 +450,8 @@ export class CloudBackup {
     const found: { project: CloudProject; files: Found[] }[] = []
     let looked = 0
     const tooBig: TooBig[] = []
-    const off = new Set(this.deps.notBackedUp())
     const seen = new Set<string>()
     for (const project of this.deps.projects()) {
-      if (off.has(project.id)) continue
       const files: Found[] = []
       for (const relative of await this.filesOf(project.path)) {
         if (signal.aborted) throw new Stopped()
@@ -692,10 +685,6 @@ export class CloudBackup {
           ).reason
         making = null
         this.deps.addProject(dir, name, kept.project.id)
-        // (brought back: backed up again, whatever was said of it before)
-        this.deps.setNotBackedUp(
-          this.deps.notBackedUp().filter((one) => one !== kept.project.id)
-        )
         restored++
       }
       this.set({ state: "idle", tooBig: [] })

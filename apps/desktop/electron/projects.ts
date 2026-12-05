@@ -80,6 +80,11 @@ type Saved = {
    * opens.
    */
   received?: boolean
+  /**
+   * Hidden from the sidebar by the user: kept as it is, conversations and all, backed up
+   * and in its group as before, and shown again from Settings, Account.
+   */
+  hidden?: boolean
 }
 
 /**
@@ -514,8 +519,10 @@ export class Projects {
         if (typeof group.name !== "string" || !group.name) delete group.name
         if (group.own !== true) delete group.own
       }
-      for (const project of this.saved)
+      for (const project of this.saved) {
+        if (project.hidden !== true) delete project.hidden
         if (!fs.existsSync(project.path)) this.unavailable.add(project.id)
+      }
       if (this.grouped()) this.save()
       // From before the app kept which repositories it set up: those it knew then that say
       // so of themselves are taken at their word, once. A folder opened after never is.
@@ -985,6 +992,7 @@ export class Projects {
           settingsToTrust: false,
           codeToTrust: p.received === true,
           group,
+          ...(p.hidden ? { hidden: true as const } : {}),
         }
       const manifest = this.found.get(p.id)?.manifest ?? null
       return {
@@ -1027,8 +1035,29 @@ export class Projects {
           !madeHere(p) && p.trusted === undefined && ownSettings(p.path),
         codeToTrust: p.received === true,
         group,
+        ...(p.hidden ? { hidden: true as const } : {}),
       }
     })
+  }
+
+  /**
+   * Hide projects from the sidebar, or show them there again: nothing else of them
+   * changes. Whether any was not as asked already.
+   */
+  hide(ids: string[], hidden: boolean): boolean {
+    let changed = false
+    for (const project of this.saved) {
+      if (!ids.includes(project.id) || Boolean(project.hidden) === hidden)
+        continue
+      if (hidden) project.hidden = true
+      else delete project.hidden
+      changed = true
+    }
+    if (changed) {
+      this.save()
+      this.onChange()
+    }
+    return changed
   }
 
   /**
@@ -1121,6 +1150,19 @@ export class Projects {
     return this.saved.find((p) => p.id === id)?.group ?? null
   }
 
+  /**
+   * A group as it is listed, with every project in it, whether or not their folders are
+   * there: what it goes by, and the projects' ids. Null for one that is not on the list.
+   */
+  inGroup(groupId: string): { name: string; projects: string[] } | null {
+    const group = this.groups.find((g) => g.id === groupId)
+    if (!group) return null
+    return {
+      name: group.name ?? NEW_GROUP,
+      projects: this.saved.filter((p) => p.group === groupId).map((p) => p.id),
+    }
+  }
+
   /** A group whose name is not its own yet takes the one its project is given, once. */
   private named(project: Saved) {
     const group = this.groups.find((g) => g.id === project.group)
@@ -1188,6 +1230,39 @@ export class Projects {
     }
   }
 
+  /**
+   * A project whose folder was not found, found again somewhere else (where the user
+   * points): the project goes on from there, with its conversations. "taken" where the
+   * folder is another project's already; null where there is nothing to do (on the list
+   * no longer, or found where it was meanwhile). `moved` hears of where it went.
+   */
+  relocate(
+    id: string,
+    dir: string,
+    moved: (from: string, to: string) => void
+  ): "done" | "taken" | null {
+    const project = this.saved.find((p) => p.id === id)
+    if (!project || !this.unavailable.has(id)) return null
+    let to: string
+    try {
+      to = fs.realpathSync(dir)
+      if (!fs.statSync(to).isDirectory()) return null
+    } catch {
+      return null
+    }
+    if (this.saved.some((p) => p.path === to)) return "taken"
+    const from = project.path
+    project.path = to
+    this.unavailable.delete(id)
+    this.found.delete(id)
+    this.locate(project)
+    this.watch(project)
+    this.save()
+    this.onChange()
+    moved(from, to)
+    return "done"
+  }
+
   /** Whether a folder is one of the projects already. */
   knows(dir: string): boolean {
     try {
@@ -1245,6 +1320,8 @@ export class Projects {
         this.locate(existing)
         this.onChange()
       }
+      // (and one hidden from the sidebar, opened again, is shown there again)
+      if (existing.hidden) this.hide([existing.id], false)
       return existing.id
     }
     const now = Date.now()

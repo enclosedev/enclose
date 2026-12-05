@@ -26,16 +26,21 @@ const api: CadApi = {
     onExampleProgress: (listener) =>
       on(CHANNEL.projectsExampleProgress, listener),
     pathOf: (file) => webUtils.getPathForFile(file),
-    remove: (id) => ipcRenderer.invoke(CHANNEL.projectsRemove, id),
     rename: (id, name) => ipcRenderer.invoke(CHANNEL.projectsRename, id, name),
     pin: (group, pinned) =>
       ipcRenderer.invoke(CHANNEL.projectsPin, group, pinned),
     renameGroup: (group, name) =>
       ipcRenderer.invoke(CHANNEL.projectsRenameGroup, group, name),
+    hide: (ids, hidden) =>
+      ipcRenderer.invoke(CHANNEL.projectsHide, ids, hidden),
+    hideGroup: (group) => ipcRenderer.invoke(CHANNEL.projectsHideGroup, group),
+    delete: (ids) => ipcRenderer.invoke(CHANNEL.projectsDelete, ids),
+    showInFolder: (id) => ipcRenderer.invoke(CHANNEL.projectsShowInFolder, id),
     move: (id, group) => ipcRenderer.invoke(CHANNEL.projectsMove, id, group),
     trustSettings: (id, trusted) =>
       ipcRenderer.invoke(CHANNEL.projectsTrustSettings, id, trusted),
     reveal: (id) => ipcRenderer.invoke(CHANNEL.projectsReveal, id),
+    locate: (id) => ipcRenderer.invoke(CHANNEL.projectsLocate, id),
     export: (id) => ipcRenderer.invoke(CHANNEL.projectsExport, id),
     trustCode: (id, how) =>
       ipcRenderer.invoke(CHANNEL.projectsTrustCode, id, how),
@@ -297,7 +302,6 @@ const api: CadApi = {
     backUp: () => ipcRenderer.invoke(CHANNEL.cloudBackUp),
     stop: () => ipcRenderer.invoke(CHANNEL.cloudStop),
     projects: () => ipcRenderer.invoke(CHANNEL.cloudProjects),
-    choose: (off) => ipcRenderer.invoke(CHANNEL.cloudChoose, off),
     reveal: (path) => ipcRenderer.invoke(CHANNEL.cloudReveal, path),
     restore: (ids) => ipcRenderer.invoke(CHANNEL.cloudRestore, ids),
     onChange: (listener) => on(CHANNEL.cloudChanged, listener),
