@@ -412,9 +412,15 @@ try them, put keys of your own in `apps/cloud/.dev.vars`, which git ignores.
 
 Run from a checkout, the app signs in on that server; another is tried with
 `ENCLOSE_CLOUD_URL=<url> npm run dev`. The installed app signs in on Enclose's own, at
-`cloud.enclose.dev` (`ENCLOSE_SERVER` in
+`enclose.cloud` (`ENCLOSE_SERVER` in
 [`electron/account.ts`](../apps/desktop/electron/account.ts)), and on no other. Each is
 signed in to apart: an account on one is nothing on the other.
+
+Its address before, `cloud.enclose.dev`, is still answered, as the app up to v0.0.25
+signs in and backs up there: what the app asks for itself (`/api/auth`, `/v1`) is
+answered at either, and a page asked for at the old one is sent on to the same page at
+`enclose.cloud` ([`src/moved.ts`](../apps/cloud/src/moved.ts)). An app updated from
+then moves the sign-in it kept for the old address over to the new one as it starts.
 
 How signing in goes:
 
@@ -536,18 +542,18 @@ answer is in the server's logs (`npx wrangler tail --env production`).
 
 Reported shares are posted to Enclose's Slack channel by the "Enclose reports" Slack app,
 through its incoming webhook (`SLACK_WEBHOOK_URL`). Its Interactivity is on, with the
-Request URL `https://cloud.enclose.dev/slack/actions`: the server only answers there, so
+Request URL `https://enclose.cloud/slack/actions`: the server only answers there, so
 that Slack shows no warning by a report's buttons once clicked (their links open all the
 same).
 
 Google and Apple are offered once their keys are secrets on the server, each apart:
 
 - Google: an OAuth client (a web application) in Google Cloud's console, with
-  `https://cloud.enclose.dev/api/auth/callback/google` for its redirect URI.
+  `https://enclose.cloud/api/auth/callback/google` for its redirect URI.
   `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 - Apple: on Apple's developer site, a Services ID with Sign in with Apple, for the
-  domain `cloud.enclose.dev` and the return URL
-  `https://cloud.enclose.dev/api/auth/callback/apple`, and a Sign in with Apple key.
+  domain `enclose.cloud` and the return URL
+  `https://enclose.cloud/api/auth/callback/apple`, and a Sign in with Apple key.
   `APPLE_CLIENT_ID` (the Services ID), `APPLE_TEAM_ID`, `APPLE_KEY_ID` and
   `APPLE_PRIVATE_KEY` (the `.p8` file's text). The secret Apple is sent, which it takes
   for six months at most, the server makes from the key itself as it needs it.

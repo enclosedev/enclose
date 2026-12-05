@@ -36,11 +36,16 @@
     // (`wrangler secret put <name> --env production`).
     "production": {
       "vars": {
-        "BASE_URL": "https://cloud.enclose.dev",
+        "BASE_URL": "https://enclose.cloud",
         // the "Enclose sign-in" widget's, made with `wrangler turnstile widget create`
         "TURNSTILE_SITEKEY": "0x4AAAAAAF7s4qbrj3nelzye"
       },
-      "routes": [{ "pattern": "cloud.enclose.dev", "custom_domain": true }],
+      // (and at its address before, cloud.enclose.dev, which the app up to v0.0.25 asks:
+      // its pages are sent on here, src/moved.ts)
+      "routes": [
+        { "pattern": "enclose.cloud", "custom_domain": true },
+        { "pattern": "cloud.enclose.dev", "custom_domain": true }
+      ],
       "d1_databases": [
         {
           "binding": "DB",

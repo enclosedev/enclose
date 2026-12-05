@@ -109,7 +109,7 @@ import { Locks } from "./locks"
 import { zipOf } from "./zip"
 import { isRepository } from "./backup"
 import { Backups } from "./backups"
-import { Account, ENCLOSE_SERVER, SCHEME } from "./account"
+import { Account, ENCLOSE_SERVER, FORMER_SERVER, SCHEME } from "./account"
 import { CloudBackup } from "./cloud"
 import { downloadShare, SHARE_ID, Sharing } from "./share"
 import { git } from "./git"
@@ -3248,6 +3248,9 @@ if (!app.requestSingleInstanceLock()) {
       },
       vault
     )
+    // (signed in to Enclose Cloud at its address before, it is the same account here)
+    if (ACCOUNT_SERVER === ENCLOSE_SERVER)
+      settings.moveServer(FORMER_SERVER, ENCLOSE_SERVER)
     // (what is in each project's folder is looked for once the window is opening)
     projects = new Projects(
       path.join(data, "projects.json"),
