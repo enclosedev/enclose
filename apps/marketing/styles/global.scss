@@ -256,6 +256,9 @@ html.lenis, html.lenis body { height: auto; }
 
     ul { padding-left: 20px; }
 
+    // one paragraph from the next, under the same heading: a breath, less than a heading's
+    :is(p, ul) + :is(p, ul) { margin-top: 0.6em; }
+
     // where no date is given (about, contact), what it says begins as far down as it
     // would after one
     h1 + p { margin-top: 40px; }
