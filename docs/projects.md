@@ -215,9 +215,14 @@ its models and add it to Enclose, then sends it and copies the link. Signed out,
 signs in first. What is shared is what its Enclose file holds, left out the same way, and
 the files its page draws the models from. It counts toward the account's storage.
 
-The page has **Add to Enclose**, which opens the app (an `enclose://add/…` link) and adds
-the group as an Enclose file is opened: in a group of its own, untrusted until you trust
-it. Without the app, the page downloads the Enclose file instead.
+The page shows the group's models as the view draws them in Solid, in the dark look, to
+turn round, zoom and explode, with each of its projects to pick
+([`src/web/share-viewer.ts`](../apps/desktop/src/web/share-viewer.ts), the app's own
+code for reading, colouring and lighting a model). It has **Add to Enclose**, which
+opens the app (an `enclose://add/…` link) and adds the group as an Enclose file is
+opened: in a group of its own, untrusted until you trust it. Without the app, the page
+downloads the Enclose file instead. Nobody needs an account to see it or have it;
+signed in, in the browser, the page says as whom.
 
 The link stays the same as the group changes: **Shared** on its cards' menu has it to
 copy (click it) or open, **Update** to share the projects as they are now, and **Stop

@@ -138,7 +138,7 @@ describe("sharing a group", () => {
     const page = await call(`/p/${made.id}`)
     expect(page.status).toBe(200)
     const html = await page.text()
-    expect(html).toContain("<h1>Sound speaker</h1>")
+    expect(html).toContain(`<h1 class="unseen">Sound speaker</h1>`)
     expect(html).toContain(`enclose://add/${made.id}`)
     expect(html).toContain("Push-to-talk mic")
 
@@ -168,6 +168,48 @@ describe("sharing a group", () => {
     )
     // (a part of the file is had whole, by the download, not one by one)
     expect((await call(`/p/${made.id}/files/${one.hash}`)).status).toBe(404)
+  })
+
+  it("draws its model from its files, by each project's place and the file's path", async () => {
+    const token = await signedIn("viewing@example.com")
+    const part = await send(token, "the file")
+    const model = await send(token, '{"parts":[]}')
+    const made = (await (
+      await share(
+        token,
+        speaker([part], { path: "build/enclose.model.json", ...model })
+      )
+    ).json()) as Made
+
+    const page = await call(`/p/${made.id}`)
+    const html = await page.text()
+    // the viewer, run by the page's own nonce, which may load what a model's file holds
+    const policy = page.headers.get("content-security-policy")!
+    const nonce = /'nonce-([0-9a-f]+)'/.exec(policy)![1]
+    expect(html).toContain(
+      `<script nonce="${nonce}" src="/viewer/share-viewer.js"></script>`
+    )
+    expect(policy).toContain("connect-src 'self' blob: data:")
+    // each project to pick, with its model's manifest
+    expect(html).toContain(
+      'data-index="0" data-model="build/enclose.model.json"'
+    )
+    expect(html).toContain('data-index="1" data-model=""')
+    // and a way to sign in on the site, back to the page
+    expect(html).toContain(`/sign-in?then=%2Fp%2F${made.id}`)
+
+    const file = await call(`/p/${made.id}/view/0/build/enclose.model.json`)
+    expect(file.status).toBe(200)
+    expect(file.headers.get("etag")).toBe(`"${model.hash}"`)
+    expect(await file.text()).toBe('{"parts":[]}')
+    // (nothing that isn't one of a project's files, nor of a project there isn't)
+    for (const path of [
+      "view/0/build/other.glb",
+      "view/1/build/enclose.model.json",
+      "view/7/build/enclose.model.json",
+      "view/0/%E0%A4%A",
+    ])
+      expect((await call(`/p/${made.id}/${path}`)).status).toBe(404)
   })
 
   it("is not made of files that aren't kept yet, nor shown till it is", async () => {
@@ -216,7 +258,7 @@ describe("sharing a group", () => {
       "version two!"
     )
     expect(await (await call(`/p/${made.id}`)).text()).toContain(
-      "<h1>Speaker v2</h1>"
+      `<h1 class="unseen">Speaker v2</h1>`
     )
     // the first version's file is gone, and its room given back
     expect(await env.FILES.get(`u/${user}/files/${first.hash}`)).toBeNull()

@@ -397,6 +397,11 @@ npm run typecheck
 npm test             # in the Workers runtime, as it runs on Cloudflare
 ```
 
+`npm run dev` and `npm run deploy` first build the model a shared group's page shows
+(`npm run viewer`: the app's [`src/web/share-viewer.ts`](../apps/desktop/src/web/share-viewer.ts),
+into `apps/cloud/public/viewer/`, which git ignores), so the app's packages have to be
+installed too (`npm install` in `apps/desktop`).
+
 Its database is kept in `apps/cloud/.wrangler`, and made or brought up to date from
 [`migrations/`](../apps/cloud/migrations) each time `npm run dev` starts. A sign-in code
 is not sent from there: it is written in the terminal the server runs in (`[sign-in]

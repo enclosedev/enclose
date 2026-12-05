@@ -38,17 +38,21 @@ const TURNSTILE = "https://challenges.cloudflare.com"
 function html(
   made: (nonce: string) => string,
   turnstile = false,
-  status = 200
+  status = 200,
+  /** it draws a model (src/share-page.ts): what three.js makes of a model's pictures, as blobs */
+  viewer = false
 ): Response {
   const nonce = crypto.randomUUID().replaceAll("-", "")
   const scripts = turnstile ? ` ${TURNSTILE}` : ""
   const frames = turnstile ? `; frame-src ${TURNSTILE}` : ""
+  const drawn = viewer ? " blob: data:" : ""
+  const images = viewer ? "; img-src 'self' blob: data:" : ""
   return new Response(made(nonce), {
     status,
     headers: {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
-      "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'${scripts}; style-src 'nonce-${nonce}'; font-src 'self'; connect-src 'self'${frames}; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`,
+      "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'${scripts}; style-src 'nonce-${nonce}'; font-src 'self'; connect-src 'self'${drawn}${frames}${images}; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`,
       "referrer-policy": "no-referrer",
       "x-content-type-options": "nosniff",
     },
@@ -161,13 +165,20 @@ export default {
             false,
             found.state === "taken-down" ? 410 : 404
           )
-        return html((nonce) =>
-          sharePage(nonce, {
-            id,
-            name: found.row.name,
-            bytes: found.row.bytes,
-            projects: found.about.projects.map((project) => project.name),
-          })
+        return html(
+          (nonce) =>
+            sharePage(nonce, {
+              id,
+              name: found.row.name,
+              bytes: found.row.bytes,
+              projects: found.about.projects.map(({ name, model }) => ({
+                name,
+                model,
+              })),
+            }),
+          false,
+          200,
+          true
         )
       }
       const answered = await shared(request, env, id, rest, url)

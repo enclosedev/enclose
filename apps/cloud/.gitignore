@@ -2,3 +2,5 @@ node_modules
 .wrangler
 .dev.vars*
 worker-configuration.d.ts
+# the model on a share's page, built from the app's code (apps/desktop, npm run share-viewer)
+public/viewer
