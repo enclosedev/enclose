@@ -6,14 +6,14 @@ import { signInPage } from "../src/page"
 import { ACTION, HEADER, isPerson } from "../src/turnstile"
 
 const SERVER = {
-  BASE_URL: "https://cloud.enclose.dev",
+  BASE_URL: "https://enclose.cloud",
   TURNSTILE_SITEKEY: "the-sitekey",
   TURNSTILE_SECRET: "the-secret",
 } as unknown as Env
 
 const asking = (token?: string) =>
   new Request(
-    "https://cloud.enclose.dev/api/auth/email-otp/send-verification-otp",
+    "https://enclose.cloud/api/auth/email-otp/send-verification-otp",
     {
       method: "POST",
       headers: {
@@ -31,7 +31,7 @@ function cloudflare(answer: object | Error) {
   })
 }
 
-const GOOD = { success: true, action: ACTION, hostname: "cloud.enclose.dev" }
+const GOOD = { success: true, action: ACTION, hostname: "enclose.cloud" }
 
 afterEach(() => vi.restoreAllMocks())
 

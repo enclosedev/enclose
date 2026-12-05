@@ -1,5 +1,5 @@
 // Sharing a group of projects on Enclose Cloud, for the account signed in to: a page
-// anybody with its link may open (cloud.enclose.dev/p/<id>), with the group to add to
+// anybody with its link may open (enclose.cloud/p/<id>), with the group to add to
 // Enclose or download as an Enclose file, and its models to look at. Sharing it again
 // publishes an update, under the same link. See apps/cloud/src/share.ts.
 //

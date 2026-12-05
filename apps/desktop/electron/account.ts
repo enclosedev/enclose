@@ -23,7 +23,12 @@ import type { AccountState } from "../shared/api"
 import type { KeptAccount } from "./settings"
 
 /** Where the account is kept: Enclose's own server, which the installed app signs in on. */
-export const ENCLOSE_SERVER = "https://cloud.enclose.dev"
+export const ENCLOSE_SERVER = "https://enclose.cloud"
+/**
+ * Its address before (up to v0.0.25): where an account signed in to then is kept in the
+ * settings, moved over to ENCLOSE_SERVER as the app starts. The server answers it still.
+ */
+export const FORMER_SERVER = "https://cloud.enclose.dev"
 /** What the page hands the app back by: links that begin so are the app's. */
 export const SCHEME = "enclose"
 /** What the app signs in as, on the server (its electron plugin's client ID). */

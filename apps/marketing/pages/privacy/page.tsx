@@ -177,7 +177,7 @@ export default function Privacy() {
       <p>
         An account is not needed to use the app. You can make one in Settings, Account, to
         back your projects up on Enclose Cloud. Signing in happens on a page of Enclose’s
-        own server, <code>cloud.enclose.dev</code>, which runs on{' '}
+        own server, <code>enclose.cloud</code>, which runs on{' '}
         <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a>.
       </p>
       <p>

@@ -284,6 +284,33 @@ export class SettingsStore {
     return true
   }
 
+  /**
+   * What is kept for one server (its account, and the projects taken off it), kept for
+   * another instead: the same server, at a new address. Nothing kept for the new one
+   * already is replaced.
+   */
+  moveServer(from: string, to: string) {
+    const { accounts, notBackedUp } = this.saved
+    const account = accounts?.[from]
+    const off = notBackedUp?.[from]
+    if (!account && !off) return
+    const next = { ...this.saved }
+    if (accounts) {
+      const moved = { ...accounts }
+      delete moved[from]
+      if (account && !moved[to]) moved[to] = account
+      next.accounts = moved
+    }
+    if (notBackedUp) {
+      const moved = { ...notBackedUp }
+      delete moved[from]
+      if (off && !moved[to]) moved[to] = off
+      next.notBackedUp = moved
+    }
+    this.saved = next
+    this.write()
+  }
+
   /** Whether this computer has been signed in to an Enclose account on, ever. */
   signedInBefore(): boolean {
     return this.saved.signedIn === true

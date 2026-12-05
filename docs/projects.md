@@ -208,7 +208,7 @@ project ([`electron/enclose-file.ts`](../apps/desktop/electron/enclose-file.ts))
 ## Sharing a group
 
 A group can also be shared on Enclose Cloud, as a page with a link of its own
-(`cloud.enclose.dev/p/…`): the share button by its name, over its cards, or right-click
+(`enclose.cloud/p/…`): the share button by its name, over its cards, or right-click
 any of its cards for **Share group** (**Share**, for a project on its own). The button
 stays lit while the group is shared. It asks first, since anybody with the link can then look at
 its models and add it to Enclose, then sends it and copies the link. Signed out, it
@@ -225,7 +225,7 @@ downloads the Enclose file instead. Nobody needs an account to see it or have it
 signed in, in the browser, the page says as whom.
 
 To lead people to it from a website or a README, **Copy button**, at the end of the link in its
-dialog, copies the code for an **Add to Enclose** button: the server's badge (`cloud.enclose.dev/badge.svg`, black,
+dialog, copies the code for an **Add to Enclose** button: the server's badge (`enclose.cloud/badge.svg`, black,
 or `badge-light.svg`, white) as an image linked to the page. The badges are drawn
 paths, the logo and the label outlined in Inter, so they look the same everywhere and
 need no font.

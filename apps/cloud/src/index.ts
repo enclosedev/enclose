@@ -13,6 +13,7 @@ import { goneSharePage, sharePage, takeDownPage } from "./share-page"
 import { tidy } from "./tidy"
 import { SITE, signInPage, signedInPage } from "./page"
 import { isPerson } from "./turnstile"
+import { moved } from "./moved"
 
 const json = (body: unknown, status = 200) =>
   Response.json(body, {
@@ -89,6 +90,10 @@ export default {
 
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url)
+
+    // (asked at the server's address before this one: see src/moved.ts)
+    const elsewhere = moved(env, request)
+    if (elsewhere) return elsewhere
 
     if (url.pathname.startsWith("/api/auth/") && unused(url.pathname))
       return json({ message: "Not found." }, 404)

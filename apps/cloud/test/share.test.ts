@@ -442,8 +442,8 @@ describe("an account deleted", () => {
 
 describe("a report, told to Slack", () => {
   const report = {
-    url: "https://cloud.enclose.dev/p/abcdefabcdef",
-    takeDown: "https://cloud.enclose.dev/p/abcdefabcdef/take-down?key=k",
+    url: "https://enclose.cloud/p/abcdefabcdef",
+    takeDown: "https://enclose.cloud/p/abcdefabcdef/take-down?key=k",
     name: "Speaker <b>|x",
     projects: ["Speaker <b>|x", "Mic"],
     bytes: 75 * 1024 ** 2,
@@ -459,7 +459,7 @@ describe("a report, told to Slack", () => {
   it("says what is reported, whose it is and why, with a way to take it down", () => {
     const said = JSON.stringify(reportMessage(report))
     expect(said).toContain(
-      "<https://cloud.enclose.dev/p/abcdefabcdef|Speaker &lt;b&gt;¦x>"
+      "<https://enclose.cloud/p/abcdefabcdef|Speaker &lt;b&gt;¦x>"
     )
     expect(said).toContain("2 projects: Speaker &lt;b&gt;|x, Mic · 75 MB")
     expect(said).toContain("_An account since deleted_")

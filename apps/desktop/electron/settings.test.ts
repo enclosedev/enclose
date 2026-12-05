@@ -150,26 +150,58 @@ describe("SettingsStore", () => {
     }
     const store = new SettingsStore(file, DEFAULTS, vault)
     const ada = { email: "ada@example.com", name: "Ada", token: "session-1" }
-    expect(store.setAccount("https://cloud.enclose.dev", ada)).toBe(true)
+    expect(store.setAccount("https://enclose.cloud", ada)).toBe(true)
     store.setAccount("http://localhost:8787", { ...ada, token: "session-2" })
     expect(fs.readFileSync(file, "utf8")).not.toContain("session-1")
 
     const again = new SettingsStore(file, DEFAULTS, vault)
-    expect(again.account("https://cloud.enclose.dev")).toEqual(ada)
+    expect(again.account("https://enclose.cloud")).toEqual(ada)
     expect(again.account("http://localhost:8787")?.token).toBe("session-2")
     expect(again.account("https://elsewhere.example")).toBeNull()
 
     // signed out on one server, still in on the other
     again.setAccount("http://localhost:8787", null)
     expect(again.account("http://localhost:8787")).toBeNull()
-    expect(again.account("https://cloud.enclose.dev")).toEqual(ada)
+    expect(again.account("https://enclose.cloud")).toEqual(ada)
     // and none kept where nothing can seal it
     const open = new SettingsStore(
       path.join(path.dirname(file), "o.json"),
       DEFAULTS
     )
-    expect(open.setAccount("https://cloud.enclose.dev", ada)).toBe(false)
-    expect(open.account("https://cloud.enclose.dev")).toBeNull()
+    expect(open.setAccount("https://enclose.cloud", ada)).toBe(false)
+    expect(open.account("https://enclose.cloud")).toBeNull()
+  })
+
+  it("moves what is kept for a server to its new address", () => {
+    const vault = {
+      seal: (text: string) => Buffer.from(text).toString("hex"),
+      unseal: (sealed: string) => Buffer.from(sealed, "hex").toString(),
+    }
+    const before = "https://cloud.enclose.dev"
+    const now = "https://enclose.cloud"
+    const store = new SettingsStore(file, DEFAULTS, vault)
+    const ada = { email: "ada@example.com", name: "Ada", token: "session-1" }
+    store.setAccount(before, ada)
+    store.setAccount("http://localhost:8787", { ...ada, token: "session-2" })
+    store.setNotBackedUp(before, ["a"])
+    store.moveServer(before, now)
+
+    const again = new SettingsStore(file, DEFAULTS, vault)
+    expect(again.account(now)).toEqual(ada)
+    expect(again.account(before)).toBeNull()
+    expect(again.account("http://localhost:8787")?.token).toBe("session-2")
+    expect(again.notBackedUp(now)).toEqual(["a"])
+    expect(fs.readFileSync(file, "utf8")).not.toContain(before)
+
+    // a sign-in at the new address already is kept over the old one
+    again.setAccount(before, { ...ada, token: "session-old" })
+    again.moveServer(before, now)
+    expect(again.account(now)?.token).toBe("session-1")
+    expect(again.account(before)).toBeNull()
+    // and with nothing kept for the old address, nothing is written
+    const written = fs.statSync(file).mtimeMs
+    again.moveServer(before, now)
+    expect(fs.statSync(file).mtimeMs).toBe(written)
   })
 
   it("keeps that this computer has been signed in on, for good", () => {
@@ -181,11 +213,11 @@ describe("SettingsStore", () => {
 
   it("keeps the projects taken off Enclose Cloud, for each server", () => {
     const store = new SettingsStore(file, DEFAULTS)
-    store.setNotBackedUp("https://cloud.enclose.dev", ["a", "b", "a"])
+    store.setNotBackedUp("https://enclose.cloud", ["a", "b", "a"])
     const again = new SettingsStore(file, DEFAULTS)
-    expect(again.notBackedUp("https://cloud.enclose.dev")).toEqual(["a", "b"])
+    expect(again.notBackedUp("https://enclose.cloud")).toEqual(["a", "b"])
     expect(again.notBackedUp("http://localhost:8787")).toEqual([])
-    again.setNotBackedUp("https://cloud.enclose.dev", [])
+    again.setNotBackedUp("https://enclose.cloud", [])
     expect(fs.readFileSync(file, "utf8")).not.toContain("notBackedUp")
   })
 
