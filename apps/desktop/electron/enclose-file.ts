@@ -24,6 +24,11 @@ import { Readable } from "node:stream"
 import { pipeline } from "node:stream/promises"
 import zlib from "node:zlib"
 
+import {
+  INDEX_FILE as INDEX,
+  INDEX_FORMAT as FORMAT,
+  type EncloseIndex,
+} from "../shared/enclose-file-format"
 import { LINKS_FILE } from "../shared/map-format"
 import {
   END,
@@ -43,21 +48,10 @@ import {
   slugOf,
 } from "./projects"
 
-/** The file in the archive that says what is in it. */
-const INDEX = "enclose-file.json"
-/** Which way of writing one this is: a file of a later one is not read as this one. */
-const FORMAT = 1
 /** The most an Enclose file may come to, unpacked. */
 const MOST = 4 * 1024 ** 3
 
-/** What an Enclose file says it holds. */
-export type EncloseIndex = {
-  format: number
-  /** the group's name, where it has one of its own */
-  group: string | null
-  /** in the order the group lists them; `id` is what the others' links know it by */
-  projects: { id: string; name: string; folder: string }[]
-}
+export type { EncloseIndex }
 
 /** A project to go in an Enclose file: what it is known and called by, and its folder. */
 export type ToPack = { id: string; name: string; path: string }
@@ -288,6 +282,75 @@ export function writeProjects(
   } catch (error) {
     for (const { dir } of written)
       fs.rmSync(dir, { recursive: true, force: true })
+    throw error
+  }
+  return written
+}
+
+/**
+ * What a package says it holds (packages.ts), where it says so as an Enclose file does.
+ * It throws, saying why, where it does not.
+ */
+export function readPackageIndex(dir: string): EncloseIndex {
+  let said: string
+  try {
+    said = fs.readFileSync(path.join(dir, INDEX), "utf8")
+  } catch {
+    throw new Error("It is not an Enclose file, or it is damaged.")
+  }
+  let read: unknown = null
+  try {
+    read = JSON.parse(said)
+  } catch {
+    // not what one says
+  }
+  const index = readIndex(read)
+  if (index) return index
+  const format = (read as { format?: unknown } | null)?.format
+  throw new Error(
+    typeof format === "number" && format > FORMAT
+      ? "It was made by a newer Enclose: update the app to open it."
+      : "It is not an Enclose file, or it is damaged."
+  )
+}
+
+/**
+ * Copy each project of a package that came from elsewhere (somebody's, sent) to a folder
+ * of its own in `into`, as `writeProjects` writes those of an Enclose file, and leaving
+ * out what that leaves out: its history, its Pythons, what may hold a secret, and what
+ * an agent takes for instructions or settings. Links are not followed, nor copied: a
+ * link in somebody's package may point anywhere on this computer. Where one cannot be
+ * copied, none is.
+ */
+export async function copyPackage(
+  dir: string,
+  into: string,
+  now = new Date()
+): Promise<Written[]> {
+  const index = readPackageIndex(dir)
+  const written: Written[] = []
+  try {
+    for (const project of index.projects) {
+      const from = path.join(dir, project.folder)
+      if (!fs.statSync(from).isDirectory())
+        throw new Error(`"${project.folder}" is not a folder`)
+      const to = makeFolder(into, folderName(project.name, now))
+      written.push({ dir: to, name: project.name, was: project.id })
+      await fs.promises.cp(from, to, {
+        recursive: true,
+        filter: async (source) => {
+          if (source === from) return true
+          if (leftOut(path.basename(source))) return false
+          const stat = await fs.promises.lstat(source)
+          return stat.isDirectory() || stat.isFile()
+        },
+      })
+      dropOwnSettings(to)
+      boardsTogether(to)
+    }
+  } catch (error) {
+    for (const { dir: made } of written)
+      fs.rmSync(made, { recursive: true, force: true })
     throw error
   }
   return written

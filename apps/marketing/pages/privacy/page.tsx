@@ -29,8 +29,8 @@ export default function Privacy() {
           held;
         </li>
         <li>
-          that a group was saved as an Enclose file: how many projects and files went in it,
-          and how big it came to; and that the code of projects opened from one was trusted;
+          that the code of projects opened from an Enclose file was trusted; and, once, how
+          many projects were put in Enclose files as the app was updated;
         </li>
         <li>
           that a group was shared on Enclose Cloud or stopped being: whether it worked, whether

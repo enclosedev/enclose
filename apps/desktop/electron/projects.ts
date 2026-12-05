@@ -17,6 +17,16 @@ import { boardsWritten } from "./boards"
 import { ASSEMBLY_FOLDER } from "../shared/assembly-format"
 import { missing, setAside, writeWhole } from "./atomic"
 import { markedManaged } from "./backup"
+import {
+  clearIfEmpty,
+  copyInto,
+  copyIntoNow,
+  makePackage,
+  moveInto,
+  packageOf,
+  placeFor,
+  writeIndex,
+} from "./packages"
 import { isInside } from "./turn"
 import {
   BOARD_FOLDER,
@@ -85,6 +95,11 @@ type Saved = {
    * and in its group as before, and shown again from Settings, Account.
    */
   hidden?: boolean
+  /**
+   * The folder it was copied in from, into its group's package, where it was a folder the
+   * user had opened where it was: opened again, it is this project, and not another copy.
+   */
+  from?: string
 }
 
 /**
@@ -108,6 +123,12 @@ type Group = {
   /** when the user pinned it to the top of the list, if they have */
   pinned?: number
   addedAt: number
+  /**
+   * Its package: the folder its projects are kept in, where projects go, called as it is
+   * (packages.ts). None for a group of projects kept where they were, from before there
+   * were packages.
+   */
+  home?: string
 }
 
 /**
@@ -474,6 +495,18 @@ export class Projects {
    * read: null where there was nothing wrong with it. The list starts empty in its place.
    */
   readonly aside: string | null = null
+  /**
+   * Where projects go: where the groups' packages are made. Null where projects are kept
+   * where they are, as they were before there were packages.
+   */
+  private readonly where: (() => string) | null
+  /** packages of groups that are gone, or that moved: taken away once nothing is in them */
+  private vacated = new Set<string>()
+  /**
+   * The projects whose folders could not be copied in from where they were, this time the
+   * app is open: not tried again until it is opened again (a disk that is full, say).
+   */
+  private notCopied = new Set<string>()
 
   /** one of a project's circuit boards was written: in its folder, by what it is known by */
   private readonly onBoard: (id: string, root: string, board: string) => void
@@ -486,13 +519,25 @@ export class Projects {
     file: string,
     onChange: () => void,
     onBoard: (id: string, root: string, board: string) => void = () => {},
-    { later = false }: { later?: boolean } = {}
+    {
+      later = false,
+      where,
+    }: {
+      later?: boolean
+      /** where projects go, each group in a package of its own (see `where`) */
+      where?: () => string
+    } = {}
   ) {
     this.file = file
     this.onChange = onChange
     this.onBoard = onBoard
-    let state: { projects?: unknown; groups?: unknown; kept?: boolean } | null =
-      null
+    this.where = where ?? null
+    let state: {
+      projects?: unknown
+      groups?: unknown
+      kept?: boolean
+      vacated?: unknown
+    } | null = null
     try {
       const read: unknown = JSON.parse(fs.readFileSync(file, "utf8"))
       if (typeof read !== "object" || read === null || Array.isArray(read))
@@ -518,7 +563,11 @@ export class Projects {
         if (!Number.isFinite(group.pinned)) delete group.pinned
         if (typeof group.name !== "string" || !group.name) delete group.name
         if (group.own !== true) delete group.own
+        if (typeof group.home !== "string" || !group.home) delete group.home
       }
+      if (Array.isArray(state.vacated))
+        for (const home of state.vacated as unknown[])
+          if (typeof home === "string") this.vacated.add(home)
       for (const project of this.saved) {
         if (project.hidden !== true) delete project.hidden
         if (!fs.existsSync(project.path)) this.unavailable.add(project.id)
@@ -548,11 +597,57 @@ export class Projects {
     writeWhole(
       this.file,
       JSON.stringify(
-        { projects: this.saved, groups: this.groups, kept: true },
+        {
+          projects: this.saved,
+          groups: this.groups,
+          kept: true,
+          // (kept until they are taken away, the app quit before or not)
+          ...(this.vacated.size > 0 && { vacated: [...this.vacated] }),
+        },
         null,
         2
       )
     )
+    this.writeIndexes()
+  }
+
+  /**
+   * Have each group's package say what it holds, as an Enclose file says it: the group's
+   * name, and its projects whose folders are in it, in the order they are listed.
+   */
+  private writeIndexes() {
+    for (const group of this.groups) {
+      const home = group.home
+      if (!home || !fs.existsSync(home)) continue
+      writeIndex(home, {
+        group: group.name ?? null,
+        projects: this.saved
+          .filter((p) => p.group === group.id && packageOf(p.path) === home)
+          .map((p) => ({
+            id: p.id,
+            name: p.name ?? path.basename(p.path),
+            folder: path.basename(p.path),
+          })),
+      })
+    }
+  }
+
+  /**
+   * A group's package, made where projects go if it has none yet. Null where projects are
+   * kept where they are, or the package cannot be made.
+   */
+  private homeOf(group: Group): string | null {
+    if (!this.where) return null
+    if (group.home && fs.existsSync(group.home)) return group.home
+    try {
+      // (as the projects' folders are known: by where they really are)
+      group.home = fs.realpathSync(
+        makePackage(this.where(), group.name ?? NEW_GROUP)
+      )
+    } catch {
+      return null
+    }
+    return group.home
   }
 
   /**
@@ -589,6 +684,8 @@ export class Projects {
       this.saved.some((p) => p.group === g.id)
     )
     if (left.length !== this.groups.length) changed = true
+    for (const gone of this.groups)
+      if (gone.home && !left.includes(gone)) this.vacated.add(gone.home)
     this.groups = left
     return changed
   }
@@ -1263,11 +1360,201 @@ export class Projects {
     return "done"
   }
 
+  /**
+   * See that each project's folder is in its group's package, and each package is called
+   * as its group is: what a group renamed, a project put in another group, or a folder
+   * from before there were packages, comes to. Done only where nothing is at work
+   * (`atRest`) in the groups it touches, since an agent at work in one project is told
+   * where the others of its group are: what cannot be done yet is done the next time.
+   *
+   * A folder from before there were packages (`port`) is moved in where it is in the
+   * folder projects go in, which is the app's; one anywhere else is the user's, opened
+   * where it was, and is copied in, the folder itself left as it was. `moved` hears of
+   * each folder that is somewhere else now, and `step` of each that was moved or copied.
+   * Whether anything changed.
+   */
+  async settle(
+    atRest: (id: string) => boolean,
+    moved: (from: string, to: string) => void,
+    {
+      port = false,
+      step,
+    }: { port?: boolean; step?: (done: number, total: number) => void } = {}
+  ): Promise<boolean> {
+    if (!this.where) return false
+    let where: string
+    try {
+      where = fs.realpathSync(this.where())
+    } catch {
+      // (not made yet: nothing is in it)
+      where = this.where()
+    }
+    const homes = this.homes()
+    const groupAtRest = (id: string | undefined) =>
+      this.saved.every((p) => p.group !== id || atRest(p.id))
+    let changed = false
+
+    // each project in its group's package
+    const out = this.toSettle(port)
+    let done = 0
+    for (const project of out) {
+      const group = this.groups.find((g) => g.id === project.group)
+      if (!group || !this.saved.includes(project)) continue
+      const inside = packageOf(project.path)
+      const from = inside && homes.has(inside) ? inside : null
+      const fromGroup = from
+        ? this.groups.find((g) => g.home === from)?.id
+        : undefined
+      if (!groupAtRest(group.id) || (fromGroup && !groupAtRest(fromGroup)))
+        continue
+      const home = this.homeOf(group)
+      if (!home) continue
+      const was = project.path
+      let to: string
+      try {
+        if (from || path.dirname(was) === where) to = moveInto(was, home)
+        else {
+          to = await copyInto(was, home)
+          // (anything may have come of it meanwhile)
+          if (!this.saved.includes(project) || project.path !== was) {
+            fs.rmSync(to, { recursive: true, force: true })
+            continue
+          }
+          project.from = was
+        }
+      } catch {
+        // where it cannot be, it is tried again the next time: a copy, which may take
+        // a while, the next time the app is opened
+        if (!from && path.dirname(was) !== where) this.notCopied.add(project.id)
+        continue
+      }
+      if (from) this.vacated.add(from)
+      this.repath(project, to, moved)
+      changed = true
+      step?.(++done, out.length)
+    }
+
+    // each package called as its group is
+    for (const group of this.groups) {
+      const home = group.home
+      if (!home || !fs.existsSync(home) || !groupAtRest(group.id)) continue
+      const called = placeFor(path.dirname(home), group.name ?? NEW_GROUP, home)
+      if (called === home) continue
+      try {
+        fs.renameSync(home, called)
+      } catch {
+        continue
+      }
+      group.home = called
+      for (const project of this.saved)
+        if (packageOf(project.path) === home)
+          this.repath(
+            project,
+            path.join(called, path.basename(project.path)),
+            moved
+          )
+      changed = true
+    }
+
+    // packages nothing is in any longer
+    const vacated = this.vacated.size
+    for (const home of this.vacated)
+      if (
+        this.groups.some((g) => g.home === home) ||
+        clearIfEmpty(home) ||
+        !fs.existsSync(home)
+      )
+        this.vacated.delete(home)
+
+    if (changed || this.vacated.size !== vacated) this.save()
+    if (changed) this.onChange()
+    return changed
+  }
+
+  /**
+   * The projects whose folders are not in their group's package: those from before there
+   * were packages only where they are to be brought in (`port`). Not those whose folders
+   * are not there.
+   */
+  private toSettle(port: boolean): Saved[] {
+    if (!this.where) return []
+    const homes = this.homes()
+    return this.saved.filter((project) => {
+      if (this.unavailable.has(project.id) || this.notCopied.has(project.id))
+        return false
+      const home = this.groups.find((g) => g.id === project.group)?.home
+      const inside = packageOf(project.path)
+      if (inside && inside === home) return false
+      return port || (inside !== null && homes.has(inside))
+    })
+  }
+
+  /** The app's packages: its groups', and those of groups that are gone, not taken away yet. */
+  private homes(): Set<string> {
+    const homes = new Set(this.vacated)
+    for (const group of this.groups) if (group.home) homes.add(group.home)
+    return homes
+  }
+
+  /**
+   * Whether anything is left for `settle` to do: a folder not in its group's package, or
+   * a package not called as its group is.
+   */
+  unsettled(port: boolean): boolean {
+    if (this.toSettle(port).length > 0) return true
+    return this.groups.some(
+      (group) =>
+        group.home !== undefined &&
+        fs.existsSync(group.home) &&
+        placeFor(
+          path.dirname(group.home),
+          group.name ?? NEW_GROUP,
+          group.home
+        ) !== group.home
+    )
+  }
+
+  /**
+   * How many folders from before there were packages are yet to be brought into them: what
+   * the app says it is at, as it does so.
+   */
+  toPort(): number {
+    return this.toSettle(true).length
+  }
+
+  /**
+   * The package a group's projects are kept in, where it is there: what the Finder shows
+   * of them. Null for a group that has none.
+   */
+  packageOf(groupId: string): string | null {
+    const home = this.groups.find((g) => g.id === groupId)?.home
+    return home && fs.existsSync(home) ? home : null
+  }
+
+  /**
+   * The first project listed of the group a package is the package of, opened from the
+   * Finder, say: null where it is no group's.
+   */
+  atPackage(dir: string): string | null {
+    let real: string
+    try {
+      real = fs.realpathSync(dir)
+    } catch {
+      return null
+    }
+    const group = this.groups.find((g) => g.home === real)
+    if (!group) return null
+    return (
+      listOrder(this.saved, this.groups).find((p) => p.group === group.id)
+        ?.id ?? null
+    )
+  }
+
   /** Whether a folder is one of the projects already. */
   knows(dir: string): boolean {
     try {
       const real = fs.realpathSync(dir)
-      return this.saved.some((p) => p.path === real)
+      return this.saved.some((p) => p.path === real || p.from === real)
     } catch {
       return false
     }
@@ -1310,11 +1597,16 @@ export class Projects {
      * the id it goes by, where it has one already: a project restored from Enclose Cloud
      * keeps the one it was backed up under, and goes on being backed up as that
      */
-    id?: string
+    id?: string,
+    /**
+     * a folder of the user's, opened where it is, is copied into its group's package,
+     * and is the project from then on: the folder itself is left as it was
+     */
+    { copy = false }: { copy?: boolean } = {}
   ): string {
     const real = fs.realpathSync(dir)
     // (one whose folder was not there is the same project, with all that was kept of it)
-    const existing = this.saved.find((p) => p.path === real)
+    const existing = this.saved.find((p) => p.path === real || p.from === real)
     if (existing) {
       if (this.unavailable.delete(existing.id)) {
         this.locate(existing)
@@ -1331,9 +1623,24 @@ export class Projects {
         made?.standIn ? undefined : (made?.name ?? path.basename(real)),
         now
       )
+    // A folder the app has just made goes in the group's package, as it is: nothing is
+    // at work in it yet. (One the user opened where it was is copied in after: `settle`.)
+    let at = real
+    let from: string | undefined
+    const home = made || copy ? this.homeOf(group) : null
+    if (home && packageOf(real) !== home)
+      try {
+        if (made) at = moveInto(real, home)
+        else {
+          at = copyIntoNow(real, home)
+          from = real
+        }
+      } catch {
+        // kept where it is, and moved or copied in once it can be (`settle`)
+      }
     const project: Saved = {
       id: id && !this.saved.some((p) => p.id === id) ? id : newId(),
-      path: real,
+      path: at,
       ...(made
         ? {
             name: made.name,
@@ -1345,6 +1652,7 @@ export class Projects {
         : {}),
       addedAt: now,
       group: group.id,
+      ...(from && { from }),
     }
     this.saved.push(project)
     if (made?.reading)
@@ -1514,6 +1822,19 @@ export class Projects {
     } catch {
       return
     }
+    this.repath(project, to, moved)
+  }
+
+  /**
+   * A project's folder is somewhere else now, moved or copied there by the app: follow
+   * it. `moved` hears of where it went.
+   */
+  private repath(
+    project: Saved,
+    to: string,
+    moved: (from: string, to: string) => void
+  ) {
+    const from = project.path
     project.path = to
     // the model is the same model, somewhere else: watched there, without being taken
     // for a new one
@@ -1528,6 +1849,7 @@ export class Projects {
     this.locateScene(project)
     this.locateTools(project)
     this.locateGuides(project)
+    this.locateBoards(project)
     this.locateColours(project)
     moved(from, to)
   }

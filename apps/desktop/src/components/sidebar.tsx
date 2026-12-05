@@ -838,11 +838,11 @@ function ProjectMenu({
           >
             Open folder
           </ContextMenuItem>
-          {/* the whole group goes in it: a speaker with its mic is the one thing */}
+          {/* its group's package, the one file that is sent: a speaker with its mic */}
           <ContextMenuItem
-            onClick={() => void window.cad.projects.export(project.id)}
+            onClick={() => void window.cad.projects.showInFolder(project.id)}
           >
-            {alone ? "Save as Enclose file…" : "Save group as Enclose file…"}
+            {MAC ? "Show in Finder" : "Show in folder"}
           </ContextMenuItem>
           <ContextMenuItem onClick={() => setSharing(project.group.id)}>
             {shared ? "Shared…" : alone ? "Share…" : "Share group…"}
