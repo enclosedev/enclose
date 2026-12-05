@@ -3,7 +3,7 @@ import { REPOSITORY } from '../../shell/Header'
 
 export default function Privacy() {
   return (
-    <Legal page="privacy" title="Privacy Policy" updated="10 November 2026">
+    <Legal page="privacy" title="Privacy Policy" updated="5 December 2026">
       <p>
         Enclose is an open-source project maintained by Glauber. This page says what the
         Enclose app and this website send anywhere, and what they do not. In short: the app
@@ -190,6 +190,11 @@ export default function Privacy() {
         may give an address of its own that forwards to yours instead, if you ask it to.
         What they hand over to sign you in is used for that and not kept.
       </p>
+      <p>
+        Signing in, in the browser, leaves a cookie on <code>enclose.cloud</code> that keeps
+        you signed in there, so that a shared page can say as whom. It is used for nothing
+        else, and the app does not use it: it keeps a sign-in of its own.
+      </p>
       <p>What the server keeps of an account:</p>
       <ul>
         <li>your email address, your name and, from Google, the link to your picture;</li>
@@ -220,7 +225,17 @@ export default function Privacy() {
         page shows the group&rsquo;s and projects&rsquo; names, never your email or name.
         Stopping sharing, or deleting your account, deletes it. Reporting a page sends what
         is written in the report, with an email address if one is given, to Enclose, to look
-        into; it is kept with the page and deleted with it.
+        into; it is kept with the page and deleted with it. Enclose reads reports in a
+        channel of its own on <a href="https://slack.com/trust/privacy/privacy-policy">Slack</a>,
+        where each report is posted with the page’s link and name and the email address of
+        the account that shared it.
+      </p>
+      <p>
+        A shared page loads nothing from anywhere but <code>enclose.cloud</code>, and sets no
+        cookie for anybody not signed in. As any server does, Enclose’s server sees the
+        address each request comes from and the browser it comes from, and Cloudflare keeps
+        its logs of them for up to a week. How often a page is seen or downloaded is not
+        counted.
       </p>
 
       <h2>Firmware secrets</h2>

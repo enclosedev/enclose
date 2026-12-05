@@ -3,11 +3,12 @@ import { REPOSITORY } from '../../shell/Header'
 
 export default function Terms() {
   return (
-    <Legal page="terms" title="Terms of Use" updated="10 November 2026">
+    <Legal page="terms" title="Terms of Use" updated="5 December 2026">
       <p>
         Enclose is an open-source project maintained by Glauber. These terms cover this
         website, the Enclose app as it is downloaded from the project’s releases, and the
-        Enclose account and Enclose Cloud it offers. Using any of them means you accept them.
+        Enclose account and Enclose Cloud it offers, with the pages Enclose Cloud serves at{' '}
+        <code>enclose.cloud</code>. Using any of them means you accept them.
       </p>
 
       <h2>The app is open source</h2>
@@ -60,6 +61,35 @@ export default function Terms() {
         everything it kept on Enclose Cloud, for good.
       </p>
 
+      <h2>Sharing</h2>
+      <p>
+        Sharing a group puts it on a page of its own on Enclose Cloud. Anybody with its link
+        can see its models there, download its files, and add it to Enclose. Share only what
+        you have the right to share. Sharing it lets Enclose keep it and show it to anyone
+        with the link; what others may do with it beyond that is up to the license you give
+        it, if you give one.
+      </p>
+      <p>
+        Nothing you share may be unlawful, infringe anyone’s rights, or be made to harm the
+        people who open it, such as code meant to damage their machine. Anybody can report a
+        page. A share that breaks these terms may be taken down without notice, and a share
+        taken down cannot be shared again; an account that keeps sharing such things may be
+        suspended or deleted.
+      </p>
+      <p>
+        You can stop sharing at any time, and deleting your account stops it too. The page
+        and its files are then gone from Enclose Cloud, but what others already downloaded
+        stays with them.
+      </p>
+
+      <h2>Opening what others made</h2>
+      <p>
+        A project from an Enclose file or a shared link comes with code: the Python that
+        builds its models, and a firmware’s source. That code runs on your machine, with
+        your permissions, once you trust it, and an agent may run it too. Enclose does not
+        check what others share. Trust a project only if you trust where it came from.
+      </p>
+
       <h2>Agents and their providers</h2>
       <p>
         Enclose works through coding agents that you install and sign in to yourself: Claude
@@ -85,6 +115,14 @@ export default function Terms() {
         that the board works, meets a board house’s rules, or is safe to power. Check it
         before you order one. What you order from a board house is between you and them.
       </p>
+      <p>
+        So is a firmware. Flashing one to a board, or running its tests there, can leave the
+        board unable to start, and can move or power what is wired to it. Check the wiring,
+        the power and what the code does before you flash it, and keep people and anything
+        fragile clear of what it drives. A secret you give a firmware, such as a Wi-Fi
+        password, is kept on your machine and on the board, not by Enclose, which cannot
+        get it back for you.
+      </p>
 
       <h2>Early software</h2>
       <p>
@@ -96,7 +134,8 @@ export default function Terms() {
       <p>
         Use the site, the app and Enclose Cloud within the law. Do not use them to harm
         others, and do not attack or overload the site, Enclose’s server, or the services its
-        downloads come from.
+        downloads come from. Do not use shared pages to send people malware, to spam, or to
+        host files that have nothing to do with what is made in Enclose.
       </p>
 
       <h2>No charge</h2>
