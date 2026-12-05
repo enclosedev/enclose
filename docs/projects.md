@@ -224,6 +224,12 @@ opened: in a group of its own, untrusted until you trust it. Without the app, th
 downloads the Enclose file instead. Nobody needs an account to see it or have it;
 signed in, in the browser, the page says as whom.
 
+To lead people to it from a website or a README, **Copy button**, at the end of the link in its
+dialog, copies the code for an **Add to Enclose** button: the server's badge (`cloud.enclose.dev/badge.svg`, black,
+or `badge-light.svg`, white) as an image linked to the page. The badges are drawn
+paths, the logo and the label outlined in Inter, so they look the same everywhere and
+need no font.
+
 The link stays the same as the group changes: **Shared** on its cards' menu has it to
 copy (click it) or open, **Update** to share the projects as they are now, and **Stop
 sharing**, after which the link says nothing is shared there (sharing it again gives a
