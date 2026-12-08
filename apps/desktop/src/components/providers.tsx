@@ -233,7 +233,7 @@ function Models({ provider }: { provider: Provider }) {
     <section className="flex flex-col gap-5">
       <h3 className="mb-2 text-sm font-medium">Models</h3>
       {all.length === 0 && (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-balance text-muted-foreground">
           {provider.checking
             ? `Asking ${cli} for its models…`
             : `${cli} has not said what models it has.`}
@@ -499,7 +499,7 @@ function Command({ text }: { text: string }) {
 function Install({ provider }: { provider: Provider }) {
   const { name, install, docs, notTheApp } = PROVIDER_WORDS[provider.id]
   return (
-    <div className="flex flex-col gap-3 text-sm text-muted-foreground">
+    <div className="flex flex-col gap-3 text-sm text-balance text-muted-foreground">
       {notTheApp && <p>{notTheApp}</p>}
       <div className="flex flex-col items-start gap-2">
         <p>Open Terminal and type</p>
@@ -533,7 +533,7 @@ function Trouble({ provider }: { provider: Provider }) {
       title={provider.status?.trouble ?? undefined}
     >
       <p className="font-medium">{wrong.title}</p>
-      <p className="text-muted-foreground">
+      <p className="text-balance text-muted-foreground">
         Open Terminal and type{" "}
         <code className="rounded-md bg-foreground/6 px-1.5 py-0.5 font-mono text-[13px] text-foreground">
           {wrong.command}
@@ -562,7 +562,7 @@ function Body({ provider, id }: { provider: Provider; id: string }) {
         tone !== "warn" &&
         detail &&
         (!missing || provider.settings.binary) && (
-          <p className="text-sm text-muted-foreground">{detail}</p>
+          <p className="text-sm text-balance text-muted-foreground">{detail}</p>
         )}
       {missing && <Install provider={provider} />}
       <Models provider={provider} />

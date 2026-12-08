@@ -378,7 +378,7 @@ function General() {
       <Group title="Downloads">
         <Row
           title="Date in file names"
-          detail={`Starts the name of what you download with the day, as in ${dated("table-clock.step")}.`}
+          detail={`Example: ${dated("table-clock.step")}`}
         >
           <Switch
             aria-label="Start the names of downloaded files with the date"

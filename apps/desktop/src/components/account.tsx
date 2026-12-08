@@ -54,7 +54,7 @@ export function AccountPage() {
         <SignedOut account={account} />
       )}
       {account.server && (
-        <p className="-mt-4 px-1 text-sm text-muted-foreground">
+        <p className="-mt-4 px-1 text-sm text-balance text-muted-foreground">
           On the server at{" "}
           <a
             href={account.server}

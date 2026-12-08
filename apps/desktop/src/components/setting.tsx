@@ -28,7 +28,7 @@ export function Group({
  * that may `wrap` puts its control underneath where there is no room beside. One in
  * `halves` gives each side half of the row, whatever is on it, for the control to fill:
  * a run of them lines up down the middle. One that is `flush` leaves the room at its
- * sides to what holds it.
+ * sides to what holds it. What it does, under its title, has its lines broken evenly.
  */
 export function Row({
   title,
@@ -44,7 +44,10 @@ export function Row({
   wrap?: boolean
   halves?: boolean
   flush?: boolean
-  /** break its lines evenly, rather than as far along as each goes */
+  /**
+   * break the lines of its title evenly, rather than as far along as each goes: what it
+   * does is always broken so
+   */
   balance?: boolean
   children?: React.ReactNode
 }) {
@@ -67,12 +70,7 @@ export function Row({
           {title}
         </span>
         {detail && (
-          <span
-            className={cn(
-              "text-sm text-muted-foreground",
-              balance && "text-balance"
-            )}
-          >
+          <span className="text-sm text-balance text-muted-foreground">
             {detail}
           </span>
         )}
