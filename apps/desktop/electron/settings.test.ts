@@ -25,6 +25,7 @@ const DEFAULTS = {
   lookOver: true,
   analytics: true,
   versions: true,
+  versionsKeptDays: 3,
 }
 
 describe("providerSettings", () => {
@@ -75,6 +76,7 @@ describe("SettingsStore", () => {
       lookOver: false,
       analytics: true,
       versions: true,
+      versionsKeptDays: 3,
     })
     expect(again.provider("grok")).toEqual({
       ...providerDefaults("grok"),

@@ -16,6 +16,10 @@
 // Where versions are not kept (it can be switched off in the settings), nothing is
 // copied: the folder is the one version there is, and which conversation is on only
 // follows the one that is shown. Copies made before that stay as they were made.
+//
+// A copy is not kept for ever: one left alone longer than the settings say is let go
+// (see prune), and its conversation, turned to again, carries on from the folder as it
+// then is. The main version's copy is kept, however old.
 import fs from "node:fs"
 import path from "node:path"
 
@@ -39,13 +43,29 @@ type Index = {
    * the first to have begun is, then (see threads.ts).
    */
   main: string | null
+  /**
+   * The conversations whose copy was let go for having been left alone too long, not
+   * turned to since: each is told so, the next time it is.
+   */
+  cleared: string[]
+  /**
+   * The conversations turned to since their copy was let go, whose agent has not been
+   * told so yet: it is, with what is next said in it (see threads.ts).
+   */
+  untold: string[]
 }
 
 /**
  * A folder that became another conversation's: whose it was, whose it is, and whether
  * its files were put as they had been copied for that one (it had been left before).
  */
-export type Turned = { from: string | null; to: string; restored: boolean }
+export type Turned = {
+  from: string | null
+  to: string
+  restored: boolean
+  /** the one turned to had its copy let go (see prune): it has the folder as it was */
+  cleared?: boolean
+}
 
 /** How each file of a folder stood when it was copied aside, by where it is in the folder. */
 type Stood = Record<string, { size: number; mtimeMs: number }>
@@ -92,7 +112,7 @@ export class Versions {
   private index(projectId: string): Index {
     let index = this.indexes.get(projectId)
     if (index) return index
-    index = { on: null, turning: null, main: null }
+    index = { on: null, turning: null, main: null, cleared: [], untold: [] }
     try {
       const kept = JSON.parse(
         fs.readFileSync(path.join(this.root(projectId), "index.json"), "utf8")
@@ -101,6 +121,8 @@ export class Versions {
         on: named(kept?.on) ? kept.on : null,
         turning: named(kept?.turning) ? kept.turning : null,
         main: named(kept?.main) ? kept.main : null,
+        cleared: Array.isArray(kept?.cleared) ? kept.cleared.filter(named) : [],
+        untold: Array.isArray(kept?.untold) ? kept.untold.filter(named) : [],
       }
     } catch {
       // nothing kept, or nothing that reads as it
@@ -346,6 +368,7 @@ export class Versions {
         this.save(projectId)
         restored = true
       }
+      let cleared = false
       if (index.on !== to) {
         // only a folder that was copied aside is put another way: nothing is lost by it
         // (one with too much in it to copy is this one's as it stands, as it would be
@@ -363,9 +386,15 @@ export class Versions {
           index.turning = null
         }
         index.on = to
+        // (without versions, every conversation has the one folder: nothing is lost)
+        cleared = how.kept && index.cleared.includes(to)
+        index.cleared = index.cleared.filter((one) => one !== to)
+        if (cleared && !index.untold.includes(to)) index.untold.push(to)
         this.save(projectId)
       }
-      return from === to && !restored ? null : { from, to, restored }
+      return from === to && !restored
+        ? null
+        : { from, to, restored, ...(cleared ? { cleared } : {}) }
     })
   }
 
@@ -415,12 +444,69 @@ export class Versions {
       const kept = this.root(projectId, conversationId)
       await fs.promises.rm(`${kept}.new`, { recursive: true, force: true })
       await fs.promises.rm(kept, { recursive: true, force: true })
-      if (index.main === conversationId) {
-        index.main = null
-        this.save(projectId)
-      }
+      if (index.main === conversationId) index.main = null
+      index.cleared = index.cleared.filter((one) => one !== conversationId)
+      index.untold = index.untold.filter((one) => one !== conversationId)
+      this.save(projectId)
       return true
     })
+  }
+
+  /**
+   * Let go of the copies of a project's folder made for conversations before `before`
+   * (ms): but not those of the conversations in `keep`, nor one the folder is part of
+   * the way to being. A conversation whose copy goes, other than the one the folder is
+   * (whose copy is the folder as it was when it was last left), is told so the next
+   * time it is turned to. Resolves to how many copies went.
+   */
+  prune(projectId: string, before: number, keep: Set<string>): Promise<number> {
+    return this.queued(projectId, async () => {
+      if (!named(projectId)) return 0
+      const index = this.index(projectId)
+      let names: string[]
+      try {
+        names = await fs.promises.readdir(this.root(projectId))
+      } catch {
+        return 0
+      }
+      let gone = 0
+      for (const name of names) {
+        // one cut short, left behind by an app quit while it was made
+        const half = name.endsWith(".new") ? name.slice(0, -4) : null
+        const conversationId = half ?? name
+        if (!named(conversationId) || keep.has(conversationId)) continue
+        if (conversationId === index.turning) continue
+        const at = path.join(this.root(projectId), name)
+        // when it was made: when its conversation was last left
+        const made = await fs.promises
+          .stat(half ? at : path.join(at, STOOD))
+          .then((stat) => stat.mtimeMs)
+          .catch(() => 0)
+        if (made >= before) continue
+        await fs.promises.rm(at, { recursive: true, force: true })
+        if (half) continue
+        gone++
+        if (
+          conversationId !== index.on &&
+          !index.cleared.includes(conversationId)
+        )
+          index.cleared.push(conversationId)
+      }
+      if (gone > 0) this.save(projectId)
+      return gone
+    })
+  }
+
+  /**
+   * Whether a conversation's agent is to be told that its copy of the folder was let go,
+   * and it carries on from the folder as another left it: it is then told.
+   */
+  toTell(projectId: string, conversationId: string): boolean {
+    const index = this.index(projectId)
+    if (!index.untold.includes(conversationId)) return false
+    index.untold = index.untold.filter((one) => one !== conversationId)
+    this.save(projectId)
+    return true
   }
 
   /** A project is taken off the list: none of its versions are kept. */

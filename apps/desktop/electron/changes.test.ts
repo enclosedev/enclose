@@ -56,6 +56,26 @@ describe("Changes", () => {
     write("notes.txt", "keep me")
   })
 
+  it("lets go of the turns had before a time, which can no longer be taken back", async () => {
+    const changes = new Changes(kept)
+    await turn(changes, "taller", () => write("model.py", "box(20)"))
+    await turn(changes, "wider", () => write("model.py", "box(30)"))
+    expect(await changes.undo("p1", folder)).toMatchObject({ ok: true })
+    // nothing is old yet
+    expect(await changes.prune("p1", Date.now() - 60_000)).toBe(0)
+    expect(changes.last("p1").undo?.what).toBe("taller")
+    expect(await changes.prune("p1", Date.now() + 1)).toBe(2)
+    expect(changes.last("p1")).toEqual({ undo: null, redo: null })
+    expect(new Changes(kept).last("p1")).toEqual({ undo: null, redo: null })
+    expect(fs.readdirSync(path.join(kept, "p1"))).toEqual(["index.json"])
+    expect(fs.existsSync(path.join(kept, "p1.latest"))).toBe(false)
+    expect(read("model.py")).toBe("box(20)")
+    // and the next turn is kept as ever
+    await turn(changes, "deeper", () => write("model.py", "box(40)"))
+    expect(await changes.undo("p1", folder)).toMatchObject({ ok: true })
+    expect(read("model.py")).toBe("box(20)")
+  })
+
   it("keeps what a turn wrote to, made and took away, and nothing it left alone", async () => {
     const changes = new Changes(kept)
     const change = await turn(changes, "Make it taller", () => {

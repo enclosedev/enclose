@@ -208,7 +208,13 @@ export type Undone =
  * A project's folder became another of its conversations': whose it was, whose it is,
  * and whether its files were put as that one had left them (see electron/versions.ts).
  */
-export type Turned = { from: string | null; to: string; restored: boolean }
+export type Turned = {
+  from: string | null
+  to: string
+  restored: boolean
+  /** the one turned to had its copy of the folder let go, for being left alone too long */
+  cleared?: boolean
+}
 
 /** A folder on disk, and the conversations about it. */
 export type Project = {
@@ -976,7 +982,17 @@ export type Settings = {
    * a project is the one version of it, whichever conversation is had about it.
    */
   versions: boolean
+  /**
+   * How many days a version is kept as it was left, and what its agent did can be taken
+   * back: a version left alone longer has its copy of the folder let go, and carries on
+   * from the folder as it then is; and a turn older than that can no longer be taken
+   * back (electron/versions.ts, electron/changes.ts). The main version's copy is kept.
+   */
+  versionsKeptDays: number
 }
+
+/** How many days versions can be kept for, and how many to begin with. */
+export const VERSIONS_KEPT_DAYS = { min: 1, max: 90, initial: 3 }
 
 /**
  * What the window tells the app was put to use, for that count: the things the view can
@@ -1694,6 +1710,19 @@ export type CadApi = {
     setAnalytics(on: boolean): Promise<Settings>
     /** whether each conversation is to have the project its own way; resolves likewise */
     setVersions(on: boolean): Promise<Settings>
+    /** how many days versions are kept as they were left; resolves likewise */
+    setVersionsKeptDays(days: number): Promise<Settings>
+    /**
+     * How much room the copies of the versions, and what can be taken back, take, in
+     * bytes. Copies that share what they have are counted whole: they may take less.
+     */
+    versionsRoom(): Promise<number>
+    /**
+     * Let go of all of it now, once the user says yes to it: every version's copy but
+     * the main one's, and all that can be taken back. Resolves to the room it then
+     * takes, or null where they said no.
+     */
+    clearVersions(): Promise<number | null>
   }
   analytics: {
     /** say that the view was put into one of these, for the app's count of its use */
@@ -1903,6 +1932,9 @@ export const CHANNEL = {
   settingsSetLookOver: "settings:set-look-over",
   settingsSetAnalytics: "settings:set-analytics",
   settingsSetVersions: "settings:set-versions",
+  settingsSetVersionsKeptDays: "settings:set-versions-kept-days",
+  settingsVersionsRoom: "settings:versions-room",
+  settingsClearVersions: "settings:clear-versions",
   analyticsUsed: "analytics:used",
   themesList: "themes:list",
   themesSave: "themes:save",

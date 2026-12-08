@@ -55,6 +55,7 @@ import {
   type ViewportAsked,
   type ViewportRequest,
   type ViewportResponse,
+  VERSIONS_KEPT_DAYS,
 } from "../shared/api"
 import type { PluggedBoard } from "../shared/devices-format"
 import type { ProjectMap } from "../shared/map-format"
@@ -104,7 +105,7 @@ import { jlcpcbParts } from "./jlcpcb"
 import { Drafts } from "./drafts"
 import { Previews } from "./previews"
 import { changeLog } from "./gist"
-import { Changes, tookOf } from "./changes"
+import { Changes, roomTaken, tookOf } from "./changes"
 import { Versions } from "./versions"
 import { Locks } from "./locks"
 import { zipOf } from "./zip"
@@ -742,6 +743,13 @@ async function turningTo(id: string, conversationId: string): Promise<boolean> {
   turning.delete(id)
   // what was done to the model by hand goes the way its files went
   send(CHANNEL.versionsTurned, id, turned)
+  // (one whose copy was let go carries on from the folder as it is: it says so)
+  if (turned.cleared)
+    threads.noted(
+      id,
+      conversationId,
+      "This version’s saved copy of the project was cleared to free up space, so it continues from the model as it is now. Its earlier turns can’t be undone."
+    )
   if (turned.restored) {
     // the model may be somewhere else now, or nowhere; and nothing has said that its
     // files changed, if its manifest is the same in both
@@ -886,6 +894,90 @@ async function makeMainVersion(
     titleOf: (one) => versionName(id, one),
   })
   return true
+}
+
+// --- letting go of what is kept of the versions, once it is old ------------------------
+
+const DAY_MS = 24 * 60 * 60 * 1000
+/** How often what is kept of the versions is looked over for what has grown old, ms. */
+const TIDY_EVERY_MS = 6 * 60 * 60 * 1000
+/** The last tidying asked for, which the next waits for. */
+let tidied: Promise<{ copies: number; changes: number }> = Promise.resolve({
+  copies: 0,
+  changes: 0,
+})
+
+/**
+ * Let go of what is kept of each project's versions from before `before` (ms), as long
+ * ago as the settings say unless told otherwise: the copies of the folder made for the
+ * conversations left then (see versions.ts), and the turns had then, which can no
+ * longer be taken back (see changes.ts). Not the copy of the main version, of the one
+ * on screen, or of one whose agent is at work or making a board, nor of one carried on
+ * since. A project the agent is at work in, or whose folder is being made a model of
+ * or turned, is left for the next time. Resolves to how many copies and turns went.
+ */
+function tidyVersions(before?: number) {
+  const run = async () => {
+    const since =
+      before ?? Date.now() - settings.get().versionsKeptDays * DAY_MS
+    let copies = 0
+    let changed = 0
+    for (const project of list()) {
+      // (quitting, nothing more is begun)
+      if (leaving !== null) break
+      const { id } = project
+      if (
+        threads.working(id) ||
+        builds.has(id) ||
+        versions.busy(id) ||
+        turning.has(id)
+      )
+        continue
+      const keep = new Set<string>(
+        threads
+          .summaries(id)
+          .filter(
+            (one) =>
+              one.main ||
+              one.status !== "idle" ||
+              one.job ||
+              one.updatedAt >= since
+          )
+          .map((one) => one.id)
+      )
+      const shown = showing.get(id)
+      if (shown) keep.add(shown)
+      try {
+        changed += await changes.prune(id, since)
+        copies += await versions.prune(id, since, keep)
+      } catch (error) {
+        console.error("[versions]", error)
+      }
+    }
+    // what can be taken back is not what it was
+    if (copies + changed > 0) broadcast()
+    return { copies, changes: changed }
+  }
+  const safely = () =>
+    run().catch((error: unknown) => {
+      console.error("[versions]", error)
+      return { copies: 0, changes: 0 }
+    })
+  tidied = tidied.then(safely)
+  return tidied
+}
+
+/**
+ * How much room what is kept of the versions takes, in bytes: their copies, and what
+ * can be taken back. (Copies that share what they have are counted whole.)
+ */
+async function versionsRoom(): Promise<number> {
+  const data = app.getPath("userData")
+  const [kept, copies] = await Promise.all([
+    roomTaken(path.join(data, "changes")),
+    roomTaken(path.join(data, "versions")),
+  ])
+  return kept + copies
 }
 
 // --- questions to the window about its viewport ---------------------------------------
@@ -3182,6 +3274,43 @@ function wire() {
     broadcast()
     return next
   })
+  ipcMain.handle(
+    CHANNEL.settingsSetVersionsKeptDays,
+    (_, days: unknown): Settings => {
+      if (
+        typeof days !== "number" ||
+        !Number.isInteger(days) ||
+        days < VERSIONS_KEPT_DAYS.min ||
+        days > VERSIONS_KEPT_DAYS.max
+      )
+        return settings.get()
+      const next = settings.set({ versionsKeptDays: days })
+      // (fewer days may make some old already)
+      void tidyVersions()
+      return next
+    }
+  )
+  ipcMain.handle(CHANNEL.settingsVersionsRoom, () => versionsRoom())
+  ipcMain.handle(
+    CHANNEL.settingsClearVersions,
+    async (): Promise<number | null> => {
+      if (win && !CAPTURE) {
+        const { response } = await dialog.showMessageBox(win, {
+          type: "warning",
+          message: "Clear the versions cache?",
+          detail:
+            "Every version except the main one loses its saved copy and continues from the model as it is. Earlier turns can’t be undone. Conversations stay.",
+          buttons: ["Clear", "Cancel"],
+          defaultId: 1,
+          cancelId: 1,
+        })
+        if (response !== 0) return null
+      }
+      const { copies, changes: changed } = await tidyVersions(Date.now() + 1)
+      analytics?.record("versions cleared", { copies, changes: changed })
+      return versionsRoom()
+    }
+  )
   ipcMain.handle(CHANNEL.settingsSetAnalytics, (_, on: unknown): Settings => {
     const next = settings.set({ analytics: on === true })
     if (!next.analytics) analytics?.forget()
@@ -3422,6 +3551,7 @@ if (!app.requestSingleInstanceLock()) {
         lookOver: true,
         analytics: true,
         versions: true,
+        versionsKeptDays: VERSIONS_KEPT_DAYS.initial,
       },
       vault
     )
@@ -3572,6 +3702,7 @@ if (!app.requestSingleInstanceLock()) {
       turnTo,
       main: (id) => versions.main(id),
       versionsKept: () => settings.get().versions,
+      cleared: (id, conversationId) => versions.toTell(id, conversationId),
       versioned: async (id) => {
         const project = projects.get(id)
         if (!project || !settings.get().versions) return "off"
@@ -3728,6 +3859,10 @@ if (!app.requestSingleInstanceLock()) {
     void providers.found.then(() => python.ready())
     // a newer version of an agent comes out while the app is open, too
     setInterval(() => providers.lookForUpdates(), NEWER_EVERY_MS).unref()
+    // what is kept of the versions is let go once it is old: a while after the app
+    // opens, out of the way of it, and every few hours while it is open
+    setTimeout(() => void tidyVersions(), 60_000).unref()
+    setInterval(() => void tidyVersions(), TIDY_EVERY_MS).unref()
 
     // Run from a checkout, the app is being worked on and not used, and nothing of that
     // is counted: unless it is told where to send it, which is how this is tried out.

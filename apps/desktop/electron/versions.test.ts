@@ -372,4 +372,57 @@ describe("Versions", () => {
     expect(versions.on("p1")).toBe("b")
     expect(read("model.py")).toBe("box(20)")
   })
+
+  it("lets go of the copies of conversations left before a time, but not those kept, and tells the one turned to", async () => {
+    const versions = new Versions(kept)
+    await versions.turnTo("p1", "a", folder)
+    write("model.py", "box(20)")
+    await versions.turnTo("p1", "b", folder)
+    write("model.py", "box(30)")
+    await versions.turnTo("p1", "c", folder)
+    // nothing is old yet
+    expect(await versions.prune("p1", Date.now() - 60_000, new Set())).toBe(0)
+    expect(await versions.prune("p1", Date.now() + 1, new Set(["a"]))).toBe(1)
+    expect(fs.existsSync(path.join(kept, "p1", "a"))).toBe(true)
+    expect(fs.existsSync(path.join(kept, "p1", "b"))).toBe(false)
+    // b carries on from the folder as it is, and is told so once
+    expect(await versions.turnTo("p1", "b", folder)).toEqual({
+      from: "c",
+      to: "b",
+      restored: false,
+      cleared: true,
+    })
+    expect(read("model.py")).toBe("box(30)")
+    expect(new Versions(kept).on("p1")).toBe("b")
+    // and its agent is told so, once, the app opened again or not
+    expect(versions.toTell("p1", "b")).toBe(true)
+    expect(versions.toTell("p1", "b")).toBe(false)
+    expect(new Versions(kept).toTell("p1", "b")).toBe(false)
+    await versions.turnTo("p1", "c", folder)
+    expect(await versions.turnTo("p1", "b", folder)).toEqual({
+      from: "c",
+      to: "b",
+      restored: true,
+    })
+  })
+
+  it("lets go of the copy the folder's own conversation had, without telling it", async () => {
+    const versions = new Versions(kept)
+    await versions.turnTo("p1", "a", folder)
+    await versions.turnTo("p1", "b", folder)
+    write("model.py", "box(20)")
+    await versions.turnTo("p1", "a", folder)
+    // a's copy, from when it was left before, and b's
+    expect(await versions.prune("p1", Date.now() + 1, new Set())).toBe(2)
+    expect(read("model.py")).toBe("box(10)")
+    expect(await versions.turnTo("p1", "b", folder)).toMatchObject({
+      cleared: true,
+    })
+    // (a was left again on the way, and has a copy of its own once more)
+    expect(await versions.turnTo("p1", "a", folder)).toEqual({
+      from: "b",
+      to: "a",
+      restored: true,
+    })
+  })
 })

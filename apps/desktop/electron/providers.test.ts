@@ -192,6 +192,7 @@ describe("Providers", () => {
         lookOver: true,
         analytics: true,
         versions: true,
+        versionsKeptDays: 3,
       },
       // (a key is kept only where the system can keep it safely)
       { seal: (text) => text, unseal: (sealed) => sealed }
@@ -317,6 +318,7 @@ echo "${version} (Claude Code)"
       lookOver: true,
       analytics: true,
       versions: true,
+      versionsKeptDays: 3,
     })
     settings.setProvider("claude", { binary: claude })
     const ran: string[][] = []

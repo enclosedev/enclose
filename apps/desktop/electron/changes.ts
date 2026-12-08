@@ -72,7 +72,11 @@ export type Outcome =
 /** What a project has had done to it, the latest last; and what of that is taken back. */
 type Index = { done: Change[]; undone: Change[] }
 
-/** How many changes are kept for a project: the ones before are let go. */
+/**
+ * How many changes are kept for a project (for each conversation, where each has the
+ * project its own way): the ones before are let go. So are those older than the
+ * settings say (see prune).
+ */
 const KEPT = 12
 /**
  * A folder with more in it than this is not copied aside, and what is done in it cannot
@@ -174,6 +178,39 @@ export async function filesOf(folder: string): Promise<Standing[] | null> {
     return true
   }
   return (await go("")) ? found : null
+}
+
+/**
+ * How much room what is in a folder takes on disk, in bytes: a file with more than one
+ * name counted once. (A copy that shares what it has with another, as a Mac's own disk
+ * makes them, is counted whole: what it takes may be less.)
+ */
+export async function roomTaken(folder: string): Promise<number> {
+  const seen = new Set<string>()
+  let bytes = 0
+  const go = async (dir: string) => {
+    let entries: fs.Dirent[]
+    try {
+      entries = await fs.promises.readdir(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      const at = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        await go(at)
+        continue
+      }
+      const stat = await fs.promises.lstat(at).catch(() => null)
+      if (!stat) continue
+      const id = `${stat.dev}:${stat.ino}`
+      if (seen.has(id)) continue
+      seen.add(id)
+      bytes += stat.blocks * 512
+    }
+  }
+  await go(folder)
+  return bytes
 }
 
 export async function hashOf(file: string): Promise<string | null> {
@@ -694,6 +731,34 @@ export class Changes {
       undone: undone.map((change) => change.what),
       redone: redone.map((change) => change.what),
     }
+  }
+
+  /**
+   * Let go of what was done in a project before `before` (ms): the changes made then,
+   * and taken back then, which can no longer be taken back or put back; and the folder
+   * as the last turn left it, where that turn was then. Resolves to how many changes
+   * went.
+   */
+  prune(projectId: string, before: number): Promise<number> {
+    return this.queued(projectId, async () => {
+      const index = this.index(projectId)
+      const old = (change: Change) => (change.undoneAt ?? change.at) < before
+      const gone = [...index.done, ...index.undone].filter(old)
+      for (const change of gone) this.drop(projectId, change.id)
+      if (gone.length > 0) {
+        index.done = index.done.filter((change) => !old(change))
+        index.undone = index.undone.filter((change) => !old(change))
+        this.save(projectId)
+      }
+      const latest = this.latest(projectId)
+      const left = await fs.promises
+        .stat(path.join(latest, "standing.json"))
+        .then((stat) => stat.mtimeMs)
+        .catch(() => null)
+      if (left !== null && left < before)
+        await fs.promises.rm(latest, { recursive: true, force: true })
+      return gone.length
+    })
   }
 
   /** A project is taken off the list: nothing of what was done in it is kept. */

@@ -3,7 +3,7 @@ import { REPOSITORY } from '../../shell/Header'
 
 export default function Privacy() {
   return (
-    <Legal page="privacy" title="Privacy Policy" updated="5 December 2026">
+    <Legal page="privacy" title="Privacy Policy" updated="8 December 2026">
       <p>
         Enclose is an open-source project maintained by Glauber. This page says what the
         Enclose app and this website send anywhere, and what they do not. In short: the app
@@ -47,7 +47,8 @@ export default function Privacy() {
         </li>
         <li>
           that a model was looked over, a new version of a project begun, made the main
-          one or discarded, a change turned back, or a model or a circuit board saved, and
+          one or discarded, the saved versions cleared from the settings and how many, a
+          change turned back, or a model or a circuit board saved, and
           whether a board was saved from its card or from PCB mode;
         </li>
         <li>
@@ -298,7 +299,9 @@ export default function Privacy() {
       <h2>What stays on your machine</h2>
       <p>
         Your conversations and your settings are kept on your machine and nowhere else, and
-        so are your projects, unless you back them up on Enclose Cloud. Removing a project
+        so are your projects, unless you back them up on Enclose Cloud. So are the copies of
+        a project the app keeps for its versions and for undo, which it clears after the
+        days set in its settings. Removing a project
         from the app forgets what was said about it, and leaves its folder, and its backup
         on Enclose Cloud where there is one.
       </p>

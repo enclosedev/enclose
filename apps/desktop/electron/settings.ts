@@ -8,6 +8,7 @@ import {
   type ProviderId,
   type ProviderSettings,
   type Settings,
+  VERSIONS_KEPT_DAYS,
 } from "../shared/api"
 import { missing, setAside, writeWhole } from "./atomic"
 
@@ -162,7 +163,7 @@ export class SettingsStore {
 
   get(): Settings {
     const folder = this.saved.projectsFolder
-    const { lookOver, analytics, versions } = this.saved
+    const { lookOver, analytics, versions, versionsKeptDays } = this.saved
     return {
       projectsFolder:
         typeof folder === "string" && folder
@@ -174,6 +175,13 @@ export class SettingsStore {
         typeof analytics === "boolean" ? analytics : this.defaults.analytics,
       versions:
         typeof versions === "boolean" ? versions : this.defaults.versions,
+      versionsKeptDays:
+        typeof versionsKeptDays === "number" &&
+        Number.isInteger(versionsKeptDays) &&
+        versionsKeptDays >= VERSIONS_KEPT_DAYS.min &&
+        versionsKeptDays <= VERSIONS_KEPT_DAYS.max
+          ? versionsKeptDays
+          : this.defaults.versionsKeptDays,
     }
   }
 

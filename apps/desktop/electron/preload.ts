@@ -271,6 +271,10 @@ const api: CadApi = {
     setLookOver: (on) => ipcRenderer.invoke(CHANNEL.settingsSetLookOver, on),
     setAnalytics: (on) => ipcRenderer.invoke(CHANNEL.settingsSetAnalytics, on),
     setVersions: (on) => ipcRenderer.invoke(CHANNEL.settingsSetVersions, on),
+    setVersionsKeptDays: (days) =>
+      ipcRenderer.invoke(CHANNEL.settingsSetVersionsKeptDays, days),
+    versionsRoom: () => ipcRenderer.invoke(CHANNEL.settingsVersionsRoom),
+    clearVersions: () => ipcRenderer.invoke(CHANNEL.settingsClearVersions),
   },
   analytics: {
     used: (feature) => ipcRenderer.send(CHANNEL.analyticsUsed, feature),
