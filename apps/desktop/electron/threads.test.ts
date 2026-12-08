@@ -144,6 +144,26 @@ describe("lookOverAsked", () => {
 })
 
 describe("withNotes", () => {
+  it("leads with its version having been cleared, where it was", () => {
+    expect(
+      withNotes("Make it taller", [], [], {
+        undone: ["Add a lid"],
+        redone: [],
+        cleared: true,
+      })
+    ).toBe(
+      [
+        "<version-cleared />",
+        "",
+        "<undone>",
+        '<turn asked="Add a lid" />',
+        "</undone>",
+        "",
+        "Make it taller",
+      ].join("\n")
+    )
+  })
+
   it("leaves a message with nothing said of parts as it is", () => {
     expect(withNotes("Make it taller", [])).toBe("Make it taller")
   })

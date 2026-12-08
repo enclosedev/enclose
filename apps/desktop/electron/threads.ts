@@ -369,6 +369,11 @@ export type ThreadsDeps = {
   main?: (projectId: string) => string | null
   /** whether versions are kept, as the settings have it: with none, there is no main one */
   versionsKept?: () => boolean
+  /**
+   * Whether a conversation's agent is to be told its version's copy of the project was
+   * let go since it last heard (see versions.ts): it is then taken to have been.
+   */
+  cleared?: (projectId: string, conversationId: string) => boolean
   /** what to start an agent with: null if it is switched off, or is not installed */
   launch: (provider: ProviderId) => Launch | null
   /** serves the app's own tools to an agent that cannot be handed them in-process */
@@ -1161,7 +1166,7 @@ const BEGINNING =
 
 /** What it is told where none can be begun, by why: what `versioned` gives. */
 const NO_VERSION = {
-  off: "No new version can be begun: versions are switched off in the app's settings, so every conversation changes the one model there is. Change nothing. Tell the user that, and that they can switch them on in Settings (Versions), or ask for the change to be made here instead.",
+  off: "No new version can be begun: versions are switched off in the app's settings, so every conversation changes the one model there is. Change nothing. Tell the user that, and that they can switch them on in Settings (Separate versions, under Versions), or ask for the change to be made here instead.",
   big: "No new version can be begun: there is too much in this project's folder for the app to keep versions of it (more than 20,000 files, or 4 GB), so every conversation changes the one model there is. Change nothing. Tell the user that, and ask whether the change is to be made here instead.",
 }
 
@@ -1277,6 +1282,7 @@ function guide(
     "- A message may hold a <quotes> block: words the user picked out of what you said earlier in this conversation, one <quote> for each. The lines of a quote that begin with > are your words, as they picked them out. What comes after them in the quote is what the user says to those words: their answer, where you asked something there, or what they want explained, changed or done about it. A quote with nothing after its words is only pointed to, and the rest of the message is said of it. Take each quote for itself, and leave none unanswered.",
     `- A message may hold an <objects> block: whole objects the user picked out in the view for the message to be about, one <object> for each, with what the app calls it and the ids of all its parts. What the message says, it says of those objects, each as one thing: they are what the user means by "this", "these" or "them". The user may still want only some part of one changed (the cap of a button, one chip on a board) and say so in their own words, not by its id: then find that part among the object's parts, by their labels, sizes and places (${tool(VIEWPORT, "parts")}) or by looking (${tool(VIEWPORT, "screenshot")}), and change that part alone. Ask which they mean only if it cannot be told.`,
     "- The user can take back what one of your turns did to the project's files, with Cmd+Z in the app, and put it back again: it is how they try a change and think better of it, and it costs them nothing. The next message then leads with an <undone> block that names each such turn by what was asked for in it. The project's files, and the model built from them, are as they were before that turn, whatever you remember having done in it: read a file again before you go on from it, and do not make the change again unless you are asked to. A <redone> block names turns whose changes were put back since: the files are as those turns left them.",
+    "- A message that leads with <version-cleared /> is the first since this conversation's own copy of the project was cleared to free up space, after it went unopened for some days. The project's files, and the model built from them, are now as another conversation left them, whatever you remember of this one: read a file again before you go on from it, and do not redo what you remember doing unless you are asked to. Your earlier turns can no longer be taken back.",
     ...picturing(tool),
     `- A word in a message that begins with @ names a part of the model by its id, as the manifest and ${tool(VIEWPORT, "parts")} have it: @lid is the part whose id is lid.`,
     provider === "claude"
@@ -1362,6 +1368,11 @@ export type Told = {
   redone: string[]
   /** the inspiration board, where it changed since it was told of (see `inspirationFor`) */
   inspiration?: string | null
+  /**
+   * its version's copy of the project was let go since it last heard, and the folder is
+   * as another conversation left it (see versions.ts)
+   */
+  cleared?: boolean
 }
 const NOT_TOLD: Told = { undone: [], redone: [] }
 
@@ -1408,7 +1419,9 @@ export function withNotes(
     ? [`<board id="${board.id}" name="${named(board.name)}" />`]
     : []
   const inspiration = told.inspiration ? [told.inspiration] : []
+  const cleared = told.cleared ? ["<version-cleared />"] : []
   if (
+    cleared.length === 0 &&
     inspiration.length === 0 &&
     notes.length === 0 &&
     objects.length === 0 &&
@@ -1476,6 +1489,7 @@ export function withNotes(
         ]
       : []
   const ahead = [
+    cleared,
     inspiration,
     turned,
     scene,
@@ -2936,6 +2950,7 @@ export class Threads {
         ? asked.content(
             {
               ...this.deps.changes.toTell(projectId, conversation.id),
+              cleared: this.deps.cleared?.(projectId, conversation.id) ?? false,
               inspiration: asked.inspired
                 ? this.inspirationFor(projectId, conversation)
                 : null,

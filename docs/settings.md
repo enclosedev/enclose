@@ -9,10 +9,10 @@ click on the app puts them away.
 | General | Where new projects are saved, `~/Documents/Enclose` to begin with |
 | | Whether the agent [looks over](projects.md#the-agent-looks-the-model-over) the CAD files you open |
 | | How much the agent [may do without asking](working-with-the-agent.md#model-effort-and-access) |
-| | Whether each conversation has [a version of the project](working-with-the-agent.md#versions) of its own |
 | | After how many days a [conversation](working-with-the-agent.md#conversations) left alone goes under its project's card |
 | | Whether the conversation says about how many tokens Claude has used while it thinks, beside how long it has been thinking, and once it is done, how many it wrote over its steps, beside how long it worked (off to begin with) |
 | | Whether a short pop is heard when an agent is done, needs you (two of the same note), fails (lower, falling), or finishes a [board](working-with-the-agent.md#circuit-boards) made in the background (rising, four notes). On to begin with; turning it on plays one |
+| | Under **Versions**: **Separate versions**, whether each conversation has [a version of the project](working-with-the-agent.md#versions) of its own; **Clear versions after**, how many days a version can go unopened before its saved copy of the project and its [undo history](working-with-the-agent.md#taking-a-change-back) are cleared, 3 to begin with (1 to 90); and **Versions cache**, how much room those copies and that history take (counted as Finder counts them), with **Clear now**, which asks first, then clears all of it but the main version's copy without waiting for the days |
 | | What a [blueprint](blueprints.md#exploded-dimensions-and-labels)'s dimensions are in, millimetres or inches |
 | | Whether what you [download](parts.md#saving-the-model) has the day before its name: `2026_10_11_table-clock.step` |
 | | Whether the app sends [usage data](usage-data.md) |

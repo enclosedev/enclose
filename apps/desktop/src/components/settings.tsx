@@ -10,7 +10,7 @@ import {
   XIcon,
 } from "lucide-react"
 
-import type { Settings as AppSettings } from "@shared/api"
+import { type Settings as AppSettings, VERSIONS_KEPT_DAYS } from "@shared/api"
 import { DEFAULT_THEME, type Theme } from "@shared/theme-format"
 import { ACCOUNT_DIALOGS, AccountPage } from "@/components/account"
 import { Logo } from "@/components/mark"
@@ -125,38 +125,54 @@ function Choice<Value extends string>({
   )
 }
 
-/** A whole number of days, typed in. What is typed counts as soon as it is one. */
+/**
+ * A whole number of days, typed in, between `min` and `max`. What is typed counts as
+ * soon as it is one; or, `once` done, as the box is left or Enter is pressed: for a
+ * number that lets something go, which "1" on the way to "14" is not to do.
+ */
 function Days({
   value,
   onChange,
   label,
+  min = SETTLE_DAYS.min,
+  max = SETTLE_DAYS.max,
+  once,
 }: {
   value: number
   onChange: (days: number) => void
   label: string
+  min?: number
+  max?: number
+  once?: boolean
 }) {
   const [typed, setTyped] = React.useState(String(value))
+  const counts = (text: string) => {
+    const days = Number(text)
+    return Number.isInteger(days) && days >= min && days <= max ? days : null
+  }
   return (
     <>
       <Input
         type="number"
         inputMode="numeric"
         aria-label={label}
-        min={SETTLE_DAYS.min}
-        max={SETTLE_DAYS.max}
+        min={min}
+        max={max}
         step={1}
         value={typed}
         onChange={(event) => {
           setTyped(event.target.value)
-          const days = Number(event.target.value)
-          if (
-            Number.isInteger(days) &&
-            days >= SETTLE_DAYS.min &&
-            days <= SETTLE_DAYS.max
-          )
-            onChange(days)
+          const days = counts(event.target.value)
+          if (!once && days !== null) onChange(days)
         }}
-        onBlur={() => setTyped(String(value))}
+        onKeyDown={(event) => {
+          if (once && event.key === "Enter") event.currentTarget.blur()
+        }}
+        onBlur={() => {
+          const days = once ? counts(typed) : null
+          if (days !== null && days !== value) onChange(days)
+          else setTyped(String(days ?? value))
+        }}
         className="h-8 w-16 text-center tabular-nums"
       />
       <span className="text-sm text-muted-foreground">
@@ -311,18 +327,6 @@ function General() {
           />
         </Row>
         <Row
-          title="Versions"
-          detail="Each conversation keeps its own version of the project. Off, they all change the same one."
-        >
-          <Switch
-            aria-label="Keep a version of the project for each conversation"
-            checked={settings?.versions !== false}
-            onCheckedChange={(on) =>
-              void window.cad.settings.setVersions(on).then(setSettings)
-            }
-          />
-        </Row>
-        <Row
           title="Earlier conversations"
           detail="Conversations idle this long are tucked under their project's card."
         >
@@ -357,6 +361,7 @@ function General() {
           />
         </Row>
       </Group>
+      <Versions settings={settings} setSettings={setSettings} />
       <Group title="Blueprints">
         <Row title="Units" detail="The unit dimensions are shown in.">
           <Choice
@@ -373,7 +378,7 @@ function General() {
       <Group title="Downloads">
         <Row
           title="Date in file names"
-          detail={`Starts the name of what you download with the day, as in ${dated("table-clock.step")}.`}
+          detail={`Example: ${dated("table-clock.step")}`}
         >
           <Switch
             aria-label="Start the names of downloaded files with the date"
@@ -410,6 +415,99 @@ function General() {
         </Row>
       </Group>
     </>
+  )
+}
+
+/**
+ * The versions of a project each conversation has: whether there are, how long they
+ * are kept as they were left (and their turns can be taken back), how much room that
+ * takes, and letting go of it all now.
+ */
+function Versions({
+  settings,
+  setSettings,
+}: {
+  settings: AppSettings | null
+  setSettings: (settings: AppSettings) => void
+}) {
+  // how much room they take: null until it is measured, and while it is let go
+  const [room, setRoom] = React.useState<number | null>(null)
+  const [clearing, setClearing] = React.useState(false)
+  const measure = React.useCallback(() => {
+    void window.cad.settings.versionsRoom().then(setRoom)
+  }, [])
+  React.useEffect(measure, [measure])
+  const days = settings?.versionsKeptDays
+
+  return (
+    <Group title="Versions">
+      <Row
+        title="Separate versions"
+        detail="Each conversation keeps its own copy of the project."
+      >
+        <Switch
+          aria-label="Keep a version of the project for each conversation"
+          checked={settings?.versions !== false}
+          onCheckedChange={(on) =>
+            void window.cad.settings.setVersions(on).then(setSettings)
+          }
+        />
+      </Row>
+      <Row
+        title="Clear versions after"
+        detail="Unopened versions lose their saved copy and undo history. The main version is kept."
+      >
+        {days !== undefined && (
+          <Days
+            label="Days before an unopened version is cleared"
+            value={days}
+            min={VERSIONS_KEPT_DAYS.min}
+            max={VERSIONS_KEPT_DAYS.max}
+            once
+            onChange={(next) =>
+              void window.cad.settings
+                .setVersionsKeptDays(next)
+                .then((saved) => {
+                  setSettings(saved)
+                  // (what fewer days let go is let go meanwhile)
+                  setTimeout(measure, 1500)
+                })
+            }
+          />
+        )}
+      </Row>
+      <Row
+        title="Versions cache"
+        detail={
+          clearing
+            ? "Clearing…"
+            : room === null
+              ? "Measuring…"
+              : room === 0
+                ? "Empty."
+                : `Copies and undo history are taking ${roomOf(room)}.`
+        }
+      >
+        {!!room && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={clearing}
+            onClick={() => {
+              setClearing(true)
+              void window.cad.settings
+                .clearVersions()
+                .then((left) => {
+                  if (left !== null) setRoom(left)
+                })
+                .finally(() => setClearing(false))
+            }}
+          >
+            Clear now
+          </Button>
+        )}
+      </Row>
+    </Group>
   )
 }
 

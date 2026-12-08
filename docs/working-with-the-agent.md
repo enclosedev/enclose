@@ -613,9 +613,19 @@ and it is put the rest of the way the next time a conversation is turned to. A m
 sent in that conversation meanwhile is not answered in the other's version: it says why
 instead.
 
-The [settings](settings.md) switch this off (Versions). The conversations then all
+A version is kept as it was left for 3 days, or as many as the [settings](settings.md)
+say (**Clear versions after**). One left unopened longer has its saved copy of the
+project cleared, to free up space, a minute after the app opens and every six hours
+while it is open: its conversation stays, and when you turn to it again it says so, and
+carries on from the model as it is then. The agent is told with your next message, so
+that it does not go on from the model as it remembers it. The main version's copy is kept however old it is. **Clear now**,
+under **Versions cache** in the same settings, asks first, then clears every copy but the main version's at once,
+and all that can be undone, without waiting for the days. Where the app keeps the
+project's history, what a cleared version committed stays on its branch.
+
+The [settings](settings.md) switch versions off (**Separate versions**). The conversations then all
 change the one model, and turning to one changes nothing. The versions kept until then
-stay as they were, for when it is switched on again.
+stay as they were, for when it is switched on again, until their days are up.
 
 ### The main version
 
@@ -786,7 +796,9 @@ going on is part of the turn, though, and goes back with it. Where the files can
 be written (a full disk, say), the foot of the view says that only part of it was done,
 and why: the files are then part of the way back, and the model is shown as they are. The last twelve turns that changed anything are kept for each
 conversation, which are the ones Cmd+Z takes back in [its version](#versions) of the
-project; with versions switched off, for each project. What is not the project's own is
+project; with versions switched off, for each project. A turn older than the days the
+settings keep versions for (3 to begin with) can no longer be taken back, nor one taken
+back that long ago put back, and **Clear now** there lets go of all of them. What is not the project's own is
 left out, and left alone: `.git`,
 `node_modules`, a Python environment. A folder with more than 20,000 files in it, or
 4 GB, is not put aside at all, and nothing the agent does in it can be taken back.
