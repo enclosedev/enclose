@@ -37,13 +37,13 @@ describe("modelSaid", () => {
 })
 
 type Sent = {
-  api_key: string
-  batch: {
-    uuid: string
-    event: string
-    distinct_id: string
+  install: string
+  app: Record<string, unknown>
+  events: {
+    id: string
+    name: string
+    at: string
     properties: Record<string, unknown>
-    timestamp: string
   }[]
 }
 
@@ -60,21 +60,22 @@ afterEach(() => {
 })
 
 /** One that sends to nowhere, and keeps what it would have sent and where. */
-function setUp({ key = "phc_test", into = file } = {}) {
+function setUp({ url = "https://ingest.test/v1/events", into = file } = {}) {
   const sent: Sent[] = []
   const urls: string[] = []
-  const state = { allowed: true, taken: true }
+  const state = { allowed: true, taken: true, status: 200 }
   const analytics = new Analytics({
-    key,
-    host: "https://posthog.test",
+    url,
     file: into,
     allowed: () => state.allowed,
     about: { app_version: "0.0.2", os: "macOS" },
     post: (url, body) => {
       urls.push(url)
       sent.push(JSON.parse(body) as Sent)
+      if (state.status !== 200)
+        return Promise.resolve({ ok: false, status: state.status })
       return state.taken
-        ? Promise.resolve({ ok: true })
+        ? Promise.resolve({ ok: true, status: 200 })
         : Promise.reject(new Error("offline"))
     },
   })
@@ -92,22 +93,18 @@ describe("Analytics", () => {
     expect(sent).toEqual([])
     await after(5_000)
 
-    expect(urls).toEqual(["https://posthog.test/batch/"])
-    expect(sent[0].api_key).toBe("phc_test")
-    expect(sent[0].batch.map((one) => one.event)).toEqual([
+    expect(urls).toEqual(["https://ingest.test/v1/events"])
+    expect(sent[0].events.map((one) => one.name)).toEqual([
       "app opened",
       "project added",
     ])
     const name = fs.readFileSync(file, "utf8").trim()
     expect(name).toMatch(/^[0-9a-f-]{36}$/)
-    expect(sent[0].batch[1]).toMatchObject({
-      distinct_id: name,
-      properties: {
-        from: "new",
-        app_version: "0.0.2",
-        os: "macOS",
-        $process_person_profile: false,
-      },
+    expect(sent[0].install).toBe(name)
+    expect(sent[0].app).toEqual({ app_version: "0.0.2", os: "macOS" })
+    expect(sent[0].events[1]).toMatchObject({
+      id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      properties: { from: "new" },
     })
     await after(60_000)
     expect(sent).toHaveLength(1)
@@ -120,13 +117,11 @@ describe("Analytics", () => {
     const again = setUp()
     again.analytics.record("app opened")
     await after(5_000)
-    expect(again.sent[0].batch[0].distinct_id).toBe(
-      first.sent[0].batch[0].distinct_id
-    )
+    expect(again.sent[0].install).toBe(first.sent[0].install)
   })
 
   it("counts nothing with no project to send to, or while it is switched off", async () => {
-    const none = setUp({ key: "" })
+    const none = setUp({ url: "" })
     none.analytics.record("app opened")
     const off = setUp()
     off.state.allowed = false
@@ -153,7 +148,7 @@ describe("Analytics", () => {
     analytics.used("blueprint")
     analytics.used("section")
     await after(5_000)
-    expect(sent[0].batch.map((one) => one.properties.feature)).toEqual([
+    expect(sent[0].events.map((one) => one.properties.feature)).toEqual([
       "section",
       "blueprint",
     ])
@@ -168,7 +163,7 @@ describe("Analytics", () => {
     await after(againAfter(1))
     // the same one, to be counted once if the first did arrive
     expect(sent).toHaveLength(2)
-    expect(sent[1].batch[0].uuid).toBe(sent[0].batch[0].uuid)
+    expect(sent[1].events[0].id).toBe(sent[0].events[0].id)
 
     state.taken = true
     await after(againAfter(2))
@@ -184,6 +179,21 @@ describe("Analytics", () => {
     expect(sent).toHaveLength(8)
     await after(10 * 60_000)
     expect(sent).toHaveLength(8)
+  })
+
+  it("lets go at once of what the server turns away, and sends what is after it", async () => {
+    const { analytics, sent, state } = setUp()
+    state.status = 400
+    analytics.record("app opened")
+    await after(5_000)
+    expect(sent).toHaveLength(1)
+    state.status = 200
+    analytics.record("project added", { from: "new" })
+    await after(5_000)
+    expect(sent).toHaveLength(2)
+    expect(sent[1].events.map((one) => one.name)).toEqual(["project added"])
+    await after(10 * 60_000)
+    expect(sent).toHaveLength(2)
   })
 
   it("sends nothing where the name it goes by cannot be kept", async () => {

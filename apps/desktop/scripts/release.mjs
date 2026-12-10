@@ -597,7 +597,7 @@ async function publishMac() {
   // What is left can only be seen later: installed apps look for a new version as they
   // start and every four hours after, and only then is it counted.
   console.log(
-    `[release] Still to see, within a day: that PostHog has events of ${next} (app_version "${next}", packaged "true").`
+    `[release] Still to see, within a day: that ${next} is among the versions on admin.enclose.cloud/usage.`
   )
 }
 

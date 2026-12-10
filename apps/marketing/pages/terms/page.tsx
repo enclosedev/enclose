@@ -3,7 +3,7 @@ import { REPOSITORY } from '../../shell/Header'
 
 export default function Terms() {
   return (
-    <Legal page="terms" title="Terms of Use" updated="5 December 2026">
+    <Legal page="terms" title="Terms of Use" updated="9 December 2026">
       <p>
         Enclose is an open-source project maintained by Glauber. These terms cover this
         website, the Enclose app as it is downloaded from the project’s releases, and the
@@ -134,7 +134,8 @@ export default function Terms() {
       <p>
         Use the site, the app and Enclose Cloud within the law. Do not use them to harm
         others, and do not attack or overload the site, Enclose’s server, or the services its
-        downloads come from. Do not use shared pages to send people malware, to spam, or to
+        downloads come from. Do not send Enclose’s server usage data that the app did not
+        count. Do not use shared pages to send people malware, to spam, or to
         host files that have nothing to do with what is made in Enclose.
       </p>
 
