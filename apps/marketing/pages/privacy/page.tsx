@@ -3,7 +3,7 @@ import { REPOSITORY } from '../../shell/Header'
 
 export default function Privacy() {
   return (
-    <Legal page="privacy" title="Privacy Policy" updated="8 December 2026">
+    <Legal page="privacy" title="Privacy Policy" updated="9 December 2026">
       <p>
         Enclose is an open-source project maintained by Glauber. This page says what the
         Enclose app and this website send anywhere, and what they do not. In short: the app
@@ -17,8 +17,9 @@ export default function Privacy() {
       <h2>Usage data from the app</h2>
       <p>
         The installed app counts how it is used, so that what is worked on next is what
-        people use, and sends that count to <a href="https://posthog.com">PostHog</a>. Run
-        from a checkout of the source, it sends nothing.
+        people use, and sends that count to Enclose&rsquo;s own server,{' '}
+        <code>ingest.enclose.cloud</code>, and to nothing else. Run from a checkout of the
+        source, it sends nothing.
       </p>
       <p>What is counted, each as an event with a few words and numbers:</p>
       <ul>
@@ -98,9 +99,25 @@ export default function Privacy() {
         With every event go the app’s version, your operating system and its version, the
         kind of processor, and a random name made up for your installation the first time
         the app runs. That name is tied to no account, not even an Enclose account you are
-        signed in to, and to nothing else about you. PostHog
-        keeps what it is sent in the United States. As any server does, it sees the address
-        a request comes from, and works out roughly where that is: a country and a city.
+        signed in to, and to nothing else about you.
+      </p>
+      <p>
+        Enclose&rsquo;s server runs on{' '}
+        <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a>. As any server
+        does, it sees the address a request comes from; Cloudflare works out the country
+        from it, and that country is kept with the events. The address is not kept, nor any
+        log of the requests. To stop anyone filling it up, it counts how many requests an
+        address sent in the last minute, and keeps that count no longer. The events are
+        kept in Cloudflare&rsquo;s database in Western North America, and each is deleted
+        two years after it happened. Only whoever runs Enclose reads them, to see how the
+        app is used: which versions, agents, models and features. They are not sold or
+        shared.
+      </p>
+      <p>
+        Versions of the app before 0.0.29 sent the same count to{' '}
+        <a href="https://posthog.com/privacy">PostHog</a> instead, which keeps what it is
+        sent in the United States, and works out from the address roughly where it came
+        from: a country and a city. Those versions still do, until they are updated.
       </p>
       <p>
         Nothing of a project is sent: not its name, its files, or where it is kept. Nothing
@@ -111,7 +128,9 @@ export default function Privacy() {
       </p>
       <p>
         To switch it off: Settings, General, Usage data. Switched off, nothing more is
-        counted, and what was waiting to be sent is not sent. The name made up for your
+        counted, and what was waiting to be sent is not sent. Started with the{' '}
+        <code>DO_NOT_TRACK</code> environment variable set to <code>1</code>, the app
+        counts nothing, whatever that setting says. The name made up for your
         installation is in <code>analytics-id</code>, in{' '}
         <code>~/Library/Application Support/Enclose</code> on a Mac and in{' '}
         <code>~/.config/Enclose</code> on Linux. Delete it and the app makes up another the

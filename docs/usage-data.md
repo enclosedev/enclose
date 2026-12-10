@@ -1,12 +1,23 @@
 # Usage data
 
 Enclose counts how it is used, so that what is worked on next is what people use. The
-installed app sends that count to [PostHog](https://posthog.com). Run from a checkout,
-it sends nothing.
+installed app sends that count to Enclose's own server, `ingest.enclose.cloud`, and to
+nothing else. Run from a checkout, it sends nothing.
 
 The app needs no account, and what it sends is tied to none, even when you are signed in
 to an Enclose account. It goes under a name made up for your installation, a random one,
 the first time the app is run.
+
+In short:
+
+- **What is sent:** events, each a name and a few words and numbers ([below](#what-is-sent)).
+  Never anything of a project, a message or a file.
+- **Where it goes:** `ingest.enclose.cloud`, which Enclose runs on Cloudflare. It keeps
+  what is sent in Cloudflare's database (D1), in Western North America, for two years.
+- **Who sees it:** whoever runs Enclose, on a page of their own. It is not sold, nor
+  shared with anyone.
+- **Switching it off:** Settings, General, Usage data; or `DO_NOT_TRACK=1`
+  ([below](#switching-it-off)).
 
 ## What is sent
 
@@ -61,10 +72,30 @@ Each thing counted is an event: its name, and a few words and numbers that say w
 | `cloud backup` | How a backup of the projects on Enclose Cloud went (done, stopped, out of reach, failed, or no room left); how many projects, how many files were sent, how many megabytes, and how long it took, in seconds |
 
 With every event go the app's version, whether it is the installed app, your system
-(macOS, its version, and the kind of processor), and the name made up for your
-installation. PostHog keeps what it is sent in the United States. It sees the address an
-event comes from, as any server does, and works out roughly where that is: a country and
-a city.
+(macOS or Linux, its version, and the kind of processor), and the name made up for your
+installation.
+
+## What is kept, and for how long
+
+Events go a few at a time, every few seconds at the most, to `ingest.enclose.cloud`. It
+keeps each event as it was sent, with when it happened and when it came in. As any server
+does, it sees the address a batch comes from: Cloudflare, which it runs on, works out the
+country from it, and that country is kept with the events. The address is not kept, and
+neither is anything else of the request: the server keeps no log of them. To stop anyone
+filling it up, it asks how many batches the same address has sent in the last minute,
+and turns it away past 120; that count is not kept either.
+
+What is kept is in Cloudflare's database (D1) in Western North America. An event is
+deleted two years after it happened. One that is not as the app sends them (a name, and
+words, numbers and yes or no) is not kept at all.
+
+What is kept is read on a page only whoever runs Enclose can open: how many
+installations are in use, which versions, which agents and models, which features. It is
+not sold, not shared, and not used to advertise anything.
+
+Versions of the app before 0.0.29 sent the same events to [PostHog](https://posthog.com),
+which kept them in the United States and worked out a country and a city from the
+address. Those versions still do, until they are updated.
 
 ## What is not
 
@@ -79,6 +110,12 @@ one you wrote in yourself, or one from a config of your own, is counted as `cust
 Settings, General, Usage data. Switched off, nothing more is counted, and what was
 waiting to be sent is not sent.
 
+Or set `DO_NOT_TRACK=1` where the app is started from, and nothing is counted whatever
+the setting says: in your shell profile (`~/.zshrc`, `~/.bashrc`) for an app started
+from a terminal, or with `launchctl setenv DO_NOT_TRACK 1` on a Mac, for one started
+from the Dock (until the Mac restarts). Then quit the app and open it again.
+
 The name made up for your installation is in `analytics-id`, in
-`~/Library/Application Support/Enclose`. Delete it, and the app makes up another the
-next time it has something to send.
+`~/Library/Application Support/Enclose` on a Mac and `~/.config/Enclose` on Linux.
+Delete it, and the app makes up another the next time it has something to send: what
+is sent after is not tied to what was sent before.

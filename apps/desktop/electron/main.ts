@@ -87,7 +87,7 @@ import {
   type Defaults,
   type Theme,
 } from "../shared/theme-format"
-import { Analytics, modelSaid, POSTHOG } from "./analytics"
+import { Analytics, INGEST, modelSaid } from "./analytics"
 import { LEFT_BEHIND, unpack, type Filed } from "./archive"
 import { fileGuide, guideOf, guidesIn, removeGuide } from "./assembly"
 import { boardsIn } from "./boards"
@@ -208,8 +208,11 @@ const ICONS = path.join(HERE, "../icons")
 //                            run dist` wrote to release/ is served, and not among its
 //                            releases (the packaged app only: no other looks for any; and
 //                            only at an address on this machine, 127.0.0.1 or localhost)
-//   ENCLOSE_ANALYTICS_KEY=<key>  send the count of how the app is used to that PostHog
-//                            project: run from a checkout it is sent nowhere otherwise
+//   ENCLOSE_ANALYTICS_URL=<url>  send the count of how the app is used there (the
+//                            ingest Worker run on this machine, say): run from a
+//                            checkout it is sent nowhere otherwise
+//   DO_NOT_TRACK=1           count nothing, whatever Settings says (the packaged app
+//                            takes this too)
 //   ENCLOSE_CLOUD_URL=<url>  sign in to an Enclose account on that server: run from a
 //                            checkout, the app signs in on the one apps/cloud runs on
 //                            this machine (`npm run dev` there), http://localhost:8787
@@ -223,7 +226,11 @@ const flag = (name: string) =>
 const CAPTURE = flag("capture")
 const EXAMPLES_FROM = (CHECKOUT && process.env.ENCLOSE_EXAMPLES_URL) || null
 const UPDATES_FROM = onThisMachine(process.env.ENCLOSE_UPDATES_URL)
-const ANALYTICS_KEY = (CHECKOUT && process.env.ENCLOSE_ANALYTICS_KEY) || null
+const ANALYTICS_URL = (CHECKOUT && process.env.ENCLOSE_ANALYTICS_URL) || null
+/** DO_NOT_TRACK set, as by convention (consoledonottrack.com): nothing is counted */
+const DO_NOT_TRACK = ["1", "true", "yes"].includes(
+  (process.env.DO_NOT_TRACK ?? "").trim().toLowerCase()
+)
 /**
  * A request to Enclose's server, signed in with the account's token (Authorization:
  * Bearer) and never with a cookie: none is sent, nor kept of what it answers. (Electron's
@@ -3866,11 +3873,11 @@ if (!app.requestSingleInstanceLock()) {
 
     // Run from a checkout, the app is being worked on and not used, and nothing of that
     // is counted: unless it is told where to send it, which is how this is tried out.
-    const key = ANALYTICS_KEY ?? (app.isPackaged ? POSTHOG.key : "")
-    if (key && !CAPTURE) {
+    // With DO_NOT_TRACK set, nothing is counted at all.
+    const countTo = ANALYTICS_URL ?? (app.isPackaged ? INGEST : "")
+    if (countTo && !CAPTURE && !DO_NOT_TRACK) {
       analytics = new Analytics({
-        key,
-        host: POSTHOG.host,
+        url: countTo,
         file: path.join(data, "analytics-id"),
         allowed: () => settings.get().analytics,
         about: {

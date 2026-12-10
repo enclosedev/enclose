@@ -1,10 +1,10 @@
 // The app's count of how it is used. Each thing counted is an event: a name, and a few
 // words and numbers that say which, all of them written out where it is recorded (in
 // electron/main.ts). Nothing of a project, a message or a file is ever in one. Events go
-// to PostHog under a name made up for this installation, with the app's version and the
-// system it runs on. They wait here a few seconds and go together; what will not go is
-// tried again, and after a few tries given up on. docs/usage-data.md says all of this to
-// the user, and Settings has the switch for it.
+// to Enclose's own server (INGEST) under a name made up for this installation, with the
+// app's version and the system it runs on. They wait here a few seconds and go together;
+// what will not go is tried again, and after a few tries given up on. docs/usage-data.md
+// says all of this to the user, and Settings has the switch for it.
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
@@ -12,14 +12,11 @@ import path from "node:path"
 import type { ProviderId } from "../shared/api"
 
 /**
- * The PostHog project the events go to, and where PostHog takes them in. The key is in
- * the app for anyone to read, and all it lets them do is send events. With none, nothing
- * is counted.
+ * Where the installed app sends its events: Enclose's own server, which keeps them and
+ * nothing of where they came from but the country. (Versions before 0.0.29 sent them to
+ * PostHog.)
  */
-export const POSTHOG = {
-  key: "phc_BL8KrjiVwtgF38mwRJAuzaYFfyDoXEU5wwKxvJWurHWj",
-  host: "https://us.i.posthog.com",
-}
+export const INGEST = "https://ingest.enclose.cloud/v1/events"
 
 /**
  * The models each agent's makers name, as the agent knows them: what a model is counted
@@ -54,22 +51,20 @@ export function modelSaid(
 export type Properties = Record<string, string | number | boolean | null>
 
 export type AnalyticsDeps = {
-  /** the PostHog project the events go to */
-  key: string
-  /** where PostHog takes them in */
-  host: string
+  /** where the events are sent: with none, nothing is counted */
+  url: string
   /** the file the name made up for this installation is kept in */
   file: string
   /** whether the user has left it switched on: asked each time */
   allowed: () => boolean
   /** what goes with every event: the app's version, and the system it runs on */
   about: Properties
-  /** send this to there, and say whether it was taken */
+  /** send this to there, and say whether it was taken, and how not */
   post: (
     url: string,
     body: string,
     signal: AbortSignal
-  ) => Promise<{ ok: boolean }>
+  ) => Promise<{ ok: boolean; status?: number }>
 }
 
 type Waiting = {
@@ -89,6 +84,8 @@ const KEPT = 500
 const SEND_MS = 10_000
 /** How many times in a row sending may fail before what would not go is given up on. */
 const TRIES = 5
+/** Answers that turn a batch itself away (not JSON, too big): sending it again cannot help. */
+const TURNED_AWAY = new Set([400, 413])
 /** How long it is until the next try after the first that failed, and at most, in ms. */
 const AGAIN = 10_000
 const AGAIN_MOST = 5 * 60_000
@@ -115,7 +112,7 @@ export class Analytics {
 
   /** Count something that happened. */
   record(event: string, properties: Properties = {}) {
-    if (!this.deps.key || !this.deps.allowed()) return
+    if (!this.deps.url || !this.deps.allowed()) return
     this.waiting.push({
       // (so that one sent twice, the first not known to have arrived, is counted once)
       uuid: randomUUID(),
@@ -192,38 +189,37 @@ export class Analytics {
     const batch = this.waiting.slice(0, MOST)
     this.sending = true
     let taken = false
+    let turnedAway = false
     try {
-      const { key, host, about } = this.deps
+      const { url, about } = this.deps
       const answer = await this.deps.post(
-        `${host}/batch/`,
+        url,
         JSON.stringify({
-          api_key: key,
-          batch: batch.map(({ uuid, event, properties, timestamp }) => ({
-            uuid,
-            event,
-            distinct_id: name,
-            properties: {
-              ...properties,
-              ...about,
-              // an installation, not a person: PostHog keeps no profile of it
-              $process_person_profile: false,
-            },
-            timestamp,
+          install: name,
+          app: about,
+          events: batch.map(({ uuid, event, properties, timestamp }) => ({
+            id: uuid,
+            name: event,
+            at: timestamp,
+            properties,
           })),
         }),
         AbortSignal.timeout(SEND_MS)
       )
       taken = answer.ok
+      turnedAway = TURNED_AWAY.has(answer.status ?? 0)
     } catch {
       // no connection, or no answer in time
     }
     this.sending = false
-    if (taken) this.failures = 0
+    // (one turned away is let go of at once, and what is after it sent as if it was taken)
+    const done = taken || turnedAway
+    if (done) this.failures = 0
     else this.failures++
-    if (taken || this.failures % TRIES === 0)
+    if (done || this.failures % TRIES === 0)
       this.waiting = this.waiting.filter((one) => !batch.includes(one))
     if (!on) return
-    if (!taken) this.soon(againAfter(this.failures))
+    if (!done) this.soon(againAfter(this.failures))
     else if (this.waiting.length > 0) this.soon(0)
   }
 }

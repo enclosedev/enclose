@@ -278,9 +278,9 @@ What it does, a step at a time, which can also be done by hand:
    minutes (`gh run watch`). If it fails, `gh workflow run linux-installers.yml -f
    tag=v<version>` runs it again.
 8. See that installed apps take it. They look for a new version as they start and every
-   four hours after, so within a day PostHog has events with `app_version` the new
-   version and `packaged` true. See too that what the release adds is counted, in
-   [usage data](usage-data.md).
+   four hours after, so within a day the App usage page (`admin.enclose.cloud/usage`)
+   has the new version among its versions. See too that what the release adds is
+   counted, in [usage data](usage-data.md).
 
 On a Linux machine of your own, one command does what GitHub does, for that machine's
 kind:
@@ -362,20 +362,38 @@ come.
 
 ## Usage data
 
-An installed app counts how it is used and sends that to PostHog:
-[usage-data.md](usage-data.md) tells the people who use it what is sent. Run from a
-checkout it counts nothing, unless it is told which PostHog project to send to, which is
-how a change to this is tried out:
+An installed app counts how it is used and sends that to Enclose's own server,
+`ingest.enclose.cloud`: [usage-data.md](usage-data.md) tells the people who use it what
+is sent, where it is kept and for how long. Run from a checkout it counts nothing, unless
+it is told where to send, which is how a change to this is tried out:
 
 ```
-ENCLOSE_ANALYTICS_KEY=<project key> npm run dev
+ENCLOSE_ANALYTICS_URL=http://localhost:8789/v1/events npm run dev
 ```
 
-[`electron/analytics.ts`](../apps/desktop/electron/analytics.ts) has the project an
-installed app sends to, and does the sending. What is counted is recorded in
-[`electron/main.ts`](../apps/desktop/electron/main.ts), each thing where it happens. An
-event says nothing of a project or a message, and one that is added is added to
-usage-data.md with it.
+[`electron/analytics.ts`](../apps/desktop/electron/analytics.ts) has the address an
+installed app sends to, and does the sending: a batch of events every few seconds at the
+most, each with an id of its own so that one sent twice is kept once, tried again for a
+while if it does not go, and let go of at once if the server turns it away. What is
+counted is recorded in [`electron/main.ts`](../apps/desktop/electron/main.ts), each thing
+where it happens. With `DO_NOT_TRACK` set, nothing is.
+
+What goes in an event:
+
+- Its name, in lower case words (`project added`), and a few properties: words, numbers,
+  yes or no, and nothing nested. The server keeps none that is not.
+- Only what the app itself chose: kinds, counts, durations, outcomes. Never a project's
+  name, a path, a file, a message, a part's or a group's name, or anything a person typed.
+- A model only by a name its makers gave it (`modelSaid`); any other is `custom`.
+- Nothing that says who someone is. The installation goes by a random name of its own,
+  never one taken from an account, Enclose's or an agent's.
+
+An event that is added is added to usage-data.md with it, and the privacy page's list is
+kept in step.
+
+The server, and the page that reads what it keeps (`admin.enclose.cloud/usage`), are in
+the private repository `enclosedev/enclose-admin`, which says how to run them on your own
+machine.
 
 ## Project history
 
