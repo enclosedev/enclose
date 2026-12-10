@@ -95,7 +95,10 @@ not sold, not shared, and not used to advertise anything.
 
 Versions of the app before 0.0.29 sent the same events to [PostHog](https://posthog.com),
 which kept them in the United States and worked out a country and a city from the
-address. Those versions still do, until they are updated.
+address. Those versions still do, until they are updated. What they sent is copied from
+PostHog to Enclose's own server too, now and then, and kept there as above: the event,
+the version and system, and the country, but not the city, and deleted two years after it
+happened.
 
 ## What is not
 

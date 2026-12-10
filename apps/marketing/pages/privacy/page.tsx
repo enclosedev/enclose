@@ -118,6 +118,9 @@ export default function Privacy() {
         <a href="https://posthog.com/privacy">PostHog</a> instead, which keeps what it is
         sent in the United States, and works out from the address roughly where it came
         from: a country and a city. Those versions still do, until they are updated.
+        What they sent is copied from PostHog to Enclose&rsquo;s own server too, now and
+        then, and kept there as above: the count and the country, not the city, each
+        deleted two years after it happened.
       </p>
       <p>
         Nothing of a project is sent: not its name, its files, or where it is kept. Nothing
