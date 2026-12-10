@@ -45,6 +45,13 @@ type Kit = {
   SEVERITIES: string[]
   isVersion: (text: string) => boolean
   compareVersions: (a: string, b: string) => number
+  stamp: (
+    name: string,
+    version: string,
+    revision: string | null,
+    hash: string,
+    mapFor?: string | null
+  ) => string
   buildVersion: (
     version: string,
     hash: string,
@@ -196,6 +203,21 @@ describe("versions", () => {
         { version: "1.4.1", sourceHash: "aaaa" },
       ])
     ).toBe("1.4.1")
+  })
+})
+
+describe("stamp", () => {
+  const hash = "3f2a9c1b".repeat(8)
+  it("keeps a release's map by a path from the firmware's folder, whatever that is called", () => {
+    // ${BUILD_DIR} is the whole path, split at a space in it ("Sound speaker"): ld lost it
+    const flags = kit.stamp("talk-speaker", "0.0.2", "A", hash, "device")
+    expect(flags).toContain("-Wl,-Map,.pio/build/device/firmware.map")
+    expect(flags).not.toContain("BUILD_DIR")
+  })
+  it("keeps no map of a build that is not a release", () => {
+    expect(kit.stamp("talk-speaker", "0.0.2-dev+3f2a9c1b", "A", hash)).not.toContain(
+      "-Map"
+    )
   })
 })
 

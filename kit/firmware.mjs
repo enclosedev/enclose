@@ -1843,15 +1843,20 @@ void loop() {
 }
 `;
 
-/** What a build is stamped with, in PlatformIO's build flags. */
-function stamp(name, version, revision, hash, release) {
+/**
+ * What a build is stamped with, in PlatformIO's build flags. A release's build keeps its
+ * map too (`mapFor`, the env it is built for), written where the build's other files are:
+ * by a path from the firmware's folder, where PlatformIO runs, and not by ${BUILD_DIR},
+ * which is the whole path and is split at any space in it (a group named "Sound speaker").
+ */
+export function stamp(name, version, revision, hash, mapFor = null) {
   const quoted = (text) => `\\"${String(text).replace(/[^\w.+-]/g, "")}\\"`;
   return [
     `-DENCLOSE_FIRMWARE_NAME=${quoted(name)}`,
     `-DENCLOSE_FIRMWARE_VERSION=${quoted(version)}`,
     `-DENCLOSE_BOARD_REVISION=${quoted(revision ?? "?")}`,
     `-DENCLOSE_SOURCE_HASH=${quoted(hash.slice(0, 16))}`,
-    ...(release ? ["-Wl,-Map,${BUILD_DIR}/firmware.map"] : []),
+    ...(mapFor ? [`-Wl,-Map,.pio/build/${mapFor}/firmware.map`] : []),
   ].join(" ");
 }
 
@@ -1897,7 +1902,7 @@ async function build(
       version,
       config.board?.revision,
       hash,
-      release,
+      release ? which : null,
     ),
     ...(epoch ? { SOURCE_DATE_EPOCH: epoch } : {}),
   });
@@ -2510,7 +2515,6 @@ async function main(args) {
               result.version,
               config.board?.revision,
               result.sourceHash,
-              false,
             ),
           },
         );
