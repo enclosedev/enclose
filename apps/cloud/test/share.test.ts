@@ -115,6 +115,19 @@ const share = (token: string, body: unknown) =>
 
 type Made = { id: string; url: string; new: boolean }
 
+/** How many times a share's file was downloaded, as the admin page counts them. */
+const downloads = async (id: string) =>
+  (await env.DB.prepare(
+    `select count(*) as n from "share_download" where "shareId" = ?`
+  )
+    .bind(id)
+    .first<{ n: number }>())!.n
+/** How many downloads are of shares no longer there: kept, tied to none. */
+const untied = async () =>
+  (await env.DB.prepare(
+    `select count(*) as n from "share_download" where "shareId" is null`
+  ).first<{ n: number }>())!.n
+
 describe("sharing a group", () => {
   it("is done only by an account signed in", async () => {
     expect((await call("/v1/shares")).status).toBe(401)
@@ -168,6 +181,18 @@ describe("sharing a group", () => {
     )
     // (a part of the file is had whole, by the download, not one by one)
     expect((await call(`/p/${made.id}/files/${one.hash}`)).status).toBe(404)
+
+    // The download was counted, when it was and nothing more; the page, its JSON and
+    // the files it shows are not downloads.
+    expect(await downloads(made.id)).toBe(1)
+    const counted = await env.DB.prepare(
+      `select * from "share_download" where "shareId" = ?`
+    )
+      .bind(made.id)
+      .first()
+    expect(Object.keys(counted!).sort()).toEqual(["at", "shareId"])
+    await (await call(`/p/${made.id}/download`)).arrayBuffer()
+    expect(await downloads(made.id)).toBe(2)
   })
 
   it("draws its model from its files, by each project's place and the file's path", async () => {
@@ -323,6 +348,10 @@ describe("sharing a group", () => {
     ).json()) as { shares: unknown[] }
     expect(otherList.shares).toEqual([])
 
+    await (await call(`/p/${made.id}/download`)).arrayBuffer()
+    expect(await downloads(made.id)).toBe(1)
+    const before = await untied()
+
     const stop = (token: string) =>
       call(`/v1/shares/${made.id}`, { method: "DELETE", headers: as(token) })
     expect((await stop(other)).status).toBe(404)
@@ -331,6 +360,9 @@ describe("sharing a group", () => {
     expect(await used(token)).toBe(0)
     expect((await call(`/p/${made.id}`)).status).toBe(404)
     expect((await call(`/p/${made.id}/download`)).status).toBe(404)
+    // (its download kept all the same, tied to nothing)
+    expect(await downloads(made.id)).toBe(0)
+    expect(await untied()).toBe(before + 1)
   })
 
   it("can be made only so many times a day", async () => {
@@ -350,6 +382,7 @@ describe("sharing a group", () => {
   it("is nothing at an address that was never given", async () => {
     expect((await call("/p/aaaaaaaaaaaa")).status).toBe(404)
     expect((await call("/p/aaaaaaaaaaaa/download")).status).toBe(404)
+    expect(await downloads("aaaaaaaaaaaa")).toBe(0)
     expect((await call("/p/not-an-id")).status).toBe(404)
   })
 
@@ -411,6 +444,7 @@ describe("a share reported", () => {
     expect(page.status).toBe(410)
     expect(await page.text()).toContain("This was taken down")
     expect((await call(`/p/${made.id}/download`)).status).toBe(410)
+    expect(await downloads(made.id)).toBe(0)
     expect(await env.FILES.get(`u/${user}/files/${part.hash}`)).toBeNull()
 
     const again = await share(token, body)
@@ -430,6 +464,9 @@ describe("an account deleted", () => {
     const made = (await (
       await share(token, speaker([part], { path: "m.json", ...part }))
     ).json()) as Made
+    await (await call(`/p/${made.id}/download`)).arrayBuffer()
+    expect(await downloads(made.id)).toBe(1)
+    const before = await untied()
     const deleted = await call("/api/auth/delete-user", {
       method: "POST",
       headers: as(token, { "content-type": "application/json" }),
@@ -437,6 +474,8 @@ describe("an account deleted", () => {
     })
     expect(deleted.status).toBe(200)
     expect((await call(`/p/${made.id}`)).status).toBe(404)
+    expect(await downloads(made.id)).toBe(0)
+    expect(await untied()).toBe(before + 1)
   })
 })
 

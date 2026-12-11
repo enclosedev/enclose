@@ -257,7 +257,8 @@ code for reading, colouring and lighting a model). It has **Add to Enclose**, wh
 opens the app (an `enclose://add/…` link) and adds the group as an Enclose file is
 opened: in a group of its own, untrusted until you trust it. Without the app, the page
 downloads the Enclose file instead. Nobody needs an account to see it or have it;
-signed in, in the browser, the page says as whom.
+signed in, in the browser, the page says as whom. Each time a group is downloaded, either
+way, the server keeps when (nothing of who), for Enclose to count its downloads by.
 
 To lead people to it from a website or a README, **Copy button**, at the end of the link in its
 dialog, copies the code for an **Add to Enclose** button: the server's badge (`enclose.cloud/badge.svg`, black,

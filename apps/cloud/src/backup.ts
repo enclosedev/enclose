@@ -507,6 +507,9 @@ export async function removeAll(env: Env, user: string): Promise<void> {
     env.DB.prepare(
       `delete from "share_report" where "shareId" in (select "id" from "share" where "userId" = ?)`
     ).bind(user),
+    env.DB.prepare(
+      `update "share_download" set "shareId" = null where "shareId" in (select "id" from "share" where "userId" = ?)`
+    ).bind(user),
     env.DB.prepare(`delete from "share" where "userId" = ?`).bind(user),
     env.DB.prepare(`delete from "usage" where "userId" = ?`).bind(user),
     env.DB.prepare(
