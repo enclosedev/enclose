@@ -3,7 +3,7 @@ import { REPOSITORY } from '../../shell/Header'
 
 export default function Privacy() {
   return (
-    <Legal page="privacy" title="Privacy Policy" updated="9 December 2026">
+    <Legal page="privacy" title="Privacy Policy" updated="10 December 2026">
       <p>
         Enclose is an open-source project maintained by Glauber. This page says what the
         Enclose app and this website send anywhere, and what they do not. In short: the app
@@ -257,8 +257,13 @@ export default function Privacy() {
         A shared page loads nothing from anywhere but <code>enclose.cloud</code>, and sets no
         cookie for anybody not signed in. As any server does, Enclose’s server sees the
         address each request comes from and the browser it comes from, and Cloudflare keeps
-        its logs of them for up to a week. How often a page is seen or downloaded is not
-        counted.
+        its logs of them for up to a week. How often a page is seen is not counted. Each
+        time a group is downloaded, by Add to Enclose or as its Enclose file, the server
+        keeps when it was, and nothing of who or from where, so that Enclose can see how
+        many times each group is downloaded. That count is shown to nobody else. When a
+        share is stopped, or its account deleted, the times of its downloads are kept with
+        nothing to say which share they were of, and only add to how many there were in
+        all.
       </p>
 
       <h2>Firmware secrets</h2>

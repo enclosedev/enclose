@@ -16,7 +16,7 @@
 //
 //   GET  /p/<id>                 the page
 //   GET  /p/<id>/share.json      the group, and the files the page shows of each model
-//   GET  /p/<id>/download        the group's Enclose file
+//   GET  /p/<id>/download        the group's Enclose file (when, counted: share_download)
 //   GET  /p/<id>/files/<hash>    one of the files the page shows (and only those)
 //   POST /p/<id>/report          { reason, contact } -> told to Enclose, on Slack
 //
@@ -268,6 +268,10 @@ export async function shares(
       env.DB.prepare(`delete from "share_report" where "shareId" = ?`).bind(
         row.id
       ),
+      // (its downloads kept, tied to nothing: still counted in the totals)
+      env.DB.prepare(
+        `update "share_download" set "shareId" = null where "shareId" = ?`
+      ).bind(row.id),
       env.DB.prepare(`delete from "share" where "id" = ?`).bind(row.id),
     ])
     return json({ freed })
@@ -390,6 +394,12 @@ export async function shared(
     )
 
   if (rest === "download" && request.method === "GET") {
+    // (when, and nothing of who: to count them by, on Enclose's own admin page)
+    await env.DB.prepare(
+      `insert into "share_download" ("shareId", "at") values (?, ?)`
+    )
+      .bind(row.id, Date.now())
+      .run()
     const { readable, writable } = new FixedLengthStream(row.bytes)
     const owner = row.userId
     // (each part in turn, as it is read: the whole is never held at once)
