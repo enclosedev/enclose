@@ -26,6 +26,7 @@ import {
   ChevronRightIcon,
   CircleAlertIcon,
   CpuIcon,
+  EyeOffIcon,
   GitMergeIcon,
   LinkIcon,
   ListIcon,
@@ -41,9 +42,12 @@ import {
   connections,
   firmwareKey,
   chipSaid,
+  ignoreKey,
   seenBy,
+  usbKind,
   usbName,
   type Connection,
+  type Seen,
 } from "@shared/devices-format"
 import { draftOf } from "@shared/firmware-format"
 import { SecretsDialog } from "@/components/map/secrets-dialog"
@@ -132,6 +136,10 @@ const still = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches
 const glidingAt = (t: number) => (t >= 1 ? 1 : 1 - 2 ** (-10 * t))
 
+/** What reads the map again, where it is up: for what was just changed to show at once. */
+const rereads = new Set<() => void>()
+const rereadMap = () => rereads.forEach((read) => read())
+
 /** The map of a project's group, read as it changes. Null until it has been read. */
 function useProjectMap(projectId: string): ProjectMap | null {
   const [map, setMap] = React.useState<{
@@ -153,9 +161,11 @@ function useProjectMap(projectId: string): ProjectMap | null {
         )
       })
     read()
+    rereads.add(read)
     const timer = setInterval(read, READ_EVERY_MS)
     return () => {
       stopped = true
+      rereads.delete(read)
       clearInterval(timer)
     }
   }, [projectId, projects])
@@ -778,6 +788,16 @@ function Card({
   // while the agent is at it: nothing else is to be asked of the firmware meanwhile)
   const back =
     node.kind === "draft" && firmware && !busy ? discardsTo(firmware) : null
+  // a board beside a firmware that nothing says is its can be said to be none of the
+  // project's, from its head
+  const connection = firmware
+    ? plugged.get(firmwareKey(project.id, firmware.name))
+    : undefined
+  const loose =
+    node.kind === "device" &&
+    (connection?.state === "unknown" || connection?.state === "checking")
+      ? seenBy(connection).at(0)
+      : undefined
   return (
     <div
       data-node={node.id}
@@ -820,6 +840,8 @@ function Card({
             }
             back={back}
           />
+        ) : loose ? (
+          <IgnoreBoard projectId={project.id} board={loose} />
         ) : (
           kind.icon
         )}
@@ -1058,6 +1080,106 @@ function Discard({ back, onDiscard }: { back: string; onDiscard: () => void }) {
   )
 }
 
+/** Say a board is ignored in a project, or that it is not any more; and show it. */
+const ignore = (projectId: string, board: Seen, ignored: boolean) =>
+  void window.cad.devices
+    .ignore(projectId, ignoreKey(board), ignored)
+    .then(rereadMap)
+
+/**
+ * What a board is, for it to be told which it is when it is ignored or shown again: by
+ * its chip where that was read, else by its USB; and that every one like it goes with
+ * it, where it has no serial number to be told apart by.
+ */
+function ignoredSaid(board: Seen): { name: string; all: boolean } {
+  return {
+    name: board.chip ? chipSaid(board.chip).name : usbName(board),
+    all: ignoreKey(board) === usbKind(board),
+  }
+}
+
+/**
+ * The eye at a device's head, where nothing says the board is its firmware's: what it
+ * opens says the board is none of this project's, for it not to be shown beside its
+ * firmware again (the Status row of which brings it back).
+ */
+function IgnoreBoard({ projectId, board }: { projectId: string; board: Seen }) {
+  const { name, all } = ignoredSaid(board)
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <button
+            type="button"
+            className="-mr-1.5 grid size-6 cursor-pointer place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            aria-label="Ignore this board in this project"
+            title="Not this project's board? Ignore it here"
+          />
+        }
+      >
+        <EyeOffIcon />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent {...KEEP} align="end" className="w-auto min-w-44">
+        <DropdownMenuItem
+          title={
+            all
+              ? `It has no serial number to be told apart by: every ${name} is ignored in this project with it.`
+              : "It stays ignored here, unplugged and plugged in again, until you show it again from the firmware's Status."
+          }
+          onClick={() => ignore(projectId, board, true)}
+        >
+          {all
+            ? `Ignore every ${name} in this project`
+            : "Ignore in this project"}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/**
+ * A firmware's Status where the only boards plugged in are ignored in its project: what
+ * it opens shows one again.
+ */
+function Ignored({ projectId, boards }: { projectId: string; boards: Seen[] }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <button
+            type="button"
+            className="-mr-1 flex min-w-0 cursor-pointer items-center gap-1 rounded-md px-1 text-foreground/45 outline-none hover:text-foreground/70 focus-visible:ring-2 focus-visible:ring-ring/50 data-popup-open:text-foreground/70"
+            title={`Plugged in, and ignored in this project: ${boards
+              .map((one) => `${ignoredSaid(one).name} (${one.port})`)
+              .join(", ")}`}
+          />
+        }
+      >
+        <span className="truncate">
+          {boards.length > 1
+            ? `${boards.length} ignored boards`
+            : "Ignored board"}
+        </span>
+        <ChevronRightIcon className="size-3.5 shrink-0" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent {...KEEP} align="end" className="w-auto min-w-44">
+        {boards.map((board) => {
+          const { name, all } = ignoredSaid(board)
+          return (
+            <DropdownMenuItem
+              key={board.port}
+              title={board.port}
+              onClick={() => ignore(projectId, board, false)}
+            >
+              {all ? `Show every ${name} again` : `Show ${name} again`}
+            </DropdownMenuItem>
+          )
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 /** What a firmware card's buttons wait on, if anything (see `Card`). */
 type Busy = "flashing" | "merging" | "working" | null
 
@@ -1135,7 +1257,11 @@ function FirmwareCard({
     <>
       <div className={cn(ROW, "h-11 border-b")}>
         <span className={NAMED}>Status</span>
-        <Plugged connection={connection} part={firmware.part} />
+        <Plugged
+          connection={connection}
+          part={firmware.part}
+          projectId={project.id}
+        />
       </div>
       <div className={cn(ROW, "h-[54px] border-b")}>
         <span className={NAMED}>Version</span>
@@ -1314,10 +1440,12 @@ const Lit = () => (
 function Plugged({
   connection,
   part,
+  projectId,
 }: {
   connection: Connection
   /** the chip its board is designed with, by its part number, where that is known */
   part: string | null
+  projectId: string
 }) {
   // (a board plugged in whose chip was read, and is the one its board is designed with)
   const fits =
@@ -1371,18 +1499,23 @@ function Plugged({
         Unknown board
       </span>
     )
-  // a board is plugged in, and is not this firmware's: its chip is another
+  // a board is plugged in that the user said is none of this project's
+  if (connection.state === "none" && connection.ignored?.length)
+    return <Ignored projectId={projectId} boards={connection.ignored} />
+  // a board is plugged in, and is not this firmware's: its chip is another. Its board is
+  // not connected, as where none is, and only the pointer on it says why the one there
+  // is not
   const other = connection.differs?.at(0)
   if (other?.chip) {
     const { name, has } = chipSaid(other.chip)
     return (
       <span
         className="truncate text-foreground/45"
-        title={`The board plugged in (${other.port}) has another chip than this firmware's board is designed with: ${name}${
+        title={`The board plugged in (${other.port}) is not this firmware's: its chip is ${name}${
           has ? ` (${has})` : ""
-        }${part ? `, not ${part}` : ""}.`}
+        }${part ? `, and this firmware's board is designed with ${part}` : ""}.`}
       >
-        Another board
+        Not connected
       </span>
     )
   }
@@ -1430,7 +1563,7 @@ function DeviceCard({
               : "Empty. Nothing on it yet"
             : fits
               ? "Chip matches"
-              : "Not written by Enclose"
+              : "Does not say what it runs"
   return (
     <>
       <div

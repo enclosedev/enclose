@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest"
 
 import {
   chipFits,
+  chipOfDesign,
   chipOfPart,
   chipOfProbe,
   chipSaid,
   connections,
   firmwareKey,
+  ignoreKey,
   partOfChip,
   readSaid,
   saidBlank,
@@ -120,6 +122,7 @@ const project = (id: string, all: MapFirmware[]): MapProject => ({
   boards: [],
   firmware: all,
   links: [],
+  ignored: [],
 })
 const plugged = (given: Partial<PluggedBoard> = {}): PluggedBoard => ({
   port: "/dev/cu.usbmodem1101",
@@ -288,6 +291,55 @@ describe("connections", () => {
         "talk-mic"
       )
     ).toEqual({ state: "none" })
+  })
+
+  it("leaves a board the user ignored in a project out of its firmware's, and only its", () => {
+    const board = plugged({ chip: { family: "esp32s3", flash: 8, psram: 0 } })
+    const all = map([firmware("clock")], [firmware("talk-mic")])
+    all.projects[0].ignored = [ignoreKey(board)]
+    const found = connections(all, [board])
+    expect(of(found, "speaker", "clock")).toEqual({
+      state: "none",
+      ignored: [seen(board)],
+    })
+    expect(of(found, "mic", "talk-mic")?.state).toBe("unknown")
+    // one that says it runs the project's firmware is its board all the same
+    expect(
+      of(
+        connections(all, [{ ...board, running: says("clock") }]),
+        "speaker",
+        "clock"
+      )?.state
+    ).toBe("connected")
+    // one with no serial number is ignored by its kind, with every other like it
+    expect(ignoreKey({ vid: 0x1a86, pid: 0x7523, serial: null })).toBe(
+      "1a86:7523"
+    )
+    expect(ignoreKey(board)).toBe(usb)
+  })
+
+  it("never says an ESP32 is the board of a firmware whose board has another maker's chip", () => {
+    // the clock's board has an ATtiny1614; the mic's ESP32-S3 is plugged in
+    const all = map(
+      [firmware("clock", [], "ATTINY1614-SSNR")],
+      [firmware("talk-mic")]
+    )
+    const board = plugged({ chip: { family: "esp32s3", flash: 8, psram: 0 } })
+    const found = connections(all, [board])
+    expect(of(found, "speaker", "clock")).toEqual({
+      state: "none",
+      differs: [seen(board)],
+    })
+    expect(of(found, "mic", "talk-mic")?.state).toBe("unknown")
+    // until its chip is read, it could still be the clock's (through an adapter)
+    expect(
+      of(connections(all, [{ ...board, chip: null }]), "speaker", "clock")
+        ?.state
+    ).toBe("unknown")
+    expect(chipOfDesign("ATTINY1614-SSNR")?.family).toBe("attiny1614-ssnr")
+    expect(chipOfDesign("ESP32-S3FN8")).toEqual(chipOfPart("ESP32-S3FN8"))
+    expect(chipOfDesign(null)).toBeNull()
+    expect(chipOfDesign(" ")).toBeNull()
   })
 
   it("says a board whose chip was read only of the firmware whose board is designed with it", () => {

@@ -1412,6 +1412,12 @@ export type CadApi = {
     watch(): Promise<PluggedBoard[]>
     /** Stop watching them. */
     rest(): Promise<void>
+    /**
+     * Say a board (by `ignoreKey`) is none of a project's, for the map not to show it
+     * beside its firmware; or that it may be again. Kept in the app's own data, whatever
+     * version the project's folder holds. Resolves to whether it was written down.
+     */
+    ignore(projectId: string, key: string, ignore: boolean): Promise<boolean>
     /** Told as one is plugged in or pulled out, or says what it runs. */
     onChange(listener: (boards: PluggedBoard[]) => void): () => void
   }
@@ -1874,6 +1880,7 @@ export const CHANNEL = {
   mapRead: "map:read",
   devicesWatch: "devices:watch",
   devicesRest: "devices:rest",
+  devicesIgnore: "devices:ignore",
   devicesChanged: "devices:changed",
   benchStart: "bench:start",
   benchStop: "bench:stop",

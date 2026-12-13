@@ -97,6 +97,23 @@ export function chipOfPart(part: unknown): Chip | null {
 }
 
 /**
+ * The chip a firmware's board is designed with, by its part number, as far as telling a
+ * board plugged in by it goes: one of Espressif's as `chipOfPart` reads it, or any other
+ * (an ATtiny1614, an RP2040) as a chip of its own kind, which no ESP32 read off a board
+ * is. Null where the design names no part.
+ */
+export function chipOfDesign(part: unknown): Chip | null {
+  if (typeof part !== "string" || part.trim() === "") return null
+  return (
+    chipOfPart(part) ?? {
+      family: part.trim().toLowerCase(),
+      flash: null,
+      psram: null,
+    }
+  )
+}
+
+/**
  * The chip on a board, in what Espressif's own tool says of it when it is asked for the
  * flash (esptool flash-id): which it is, the flash it finds, and the PSRAM in the chip.
  * Null where it said nothing of a chip.
@@ -250,6 +267,17 @@ export function usbOfHwid(
   return { kind: usbKind(port), key: usbKey(port) }
 }
 
+/**
+ * What a board is ignored by in a project (see `MapProject.ignored`): its USB serial
+ * number, where it has one that tells it from others; otherwise its kind, and every
+ * board of that kind is ignored with it (a USB-serial adapter that has no serial).
+ */
+export const ignoreKey = (port: {
+  vid: number
+  pid: number
+  serial: string | null
+}): string => usbKey(port) ?? usbKind(port)
+
 /** A board plugged in, as a card on the map says it. */
 export type Seen = Pick<
   PluggedBoard,
@@ -281,6 +309,8 @@ export type Connection =
       state: "none"
       /** plugged in, and not its board: one with another chip than its board's design */
       differs?: Seen[]
+      /** plugged in, and said by the user to be none of its project's */
+      ignored?: Seen[]
     }
 
 /** The boards a firmware's card has to show for how it stands with them. */
@@ -336,6 +366,7 @@ export function connections(
     project.firmware.map((firmware) => ({
       key: firmwareKey(project.id, firmware.name),
       firmware,
+      ignored: new Set(project.ignored),
     }))
   )
   const found = new Map<string, Connection>()
@@ -395,11 +426,19 @@ export function connections(
   // whose board is designed with another
   const could = new Map<string, { boards: PluggedBoard[]; fits: boolean }>()
   const differs = new Map<string, PluggedBoard[]>()
+  const ignored = new Map<string, PluggedBoard[]>()
   for (const board of loose) {
-    const fit = all.map((one) => ({
-      key: one.key,
-      fits: chipFits(chipOfPart(one.firmware.part), board.chip),
-    }))
+    // (where the user said it is none of a project's, it is none of its firmware's)
+    const key = ignoreKey(board)
+    for (const one of all)
+      if (one.ignored.has(key))
+        ignored.set(one.key, [...(ignored.get(one.key) ?? []), board])
+    const fit = all
+      .filter((one) => !one.ignored.has(key))
+      .map((one) => ({
+        key: one.key,
+        fits: chipFits(chipOfDesign(one.firmware.part), board.chip),
+      }))
     const sure = fit.some((one) => one.fits === true)
     for (const one of fit) {
       if (one.fits === false) {
@@ -420,9 +459,16 @@ export function connections(
       const open = could.get(one.key)
       if (!open) {
         const other = differs.get(one.key)
+        const left = ignored.get(one.key)
         return [
           one.key,
-          other ? { state: "none", differs: other.map(seen) } : NONE,
+          other || left
+            ? {
+                state: "none",
+                ...(other && { differs: other.map(seen) }),
+                ...(left && { ignored: left.map(seen) }),
+              }
+            : NONE,
         ]
       }
       return [

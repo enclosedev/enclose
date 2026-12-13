@@ -67,7 +67,8 @@ function mapped(
   here: boolean,
   others: Project[],
   holds: string | null | undefined,
-  elsewhere: readonly string[]
+  elsewhere: readonly string[],
+  ignored: string[]
 ): MapProject {
   const boards = boardsIn(project.path)
   const firmware = firmwareIn(project.path, elsewhere).map((one) => {
@@ -147,6 +148,7 @@ function mapped(
     boards,
     firmware,
     links,
+    ignored,
   }
 }
 
@@ -155,14 +157,16 @@ function mapped(
  * are there, each as the version its folder holds (`holds`, by project: null where it
  * is none's yet, its main version's then, and no function at all where versions are
  * off). What was written to a board is read from a project's folder as its other
- * conversations left it too (`copies`, by project: see `firmwareIn`). Null where the
- * project is not there to be mapped.
+ * conversations left it too (`copies`, by project: see `firmwareIn`); and the boards
+ * plugged in that are none of a project's (`ignored`, by project: see electron/ignored.ts).
+ * Null where the project is not there to be mapped.
  */
 export function mapOf(
   id: string,
   projects: Project[],
   holds: ((id: string) => string | null) | null,
-  copies: (id: string) => string[] = () => []
+  copies: (id: string) => string[] = () => [],
+  ignored: (id: string) => string[] = () => []
 ): ProjectMap | null {
   const project = projects.find((one) => one.id === id)
   if (!project || project.missing) return null
@@ -177,7 +181,8 @@ export function mapOf(
         one.id === id,
         group.filter((other) => other !== one),
         holds ? holds(one.id) : undefined,
-        copies(one.id)
+        copies(one.id),
+        ignored(one.id)
       )
     ),
   }

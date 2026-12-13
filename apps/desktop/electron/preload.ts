@@ -132,6 +132,8 @@ const api: CadApi = {
   devices: {
     watch: () => ipcRenderer.invoke(CHANNEL.devicesWatch),
     rest: () => ipcRenderer.invoke(CHANNEL.devicesRest),
+    ignore: (projectId, key, ignore) =>
+      ipcRenderer.invoke(CHANNEL.devicesIgnore, projectId, key, ignore),
     onChange: (listener) => on(CHANNEL.devicesChanged, listener),
   },
   assembly: {

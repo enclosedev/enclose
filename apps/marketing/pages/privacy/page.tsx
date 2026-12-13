@@ -3,7 +3,7 @@ import { REPOSITORY } from '../../shell/Header'
 
 export default function Privacy() {
   return (
-    <Legal page="privacy" title="Privacy Policy" updated="10 December 2026">
+    <Legal page="privacy" title="Privacy Policy" updated="12 December 2026">
       <p>
         Enclose is an open-source project maintained by Glauber. This page says what the
         Enclose app and this website send anywhere, and what they do not. In short: the app
@@ -72,6 +72,10 @@ export default function Privacy() {
         <li>
           that a test was run on a board from its Test card on the project map, and whether
           it was Watch;
+        </li>
+        <li>
+          that a board plugged in was ignored in a project on the project map, or shown
+          there again, never which board;
         </li>
         <li>
           which features the view was put into (a section, the exploded view, parts shown

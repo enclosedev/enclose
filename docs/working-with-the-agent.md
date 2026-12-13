@@ -404,15 +404,21 @@ project where they already do, in the folder of the project it is at work on.
   to it before, or by having stayed plugged in since. A new board with nothing on it
   shows as **New board** on each firmware it could be for, and any other board the app
   does not know as **Unknown board**: Flash writes to either all the same. **Not
-  connected** says none is plugged in, and **Another board** that the one plugged in
-  has another chip than this firmware's board is designed with (hold the pointer on it
-  to read which).
+  connected** says its board is not plugged in. Where another board is, one with
+  another chip than this firmware's board is designed with, hold the pointer on it to
+  read which.
 - A board that does not say what it runs is told from another by its chip. The app
   reads which ESP32 it is and how much flash and PSRAM it has, and compares that with
   the part the board's design names for the firmware's chip (an
   `ESP32-S3-MINI-1-N4R2` has 4 MB of flash and 2 MB of PSRAM). So a new board shows
-  only beside the firmware whose board it fits. Where the design is not built yet, or
-  two designs use the same part, it still shows beside each.
+  only beside the firmware whose board it fits, and never beside one whose board has
+  another maker's chip (an ATtiny, say). Where the design is not built yet, or two
+  designs use the same part, it still shows beside each.
+- A board that is none of this project's but shows beside its firmware can be
+  ignored: the eye in its Device card's head. The firmware's Status then says
+  **Ignored board**, which shows it again. It is kept by the app, not in the project's
+  folder, so it stays ignored whichever version the folder holds. A board with no USB
+  serial number (many USB-serial adapters) is ignored with every other of its kind.
 - The board plugged in has a card of its own, **Device**, beside the firmware and
   joined to its Status row: its chip and the memory it has, where that was read, or
   else what it is by its USB (an ESP32 on its own USB, or only the chip that gives the

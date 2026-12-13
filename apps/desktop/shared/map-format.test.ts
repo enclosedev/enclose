@@ -167,6 +167,7 @@ const project = (id: string, given: Partial<MapProject> = {}): MapProject => ({
   boards: [],
   firmware: [],
   links: [],
+  ignored: [],
   ...given,
 })
 

@@ -185,6 +185,11 @@ export type MapProject = {
   firmware: MapFirmware[]
   /** how it connects to the others, by their ids: and its boards to each other, to its own */
   links: (Omit<ProjectLink, "project" | "id"> & { to: string })[]
+  /**
+   * The boards the user said are none of this project's, by `ignoreKey`: never shown
+   * beside its firmware, where nothing says they run it.
+   */
+  ignored: string[]
 }
 
 /** The map of a project's group: what the group is called, and its projects. */

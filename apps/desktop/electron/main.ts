@@ -100,6 +100,7 @@ import {
 } from "./firmware"
 import { Bench } from "./bench"
 import { Devices, findPython } from "./devices"
+import { Ignored } from "./ignored"
 import { mapOf } from "./map"
 import { jlcpcbParts } from "./jlcpcb"
 import { Drafts } from "./drafts"
@@ -2337,13 +2338,34 @@ function wire() {
       return said
     }
   )
+  // The boards the user said are none of a project's, kept in the app's own data.
+  const ignored = new Ignored(
+    path.join(app.getPath("userData"), "devices-ignored.json")
+  )
   ipcMain.handle(CHANNEL.mapRead, (_, id: string): ProjectMap | null =>
     mapOf(
       String(id),
       list(),
       settings.get().versions ? (one) => versions.on(one) : null,
-      (one) => versions.copies(one)
+      (one) => versions.copies(one),
+      (one) => ignored.of(one)
     )
+  )
+  ipcMain.handle(
+    CHANNEL.devicesIgnore,
+    (_, projectId: unknown, key: unknown, ignore: unknown): boolean => {
+      if (typeof projectId !== "string" || typeof key !== "string") return false
+      if (!list().some((one) => one.id === projectId)) return false
+      try {
+        ignored.set(projectId, key, ignore === true)
+        analytics?.record("firmware board ignored", {
+          ignored: ignore === true,
+        })
+        return true
+      } catch {
+        return false
+      }
+    }
   )
   // The boards plugged in, watched while the project map shows them. One is asked what
   // it runs only while no agent is at work: one may be writing to it.
