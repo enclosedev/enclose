@@ -61,17 +61,40 @@ export function piecesOf(
     return index
   }
   const reach = Math.max(TOUCH.least, across * TOUCH.share)
-  const near = new THREE.Box3()
-  parts.forEach((part, index) => {
-    if (loose.has(part.group)) return
-    near.copy(part.box).expandByScalar(reach)
-    for (let other = index + 1; other < parts.length; other++)
-      if (
-        parts[other].group === part.group &&
-        near.intersectsBox(parts[other].box)
-      )
-        piece[of(other)] = of(index)
-  })
+  // Group non-loose parts and sweep along X so large groups do not test every pair.
+  const byGroup = new Map<string, number[]>()
+  for (let index = 0; index < parts.length; index++) {
+    const group = parts[index].group
+    if (loose.has(group)) continue
+    let list = byGroup.get(group)
+    if (!list) byGroup.set(group, (list = []))
+    list.push(index)
+  }
+  for (const members of byGroup.values()) {
+    if (members.length < 2) continue
+    members.sort((a, b) => parts[a].box.min.x - parts[b].box.min.x || 0)
+    for (let i = 0; i < members.length; i++) {
+      const a = members[i]
+      const boxA = parts[a].box
+      const maxX = boxA.max.x + reach
+      const minY = boxA.min.y - reach
+      const maxY = boxA.max.y + reach
+      const minZ = boxA.min.z - reach
+      const maxZ = boxA.max.z + reach
+      for (let j = i + 1; j < members.length; j++) {
+        const b = members[j]
+        const boxB = parts[b].box
+        if (boxB.min.x > maxX) break
+        if (
+          boxB.max.y >= minY &&
+          boxB.min.y <= maxY &&
+          boxB.max.z >= minZ &&
+          boxB.min.z <= maxZ
+        )
+          piece[of(b)] = of(a)
+      }
+    }
+  }
   return parts.map((_, index) => of(index))
 }
 
@@ -223,7 +246,9 @@ function settle(needs: Need[], at: number[], middle: number): number[] {
   const onto = new Map<number, Need[]>()
   const waits = at.map(() => 0)
   for (const need of needs) {
-    onto.set(need.low, [...(onto.get(need.low) ?? []), need])
+    let list = onto.get(need.low)
+    if (!list) onto.set(need.low, (list = []))
+    list.push(need)
     waits[need.high]++
   }
   const left = new Set(at.map((_, index) => index))

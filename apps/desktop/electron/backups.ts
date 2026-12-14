@@ -6,6 +6,7 @@
 import path from "node:path"
 
 import {
+  amendMessage,
   APP_AUTHOR,
   branchFor,
   clearStaleLock,
@@ -16,6 +17,7 @@ import {
   makeMain,
   messageOf,
   setUp,
+  type Committed,
   type Git,
 } from "./backup"
 
@@ -219,18 +221,37 @@ export class Backups {
         const project = this.project(id)
         if (!project || !ours(project)) return
         const plain = messageOf(what, conversation)
-        await this.commit(
+        const committed = await this.commit(
           project,
           conversationId,
           what,
-          log
-            ? async (files) => {
-                const lines = await log(files).catch(() => null)
-                return lines?.length ? loggedAs(lines, conversation) : plain
-              }
-            : plain,
+          plain,
           done
         )
+        // Generate the nicer changelog off-lock and off-queue so slow network calls
+        // never block the next turn, undo/redo, or conversation switching.
+        if (log && committed?.commit) {
+          const { commit, files } = committed
+          void log(files)
+            .catch(() => null)
+            .then((lines) => {
+              if (!lines?.length) return
+              const message = loggedAs(lines, conversation)
+              return this.queue(id, async () => {
+                const current = this.project(id)
+                if (!current || !ours(current)) return
+                await this.hold(current.id, async () => {
+                  clearStaleLock(current.path)
+                  await amendMessage(this.deps.git, current.path, {
+                    commit,
+                    message,
+                    author: APP_AUTHOR,
+                    files,
+                  })
+                })
+              })
+            })
+        }
       } finally {
         done()
       }
@@ -250,19 +271,19 @@ export class Backups {
     what: string,
     message: string | ((files: string[]) => Promise<string>),
     done: () => void = () => {}
-  ) {
-    await this.hold(project.id, async () => {
+  ): Promise<Committed | null> {
+    return await this.hold(project.id, async () => {
       if (
         conversationId !== null &&
         this.deps.versioned() &&
         this.deps.on &&
         this.deps.on(project.id) !== conversationId
       )
-        return
+        return null
       // (what git left of a run that was cut short would keep anything being committed)
       clearStaleLock(project.path)
       const branch = await this.branchOf(project.path, conversationId, what)
-      await commitAll(this.deps.git, project.path, {
+      return await commitAll(this.deps.git, project.path, {
         branch,
         message,
         author: APP_AUTHOR,

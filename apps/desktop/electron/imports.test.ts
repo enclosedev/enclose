@@ -9,6 +9,7 @@ import {
   bringIn,
   cadFilesIn,
   modelScript,
+  rearrangeBuild,
   runBuild,
   sortOpened,
 } from "./imports"
@@ -540,5 +541,127 @@ describe("runBuild", () => {
       why: "build",
       detail: "a.step has nothing in it.",
     })
+  })
+})
+
+describe("rearrangeBuild", () => {
+  it("renames meshes, edges, STEP downloads and manifest without rebuilding, including swapped ids", () => {
+    const manifest = write("build/enclose.model.json", {
+      title: "Raw",
+      groups: [{ id: "parts", label: "Parts" }],
+      parts: [
+        {
+          id: "a",
+          label: "Part A",
+          group: "parts",
+          file: "a.glb",
+          edges: "a.edges.bin",
+          color: "#112233",
+        },
+        {
+          id: "b",
+          label: "Part B",
+          group: "parts",
+          file: "b.glb",
+          edges: "b.edges.bin",
+        },
+      ],
+      keepouts: [],
+      downloads: [
+        {
+          file: "step/raw.step",
+          name: "raw.step",
+          label: "Raw",
+          detail: "every part, in place",
+          kind: "full",
+          bytes: 10,
+        },
+        {
+          file: "step/a.step",
+          name: "a.step",
+          label: "Part A",
+          detail: "",
+          kind: "part",
+          part: "a",
+          bytes: 5,
+        },
+        {
+          file: "step/b.step",
+          name: "b.step",
+          label: "Part B",
+          detail: "",
+          kind: "part",
+          part: "b",
+          bytes: 6,
+        },
+      ],
+    })
+    write("build/a.glb", "mesh-a")
+    write("build/a.edges.bin", "edges-a")
+    write("build/b.glb", "mesh-b")
+    write("build/b.edges.bin", "edges-b")
+    write("build/step/raw.step", "step-all")
+    write("build/step/a.step", "step-a")
+    write("build/step/b.step", "step-b")
+
+    const ok = rearrangeBuild(manifest, "Sensor Box", {
+      what: "a box",
+      name: "Sensor Box",
+      reference: "table",
+      groups: [{ label: "Case", shell: true }],
+      parts: [
+        { from: "a", id: "b", label: "Lid", group: "Case" },
+        { from: "b", id: "a", label: "Base", group: "Case" },
+      ],
+    })
+    expect(ok).toBe(true)
+    expect(fs.readFileSync(path.join(root, "build/b.glb"), "utf8")).toBe(
+      "mesh-a"
+    )
+    expect(fs.readFileSync(path.join(root, "build/a.glb"), "utf8")).toBe(
+      "mesh-b"
+    )
+    expect(
+      fs.readFileSync(path.join(root, "build/step/sensor_box.step"), "utf8")
+    ).toBe("step-all")
+    expect(fs.readFileSync(path.join(root, "build/step/b.step"), "utf8")).toBe(
+      "step-a"
+    )
+    const updated = JSON.parse(fs.readFileSync(manifest, "utf8"))
+    expect(updated.title).toBe("Sensor Box")
+    expect(updated.reference).toBe("table")
+    expect(updated.groups).toEqual([{ id: "case", label: "Case", shell: true }])
+    expect(updated.parts[0]).toMatchObject({
+      id: "b",
+      label: "Lid",
+      group: "case",
+      file: "b.glb",
+      edges: "b.edges.bin",
+      color: "#112233",
+    })
+    expect(updated.downloads[0]).toMatchObject({
+      file: "step/sensor_box.step",
+      name: "sensor_box.step",
+      label: "Sensor Box",
+    })
+  })
+
+  it("returns false when a built mesh file is missing so caller can fall back to rebuilding", () => {
+    const manifest = write("build/enclose.model.json", {
+      title: "Raw",
+      groups: [{ id: "parts", label: "Parts" }],
+      parts: [{ id: "a", label: "A", group: "parts", file: "a.glb" }],
+      keepouts: [],
+      downloads: [],
+    })
+    expect(
+      rearrangeBuild(manifest, "Renamed", {
+        what: "a",
+        name: "Renamed",
+        reference: null,
+        groups: [{ label: "Case", shell: false }],
+        parts: [{ from: "a", id: "body", label: "Body", group: "Case" }],
+      })
+    ).toBe(false)
   })
 })

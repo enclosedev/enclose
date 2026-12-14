@@ -24,7 +24,7 @@ import fs from "node:fs"
 import path from "node:path"
 
 import { writeWhole } from "./atomic"
-import { copy, filesOf, hashOf } from "./changes"
+import { copy, eachOf, filesOf, hashOf } from "./changes"
 import { Locks } from "./locks"
 
 /**
@@ -216,13 +216,13 @@ export class Versions {
       await fs.promises.rm(fresh, { recursive: true, force: true })
       await fs.promises.mkdir(path.join(fresh, FILES), { recursive: true })
       const stood: Stood = {}
-      for (const file of standing) {
+      await eachOf(standing, async (file) => {
         await copy(
           path.join(folder, file.path),
           path.join(fresh, FILES, file.path)
         )
         stood[file.path] = { size: file.size, mtimeMs: file.mtimeMs }
-      }
+      })
       await fs.promises.writeFile(
         path.join(fresh, STOOD),
         JSON.stringify(stood)
@@ -297,9 +297,11 @@ export class Versions {
       // nothing says how they stood: each is read, then
     }
     const wanted = new Set(copied.map((file) => file.path))
-    for (const file of standing) {
-      if (wanted.has(file.path)) continue
-      await fs.promises.rm(path.join(folder, file.path), { force: true })
+    const gone = standing.filter((file) => !wanted.has(file.path))
+    await eachOf(gone, (file) =>
+      fs.promises.rm(path.join(folder, file.path), { force: true })
+    )
+    for (const file of gone) {
       for (
         let above = path.dirname(file.path);
         above !== "." && above !== "";
@@ -313,10 +315,10 @@ export class Versions {
       }
     }
     const there = new Map(standing.map((file) => [file.path, file]))
-    const ordered = [...copied].sort(
-      (a, b) => Number(a.path === last) - Number(b.path === last)
-    )
-    for (const file of ordered) {
+    const restore = async (
+      file: (typeof copied)[number],
+      preserveTime: boolean
+    ) => {
       const from = path.join(kept, file.path)
       const at = path.join(folder, file.path)
       const is = there.get(file.path)
@@ -324,15 +326,25 @@ export class Versions {
       // as it stood when it was copied, to the instant: not written to since, whichever
       // conversations the folder has been in between
       if (is && was && is.size === was.size && is.mtimeMs === was.mtimeMs)
-        continue
+        return
       if (
         is &&
         is.size === file.size &&
         (await hashOf(at)) === (await hashOf(from))
       )
-        continue
+        return
       await copy(from, at)
+      // Preserve the original mtime on restored files so switching back hits the mtime
+      // fast path instead of re-hashing every file.
+      if (preserveTime && was) {
+        const sec = was.mtimeMs / 1000
+        await fs.promises.utimes(at, sec, sec).catch(() => {})
+      }
     }
+    const rest = copied.filter((file) => file.path !== last)
+    const tail = copied.filter((file) => file.path === last)
+    await eachOf(rest, (file) => restore(file, true))
+    for (const file of tail) await restore(file, false)
     return true
   }
 

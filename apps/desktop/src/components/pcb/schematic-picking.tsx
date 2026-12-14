@@ -325,6 +325,9 @@ function PartOnBoard({
   )
 }
 
+/** Base PCB SVG markup cached per circuit + theme/side so clicking parts does not redraw the board. */
+const boardMarkupCache = new WeakMap<Circuit, Map<string, string>>()
+
 /** The picture of the board round a part, as a URL: null while it is being drawn. */
 function usePicture(
   circuit: Circuit,
@@ -344,15 +347,23 @@ function usePicture(
     void import("./drawing").then(({ drawingOf }) => {
       let url: string | null = null
       try {
-        url = cropped(
-          drawingOf(
+        const key = `${inColours}:${dark ? 1 : 0}:${ground}:${part.side}`
+        let byKey = boardMarkupCache.get(circuit)
+        let markup = byKey?.get(key)
+        if (markup === undefined) {
+          markup = drawingOf(
             circuit,
             "pcb",
             JSON.parse(inColours) as PcbColours,
             dark,
             ground,
             part.side
-          ),
+          )
+          if (!byKey) boardMarkupCache.set(circuit, (byKey = new Map()))
+          byKey.set(key, markup)
+        }
+        url = cropped(
+          markup,
           part,
           getComputedStyle(document.documentElement)
             .getPropertyValue("--primary")

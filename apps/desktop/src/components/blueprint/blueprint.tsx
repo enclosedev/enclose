@@ -19,7 +19,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { pieceWith } from "@/components/viewport/apart"
 import type { LoadedModel, LoadedPart } from "@/components/viewport/load"
 import { spokenFor } from "@/lib/keys"
 import { usePreferences } from "@/lib/preferences"
@@ -29,6 +28,8 @@ import { dimensionsOf, type Room } from "./dimensions"
 import { clearFor, columnFor, heightFor, labelsOf } from "./labels"
 import { drawn, type Body, type Looking, type Stroke } from "./lines"
 import { useSaving } from "./saving"
+import type { FromWorker, ToWorker } from "./worker"
+import LinesWorker from "./worker?worker&inline"
 import {
   DOT,
   DOTTED,
@@ -256,13 +257,112 @@ function inSightFirst(row: HTMLElement | null): number[] {
   return [...all.filter(inSight), ...all.filter((index) => !inSight(index))]
 }
 
+/** Maximum number of blueprint workers run in parallel across CPU cores. */
+const MAX_WORKERS = 6
+
 /**
- * The sheets of what is on show, drawn as they are asked for: a side at a time, and a
- * little of a side at a time, so that the window is never held up by it. Each sheet
- * shows as it is done, the ones in sight before the rest. `now` is the sheets of the
- * model as it is on show, as far as they have been drawn. While it is being drawn
- * again, some other way, `was` is the sheets of it as it was: each stays up until the
- * one that takes its place is done, as the model does when it is built again.
+ * Draw the requested sheets in parallel across a small Web Worker pool so all ten views
+ * finish together without blocking the window. Resolves to `false` if workers cannot be
+ * started in this environment (e.g. unit tests), so the caller can fall back to the
+ * incremental generator on the main thread.
+ */
+function drawInWorkers(
+  bodies: Body[],
+  queue: number[],
+  onDone: (index: number, strokes: Stroke[][]) => void,
+  isStopped: () => boolean
+): { done: Promise<boolean>; stop: () => void } {
+  if (typeof Worker === "undefined" || queue.length === 0)
+    return { done: Promise.resolve(false), stop: () => {} }
+
+  const cores =
+    typeof navigator !== "undefined" && navigator.hardwareConcurrency
+      ? navigator.hardwareConcurrency
+      : 4
+  const poolSize = Math.min(queue.length, MAX_WORKERS, Math.max(2, cores - 1))
+  const workers: Worker[] = []
+  let finished = false
+  const terminateAll = () => {
+    for (const worker of workers) worker.terminate()
+    workers.length = 0
+  }
+
+  const done = new Promise<boolean>((resolve) => {
+    const finish = (ok: boolean) => {
+      if (finished) return
+      finished = true
+      terminateAll()
+      resolve(ok)
+    }
+    let next = 0
+    let remaining = queue.length
+    const dispatch = (worker: Worker) => {
+      if (finished || isStopped() || next >= queue.length) return
+      const index = queue[next++]
+      worker.postMessage({
+        type: "draw",
+        index,
+        looking: SIDES[index].looking,
+      } satisfies ToWorker)
+    }
+    try {
+      for (let i = 0; i < poolSize; i++) {
+        const worker = new LinesWorker()
+        workers.push(worker)
+        worker.onmessage = (event: MessageEvent<FromWorker>) => {
+          if (finished || isStopped()) return
+          const { index, strokes } = event.data
+          onDone(index, strokes)
+          remaining--
+          if (remaining === 0) finish(true)
+          else dispatch(worker)
+        }
+        worker.onerror = () => finish(false)
+        worker.postMessage({ type: "bodies", bodies } satisfies ToWorker)
+        dispatch(worker)
+      }
+    } catch {
+      finish(false)
+    }
+  })
+
+  return {
+    done,
+    stop: () => {
+      finished = true
+      terminateAll()
+    },
+  }
+}
+
+type SideEntry = {
+  drawing: Drawing | null
+  stale: boolean
+  measures: Dimension[] | null
+  labels: Label[] | null
+}
+
+/**
+ * Per-sheet memo cache keyed weakly by each sheet's `Drawn` object so finishing one
+ * sheet does not rebuild (and repaint) the other nine unchanged sheets.
+ */
+const sideEntries = new WeakMap<Drawn, Map<string, SideEntry>>()
+
+const EMPTY_SIDE: SideEntry = {
+  drawing: null,
+  stale: false,
+  measures: null,
+  labels: null,
+}
+
+/**
+ * The sheets of what is on show, drawn as they are asked for: in parallel across workers
+ * when available, or a little of a side at a time on the main thread, so that the window
+ * is never held up by it. Each sheet shows as it is done, the ones in sight before the
+ * rest. `now` is the sheets of the model as it is on show, as far as they have been
+ * drawn. While it is being drawn again, some other way, `was` is the sheets of it as it
+ * was: each stays up until the one that takes its place is done, as the model does when
+ * it is built again.
  */
 function useSheets(
   parts: LoadedPart[],
@@ -280,6 +380,7 @@ function useSheets(
   React.useEffect(() => {
     if (keptOf(of)) return
     let stopped = false
+    let stopWorkers: (() => void) | null = null
     const draw = async () => {
       const { bodies, room, seen } = laidOut(parts, apart)
       const fresh: Sheets = {
@@ -289,23 +390,40 @@ function useSheets(
         seen,
         sides: SIDES.map(() => null),
       }
-      for (const index of inSightFirst(row.current)) {
-        const run = drawn(bodies, SIDES[index].looking)
-        let since = performance.now()
-        for (;;) {
-          const step = run.next()
-          if (step.done) {
-            fresh.sides[index] = { strokes: step.value }
-            break
+      const order = inSightFirst(row.current)
+      const job = drawInWorkers(
+        bodies,
+        order,
+        (index, strokes) => {
+          fresh.sides[index] = { strokes }
+          setSheets({ ...fresh, sides: [...fresh.sides] })
+        },
+        () => stopped
+      )
+      stopWorkers = job.stop
+      const ok = await job.done
+      stopWorkers = null
+      if (stopped) return
+      if (!ok) {
+        for (const index of order) {
+          if (fresh.sides[index]) continue
+          const run = drawn(bodies, SIDES[index].looking)
+          let since = performance.now()
+          for (;;) {
+            const step = run.next()
+            if (step.done) {
+              fresh.sides[index] = { strokes: step.value }
+              break
+            }
+            if (performance.now() - since < AT_A_TIME_MS) continue
+            await breathe()
+            if (stopped) return
+            since = performance.now()
           }
-          if (performance.now() - since < AT_A_TIME_MS) continue
           await breathe()
           if (stopped) return
-          since = performance.now()
+          setSheets({ ...fresh, sides: [...fresh.sides] })
         }
-        await breathe()
-        if (stopped) return
-        setSheets({ ...fresh, sides: [...fresh.sides] })
       }
       keep(fresh)
       setLast(fresh)
@@ -313,6 +431,7 @@ function useSheets(
     const begun = setTimeout(() => void draw(), SETTLED_MS)
     return () => {
       stopped = true
+      stopWorkers?.()
       clearTimeout(begun)
     }
   }, [of, parts, apart, row])
@@ -845,6 +964,37 @@ export function Blueprint({
       across: box.min.distanceTo(box.max),
     }))
     const known = new Map(listed.map((part) => [part.id, part]))
+    // Precompute piece display labels in O(P) instead of scanning all parts per piece.
+    const pieceLabels = new Map<number, string>()
+    if (pieces) {
+      const groupCount = new Map<string, number>()
+      const byPiece = new Map<number, typeof listed>()
+      for (const part of listed) {
+        groupCount.set(part.group, (groupCount.get(part.group) ?? 0) + 1)
+        let members = byPiece.get(part.piece)
+        if (!members) byPiece.set(part.piece, (members = []))
+        members.push(part)
+      }
+      const groupNames = new Map(
+        loaded.model.groups.map((group) => [group.id, group.label])
+      )
+      for (const [piece, members] of byPiece) {
+        if (members.length < 2) continue
+        const groupId = members[0].group
+        const groupName = groupNames.get(groupId)
+        if (groupName && members.length === groupCount.get(groupId)) {
+          pieceLabels.set(piece, groupName)
+        } else {
+          let widest = members[0]
+          for (let i = 1; i < members.length; i++)
+            if (members[i].across > widest.across) widest = members[i]
+          pieceLabels.set(
+            piece,
+            `${widest.label} and ${members.length - 1} more`
+          )
+        }
+      }
+    }
     /** What a set of sheets has to name, each with a number that is its own on them all. */
     const nameable = (of: Sheets) => {
       const things = new Map<number, { label: string; parts: number[] }>()
@@ -857,8 +1007,9 @@ export function Blueprint({
         else
           things.set(key, {
             label:
-              (pieces && pieceWith(listed, loaded.model.groups, id)?.label) ||
-              (part?.label ?? id),
+              (pieces && part ? pieceLabels.get(part.piece) : undefined) ??
+              part?.label ??
+              id,
             parts: [place],
           })
       })
@@ -915,11 +1066,16 @@ export function Blueprint({
         ? { of, as, names: setOut(of).names, stale: of !== now }
         : null
     })
+    const loadedId = numberOf(loaded)
     /** All that is on a sheet, with its drawing placed so. */
-    const said = (index: number, placing: Placing) => {
+    const said = (index: number, placing: Placing): SideEntry => {
       const { of, as, names, stale } = found[index]!
+      const cacheKey = `${index}|${stale ? 1 : 0}|${dimensions ? 1 : 0}|${labels ? 1 : 0}|${pieces ? 1 : 0}|${units}|${loadedId}|${placing.by}|${placing.middle[0]}|${placing.middle[1]}|${placing.paper?.width ?? ""}|${placing.paper?.height ?? ""}`
+      let byKey = sideEntries.get(as)
+      const hit = byKey?.get(cacheKey)
+      if (hit) return hit
       const side = SIDES[index]
-      return {
+      const entry: SideEntry = {
         drawing: { strokes: as.strokes, placing },
         stale,
         measures: dimensions
@@ -936,11 +1092,12 @@ export function Blueprint({
             )
           : null,
       }
+      if (!byKey) sideEntries.set(as, (byKey = new Map()))
+      byKey.set(cacheKey, entry)
+      return entry
     }
     return found.map((one, index) =>
-      one
-        ? said(index, setOut(one.of).at[index])
-        : { drawing: null, stale: false, measures: null, labels: null }
+      one ? said(index, setOut(one.of).at[index]) : EMPTY_SIDE
     )
   }, [now, was, dimensions, labels, pieces, units, loaded])
 

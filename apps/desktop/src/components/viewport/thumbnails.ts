@@ -22,50 +22,98 @@ const FILL = 0.86
  */
 const SPARSE = 0.05
 
+/** Target time spent rendering thumbnails per animation frame before yielding, ms. */
+const FRAME_BUDGET_MS = 8
+
+type Scratch = {
+  pixels: Uint8Array
+  seen: Uint8Array
+  stack: Int32Array
+}
+
 /**
  * Where the largest piece of what has just been drawn is: the box round it, in pixels
  * from the bottom left, and how much of the picture everything drawn covers.
  */
-function largestPiece(gl: WebGLRenderingContext | WebGL2RenderingContext) {
-  const pixels = new Uint8Array(SIZE * SIZE * 4)
+function largestPiece(
+  gl: WebGLRenderingContext | WebGL2RenderingContext,
+  scratch: Scratch
+) {
+  const { pixels, seen, stack } = scratch
   gl.readPixels(0, 0, SIZE, SIZE, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
-  const drawn = (index: number) => pixels[index * 4 + 3] > 24
-  const seen = new Uint8Array(SIZE * SIZE)
+  seen.fill(0)
+  const total = SIZE * SIZE
   let covered = 0
-  let best = { count: 0, x0: 0, x1: SIZE - 1, y0: 0, y1: SIZE - 1 }
-  for (let start = 0; start < SIZE * SIZE; start++) {
-    if (seen[start] || !drawn(start)) continue
-    const piece = { count: 0, x0: SIZE, x1: 0, y0: SIZE, y1: 0 }
-    const todo = [start]
+  let bestCount = 0
+  let bestX0 = 0
+  let bestX1 = SIZE - 1
+  let bestY0 = 0
+  let bestY1 = SIZE - 1
+  for (let start = 0; start < total; start++) {
+    if (seen[start] || pixels[start * 4 + 3] <= 24) continue
+    let count = 0
+    let x0 = SIZE
+    let x1 = 0
+    let y0 = SIZE
+    let y1 = 0
+    let top = 0
+    stack[top++] = start
     seen[start] = 1
-    while (todo.length > 0) {
-      const at = todo.pop()!
+    while (top > 0) {
+      const at = stack[--top]
       const x = at % SIZE
       const y = (at - x) / SIZE
-      piece.count++
-      piece.x0 = Math.min(piece.x0, x)
-      piece.x1 = Math.max(piece.x1, x)
-      piece.y0 = Math.min(piece.y0, y)
-      piece.y1 = Math.max(piece.y1, y)
-      for (const [dx, dy] of [
-        [1, 0],
-        [-1, 0],
-        [0, 1],
-        [0, -1],
-      ]) {
-        const nx = x + dx
-        const ny = y + dy
-        if (nx < 0 || ny < 0 || nx >= SIZE || ny >= SIZE) continue
-        const next = ny * SIZE + nx
-        if (seen[next] || !drawn(next)) continue
-        seen[next] = 1
-        todo.push(next)
+      count++
+      if (x < x0) x0 = x
+      if (x > x1) x1 = x
+      if (y < y0) y0 = y
+      if (y > y1) y1 = y
+      if (x + 1 < SIZE) {
+        const next = at + 1
+        if (!seen[next] && pixels[next * 4 + 3] > 24) {
+          seen[next] = 1
+          stack[top++] = next
+        }
+      }
+      if (x > 0) {
+        const next = at - 1
+        if (!seen[next] && pixels[next * 4 + 3] > 24) {
+          seen[next] = 1
+          stack[top++] = next
+        }
+      }
+      if (y + 1 < SIZE) {
+        const next = at + SIZE
+        if (!seen[next] && pixels[next * 4 + 3] > 24) {
+          seen[next] = 1
+          stack[top++] = next
+        }
+      }
+      if (y > 0) {
+        const next = at - SIZE
+        if (!seen[next] && pixels[next * 4 + 3] > 24) {
+          seen[next] = 1
+          stack[top++] = next
+        }
       }
     }
-    covered += piece.count
-    if (piece.count > best.count) best = piece
+    covered += count
+    if (count > bestCount) {
+      bestCount = count
+      bestX0 = x0
+      bestX1 = x1
+      bestY0 = y0
+      bestY1 = y1
+    }
   }
-  return { ...best, covered: covered / (SIZE * SIZE) }
+  return {
+    count: bestCount,
+    x0: bestX0,
+    x1: bestX1,
+    y0: bestY0,
+    y1: bestY1,
+    covered: covered / total,
+  }
 }
 
 /**
@@ -208,8 +256,14 @@ async function draw(
   const { scene, root } = stage()
   const camera = new THREE.OrthographicCamera()
   const from = toWorld(HOME_DIRECTION)
+  const scratch: Scratch = {
+    pixels: new Uint8Array(SIZE * SIZE * 4),
+    seen: new Uint8Array(SIZE * SIZE),
+    stack: new Int32Array(SIZE * SIZE),
+  }
 
   try {
+    let frameStart = performance.now()
     for (const part of parts) {
       if (stopped()) break
       const { holder, dispose } = standing(part, dark, colours[part.part.id])
@@ -220,7 +274,7 @@ async function draw(
       const half = frame(camera, box, from, FILL)
 
       renderer.render(scene, camera)
-      const piece = largestPiece(renderer.getContext())
+      const piece = largestPiece(renderer.getContext(), scratch)
       if (piece.count > 0 && piece.covered < SPARSE) {
         const across = (2 * half) / SIZE
         const x = ((piece.x0 + piece.x1 + 1) / 2) * across - half
@@ -240,8 +294,12 @@ async function draw(
 
       root.remove(holder)
       dispose()
-      // one a frame, so a model of many parts does not hold the window up
-      await new Promise(requestAnimationFrame)
+      // Render as many parts as fit in a short frame budget before yielding so large
+      // models populate thumbnails quickly without holding up the window.
+      if (performance.now() - frameStart >= FRAME_BUDGET_MS) {
+        await new Promise(requestAnimationFrame)
+        frameStart = performance.now()
+      }
     }
   } finally {
     renderer.dispose()

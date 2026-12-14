@@ -380,6 +380,8 @@ export type Committed = {
   /** the commit made, or null where there was nothing to commit */
   commit: string | null
   branch: string
+  /** the files changed in the commit, as git reports them ("M\tmodel.py") */
+  files: string[]
 }
 
 /**
@@ -410,7 +412,7 @@ export async function commitAll(
   await run(git, ["add", "--all"], dir)
   const staged = await git(["diff", "--cached", "--quiet"], dir)
   if (staged.code === 0 && (await hasCommits(git, dir)))
-    return { commit: null, branch }
+    return { commit: null, branch, files: [] }
   const files = (await run(git, ["diff", "--cached", "--name-status"], dir))
     .split("\n")
     .filter(Boolean)
@@ -431,7 +433,58 @@ export async function commitAll(
   // a firmware released in it is tagged, as releases are (one tagged already is left)
   for (const { firmware, version } of releasesIn(files))
     await git(["tag", releaseTag(firmware, version), commit], dir)
-  return { commit, branch }
+  return { commit, branch, files }
+}
+
+/**
+ * Replace the message of `commit` when it is still HEAD and nothing else is staged.
+ * Used after committing immediately with a fallback message so slow AI changelog
+ * generation never holds the project lock.
+ */
+export async function amendMessage(
+  git: Git,
+  dir: string,
+  {
+    commit,
+    message,
+    author,
+    files,
+  }: {
+    commit: string
+    message: string
+    author: Author
+    files: string[]
+  }
+): Promise<boolean> {
+  await noCommandsOfItsOwn(git, dir)
+  const head = (await git(["rev-parse", "HEAD"], dir)).stdout.trim()
+  if (head !== commit) return false
+  const staged = await git(["diff", "--cached", "--quiet"], dir)
+  if (staged.code !== 0) return false
+  const env = {
+    GIT_AUTHOR_NAME: author.name,
+    GIT_AUTHOR_EMAIL: author.email,
+    GIT_COMMITTER_NAME: author.name,
+    GIT_COMMITTER_EMAIL: author.email,
+  }
+  await run(
+    git,
+    [
+      "commit",
+      "--amend",
+      "--quiet",
+      "--allow-empty",
+      "--no-verify",
+      "--message",
+      message,
+    ],
+    dir,
+    env
+  )
+  const amended = (await run(git, ["rev-parse", "HEAD"], dir)).trim()
+  for (const { firmware, version } of releasesIn(files))
+    await git(["tag", "-f", releaseTag(firmware, version), amended], dir)
+  return true
 }
 
 /**

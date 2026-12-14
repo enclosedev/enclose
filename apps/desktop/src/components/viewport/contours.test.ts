@@ -73,6 +73,14 @@ describe("contoursOf", () => {
     })
     expect(asked).toEqual([[1, 0, 0.707]])
   })
+
+  it("matches standalone results when handed pre-welded point numbers", () => {
+    const { position, index } = prism(24)
+    const prewelded = weld([position]).ids[0]
+    expect(contoursOf(position, index, always, prewelded)).toEqual(
+      contoursOf(position, index, always)
+    )
+  })
 })
 
 describe("weld", () => {

@@ -311,4 +311,39 @@ describe("Backups", () => {
     expect(fs.existsSync(path.join(project.path, ".git"))).toBe(false)
     expect(project.kept).toBe(false)
   })
+
+  it("releases the project lock before a slow changelog finishes, then amends HEAD", async () => {
+    const locks = new Locks()
+    const kept = backups({
+      hold: (id, work) => locks.hold(id, work),
+    })
+    write("model.py", "a = 1")
+    await kept.prepare("p1", "Started in Enclose")
+    write("model.py", "a = 2")
+    let resolveLog: (lines: string[] | null) => void = () => {}
+    await kept.record("p1", {
+      what: "Thicker lid",
+      conversation: "Lid",
+      conversationId: "c1",
+      log: () =>
+        new Promise<string[] | null>((resolve) => {
+          resolveLog = resolve
+        }),
+    })
+    // Commit is already written and the lock is free while log() is still pending.
+    let acquired = false
+    await locks.hold("p1", async () => {
+      acquired = true
+    })
+    expect(acquired).toBe(true)
+    expect(await show(project.path, "log", "--format=%s", "-1")).toBe(
+      "Thicker lid"
+    )
+    // Once log() resolves, HEAD is amended with the nicer changelog message.
+    resolveLog(["Thickened the lid by 2 mm"])
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(await show(project.path, "log", "--format=%s", "-1")).toBe(
+      "Thickened the lid by 2 mm"
+    )
+  })
 })

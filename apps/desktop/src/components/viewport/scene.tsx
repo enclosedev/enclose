@@ -70,11 +70,14 @@ function Floor({
   middle,
   across,
   reach,
+  dirty,
 }: {
   at: number
   middle: THREE.Vector3
   across: number
   reach: number
+  /** changes whenever anything casting a shadow moves, hides, or clips */
+  dirty: string
 }) {
   const get = useThree((state) => state.get)
   const invalidate = useThree((state) => state.invalidate)
@@ -109,18 +112,31 @@ function Floor({
       far: height * 1.5,
     })
     camera.updateProjectionMatrix()
+    get().gl.shadowMap.needsUpdate = true
     invalidate()
-  }, [light, under, at, across, reach, invalidate])
+  }, [light, under, at, across, reach, dirty, get, invalidate])
   React.useEffect(() => {
     const { shadowMap } = get().gl
-    const had = { enabled: shadowMap.enabled, type: shadowMap.type }
+    const had = {
+      enabled: shadowMap.enabled,
+      type: shadowMap.type,
+      autoUpdate: shadowMap.autoUpdate,
+    }
     shadowMap.enabled = true
     shadowMap.type = THREE.VSMShadowMap
+    // Re-render the 2048x2048 VSM shadow map only when geometry or lighting changes,
+    // not on every camera orbit frame.
+    shadowMap.autoUpdate = false
     shadowMap.needsUpdate = true
     invalidate()
+    const stopPosed = onPosed(() => {
+      shadowMap.needsUpdate = true
+    })
     return () => {
+      stopPosed()
       shadowMap.enabled = had.enabled
       shadowMap.type = had.type
+      shadowMap.autoUpdate = had.autoUpdate
       invalidate()
     }
   }, [get, invalidate])
@@ -2300,16 +2316,47 @@ export function Scene({
   const filled = (id: string) =>
     lit.has(id) && !(plain && !sweeping && picked.has(id))
   const anyGlass = looks.some(({ shown, look }) => shown && look === "glass")
-  // The parts a cut leaves a face on: the solid ones, drawn as such. Each has its place
-  // among them, which is the order their cut faces are drawn in.
-  const cuts = loaded.parts.map((part, index) =>
-    view.section && looks[index].shown && looks[index].look === "solid"
-      ? part.solid
-      : false
-  )
+  // The parts a cut leaves a face on: the solid ones, drawn as such, whose bounds cross
+  // the section plane (plus any posed by a custom tool). Skipping parts wholly on one
+  // side of the cut avoids hundreds of empty stencil/cap passes per frame. Each has its
+  // place among them, which is the order their cut faces are drawn in.
+  const sectionPlane = React.useMemo(() => {
+    if (!view.section) return null
+    const normal = new THREE.Vector3(
+      0,
+      0,
+      view.section.flipped ? -1 : 1
+    ).applyQuaternion(new THREE.Quaternion(...view.section.turn))
+    return new THREE.Plane().setFromNormalAndCoplanarPoint(
+      normal,
+      new THREE.Vector3(...view.section.position)
+    )
+  }, [view.section])
+  const cuts = React.useMemo(() => {
+    if (!sectionPlane) return loaded.parts.map(() => false)
+    const box = new THREE.Box3()
+    const shift = new THREE.Vector3()
+    return loaded.parts.map((part, index) => {
+      if (!part.solid || !looks[index].shown || looks[index].look !== "solid")
+        return false
+      if (posed(part.part.id)) return true
+      box.copy(part.box).applyMatrix4(part.home)
+      if (explode !== 0) {
+        shift.copy(part.away).multiplyScalar(explode)
+        box.translate(shift)
+      }
+      box.expandByScalar(0.1)
+      return sectionPlane.intersectsBox(box)
+    })
+  }, [sectionPlane, loaded.parts, looks, explode])
   const places: (number | null)[] = []
   let counted = 0
   for (const cut of cuts) places.push(cut ? counted++ : null)
+  const shadowDirty = React.useMemo(
+    () =>
+      `${loaded.parts.length}:${hidden.join(",")}:${only ? `${only.kind}:${"ids" in only ? only.ids.join(",") : ""}` : ""}:${explode}:${view.section ? `${view.section.position.join(",")}:${view.section.turn.join(",")}:${view.section.flipped}` : ""}`,
+    [loaded, hidden, only, explode, view.section]
+  )
   // a click on nothing puts the section's handle away, as well as what was picked out
   const handle = React.useRef<HandleControls>(null)
   const pick = React.useCallback(
@@ -2373,7 +2420,9 @@ export function Scene({
           they are: enough of them for a model's shape to read. */}
       {rendering && <RenderLights />}
       {rendering && <Studio />}
-      {rendering && !reference && floor && <Floor {...floor} />}
+      {rendering && !reference && floor && (
+        <Floor {...floor} dirty={shadowDirty} />
+      )}
       {anyGlass && <Glass layers={glassLayers} />}
       {hinted.length > 0 && (
         <Hint colors={colors} occasion={HINT} order={ORDER.hint} how={HINTED} />

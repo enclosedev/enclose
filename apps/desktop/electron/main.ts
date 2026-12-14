@@ -128,6 +128,7 @@ import {
   broughtIn,
   CAD_ENDINGS,
   modelScript,
+  rearrangeBuild,
   runBuild,
   SCRIPT,
   sortOpened,
@@ -654,25 +655,23 @@ function groupToShare(id: string) {
 
 /** The projects as backing them up has them. */
 function backed() {
-  return projects
-    .list(() => [])
-    .flatMap(({ id, name }) => {
-      const project = projects.get(id)
-      return project
-        ? [
-            {
-              id,
-              path: project.path,
-              name,
-              manifest: project.manifest,
-              build: project.build,
-              // (projects made before `made` was kept are known by a name of their own)
-              made: project.made ?? project.name !== undefined,
-              kept: project.kept === true,
-            },
-          ]
-        : []
-    })
+  return projects.ids().flatMap((id) => {
+    const project = projects.get(id)
+    return project
+      ? [
+          {
+            id,
+            path: project.path,
+            name: project.name ?? path.basename(project.path),
+            manifest: project.manifest,
+            build: project.build,
+            // (projects made before `made` was kept are known by a name of their own)
+            made: project.made ?? project.name !== undefined,
+            kept: project.kept === true,
+          },
+        ]
+      : []
+  })
 }
 
 // --- a project as each of its conversations has it ------------------------------------
@@ -1726,18 +1725,20 @@ function lookOver(id: string, seen: Seen, manner: Manner): string | null {
           : (arranged.name ?? named)
       const next = modelScript(title, written.files, arranged)
       fs.writeFileSync(script, next)
-      const building = runBuild(project.path, build, cleanEnv(), () => {})
-      signal.addEventListener("abort", building.stop, { once: true })
-      const failed = await building.finished
-      signal.removeEventListener("abort", building.stop)
-      if (failed || signal.aborted) {
-        // back as it was: the model on screen is still the one that script builds
-        fs.writeFileSync(script, ours)
-        throw new Error(
-          failed?.state === "failed" && !signal.aborted
-            ? `The model would not build with these names: ${failed.detail}`
-            : "Stopped."
-        )
+      if (!rearrangeBuild(manifest, title, arranged)) {
+        const building = runBuild(project.path, build, cleanEnv(), () => {})
+        signal.addEventListener("abort", building.stop, { once: true })
+        const failed = await building.finished
+        signal.removeEventListener("abort", building.stop)
+        if (failed || signal.aborted) {
+          // back as it was: the model on screen is still the one that script builds
+          fs.writeFileSync(script, ours)
+          throw new Error(
+            failed?.state === "failed" && !signal.aborted
+              ? `The model would not build with these names: ${failed.detail}`
+              : "Stopped."
+          )
+        }
       }
       ours = next
       // (the project alone is renamed: its folder is left as it is called)
@@ -3854,7 +3855,7 @@ if (!app.requestSingleInstanceLock()) {
     })
     drafts = new Drafts({
       folder: path.join(data, "drafts"),
-      ids: () => projects.list(() => []).map((project) => project.id),
+      ids: () => projects.ids(),
       project: (id) => projects.get(id),
       working: (id) => threads.working(id),
       mayBuild: (id, command) => threads.mayBuild(id, command),

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 
+import { weld } from "./contours"
 import { shellOf } from "./shell"
 
 /** A cube of side 2 about the origin: each side a mesh of its own, as a CAD file has them. */
@@ -60,5 +61,11 @@ describe("shellOf", () => {
         )
       }
     })
+  })
+
+  it("matches standalone results when handed pre-welded point numbers", () => {
+    const meshes = cube()
+    const welded = weld(meshes.map((mesh) => mesh.position))
+    expect(shellOf(meshes, welded)).toEqual(shellOf(meshes))
   })
 })

@@ -135,20 +135,31 @@ function hammered(): Grain {
     y: random() * size,
     r: size * (0.06 + random() * 0.05),
   }))
-  for (let y = 0; y < size; y++)
-    for (let x = 0; x < size; x++) {
-      // the deepest of the dents here: a dent is a bowl, and the bowls cut into one another
-      let h = 0
-      for (const dent of dents) {
-        let dx = Math.abs(x - dent.x)
-        let dy = Math.abs(y - dent.y)
-        dx = Math.min(dx, size - dx)
-        dy = Math.min(dy, size - dy)
-        const d = Math.hypot(dx, dy) / dent.r
-        if (d < 1) h = Math.min(h, -(1 - d * d))
+  // Stamp each dent only over the pixels within its radius (wrapping cleanly at edges)
+  // rather than testing all 70 dents at every pixel.
+  for (const dent of dents) {
+    const r = dent.r
+    const invRSq = 1 / (r * r)
+    const y0 = Math.ceil(dent.y - r)
+    const y1 = Math.floor(dent.y + r)
+    const x0 = Math.ceil(dent.x - r)
+    const x1 = Math.floor(dent.x + r)
+    for (let gy = y0; gy <= y1; gy++) {
+      const dy = gy - dent.y
+      const dySq = dy * dy
+      const y = ((gy % size) + size) % size
+      const row = y * size
+      for (let gx = x0; gx <= x1; gx++) {
+        const dx = gx - dent.x
+        const dSq = (dx * dx + dySq) * invRSq
+        if (dSq >= 1) continue
+        const h = -(1 - dSq) * 6
+        const x = ((gx % size) + size) % size
+        const idx = row + x
+        if (h < heights[idx]) heights[idx] = h
       }
-      heights[y * size + x] = h * 6
     }
+  }
   return { map: null, normal: normalsOf(heights, size, 1), rough: null }
 }
 

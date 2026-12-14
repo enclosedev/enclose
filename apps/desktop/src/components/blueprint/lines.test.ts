@@ -152,6 +152,34 @@ describe("drawn", () => {
     expect(block[0].closed).toBe(true)
     expect(total(block)).toBeCloseTo(40, 6)
   })
+
+  it("hides a line covered jointly by two touching parts", () => {
+    const [, , behind] = drawnNow(
+      [
+        box([0, 0, 0], [20, 5, 30]),
+        box([20, 0, 0], [40, 5, 30]),
+        box([10, 10, 10], [30, 15, 20]),
+      ],
+      FRONT
+    )
+    expect(behind).toHaveLength(0)
+  })
+
+  it("keeps an edge that lies within surface tolerance on a large tilted plate", () => {
+    // A plate tilted 60 degrees away from the eye: a line 0.05 mm behind it along its
+    // surface is still within ON (0.1 mm) and must not be culled by the depth grid.
+    const position = [0, 0, 0, 40, 0, 0, 40, 20, 10, 0, 20, 10]
+    const index = [0, 1, 2, 0, 2, 3]
+    const plate: Body = {
+      skins: [{ position, index }],
+      edges: [10, 10.04, 5, 30, 10.04, 5],
+      contours: NO_CONTOURS,
+      place: HERE,
+    }
+    const [strokes] = drawnNow([plate], FRONT)
+    expect(strokes).toHaveLength(1)
+    expect(total(strokes)).toBeCloseTo(20, 4)
+  })
 })
 
 describe("a round part", () => {

@@ -11,6 +11,7 @@ import readline from "node:readline"
 import type { BringingIn } from "../shared/api"
 import { INDEX_FILE, isEncloseFile } from "../shared/enclose-file-format"
 import { CONFIG_NAMES } from "../shared/manifest-format"
+import { writeWhole } from "./atomic"
 import {
   findModel,
   folderName,
@@ -267,6 +268,151 @@ export function arrange(
     ),
     parts,
   }
+}
+
+/**
+ * Apply an arrangement (new part ids, labels, groups, title and reference scene) straight
+ * to an already-built `build/` folder without re-running Python to re-parse and
+ * re-tessellate the same CAD files. Returns false if the built files do not match what
+ * was arranged, in which case the caller falls back to a full build.
+ */
+export function rearrangeBuild(
+  manifestPath: string,
+  title: string,
+  arranged: Arranged
+): boolean {
+  const dir = path.dirname(manifestPath)
+  let raw: Record<string, unknown>
+  try {
+    raw = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as Record<
+      string,
+      unknown
+    >
+  } catch {
+    return false
+  }
+  if (!Array.isArray(raw.parts)) return false
+  const byOldId = new Map<string, Record<string, unknown>>()
+  for (const part of raw.parts) {
+    if (!part || typeof part !== "object" || typeof part.id !== "string")
+      return false
+    byOldId.set(part.id, part as Record<string, unknown>)
+  }
+  if (byOldId.size !== arranged.parts.length) return false
+
+  const groupIds = new Map<string, string>()
+  const nextGroups = arranged.groups.map((group) => {
+    const id = slug(group.label)
+    groupIds.set(group.label, id)
+    return group.shell
+      ? { id, label: group.label, shell: true }
+      : { id, label: group.label }
+  })
+
+  const moves: { from: string; to: string }[] = []
+  const nextParts: Record<string, unknown>[] = []
+  const partMap = new Map<string, { id: string; label: string }>()
+  for (const one of arranged.parts) {
+    const prev = byOldId.get(one.from)
+    const groupId = groupIds.get(one.group)
+    if (!prev || !groupId || typeof prev.file !== "string") return false
+    const oldMesh = path.join(dir, prev.file)
+    if (!fs.existsSync(oldMesh)) return false
+    const newFile = `${one.id}.glb`
+    if (prev.file !== newFile)
+      moves.push({ from: oldMesh, to: path.join(dir, newFile) })
+    const entry: Record<string, unknown> = {
+      ...prev,
+      id: one.id,
+      label: one.label,
+      group: groupId,
+      file: newFile,
+    }
+    if (typeof prev.edges === "string") {
+      const oldEdges = path.join(dir, prev.edges)
+      if (!fs.existsSync(oldEdges)) return false
+      const newEdges = `${one.id}.edges.bin`
+      if (prev.edges !== newEdges)
+        moves.push({ from: oldEdges, to: path.join(dir, newEdges) })
+      entry.edges = newEdges
+    }
+    nextParts.push(entry)
+    partMap.set(one.from, { id: one.id, label: one.label })
+  }
+
+  const nextDownloads: Record<string, unknown>[] = []
+  if (Array.isArray(raw.downloads)) {
+    const fullName = `${slug(title || "model")}.step`
+    for (const item of raw.downloads) {
+      if (!item || typeof item !== "object" || typeof item.file !== "string")
+        return false
+      const entry = { ...(item as Record<string, unknown>) }
+      const oldPath = path.join(dir, entry.file as string)
+      if (!fs.existsSync(oldPath)) return false
+      if (entry.kind === "part" && typeof entry.part === "string") {
+        const mapped = partMap.get(entry.part)
+        if (!mapped) return false
+        const newFile = `step/${mapped.id}.step`
+        if (entry.file !== newFile)
+          moves.push({ from: oldPath, to: path.join(dir, newFile) })
+        entry.file = newFile
+        entry.name = `${mapped.id}.step`
+        entry.label = mapped.label
+        entry.part = mapped.id
+      } else if (entry.kind === "full") {
+        const newFile = `step/${fullName}`
+        if (entry.file !== newFile)
+          moves.push({ from: oldPath, to: path.join(dir, newFile) })
+        entry.file = newFile
+        entry.name = fullName
+        entry.label = title || "Everything"
+      }
+      nextDownloads.push(entry)
+    }
+  }
+
+  // Two-phase rename so swapping two ids (a -> b, b -> a) never clobbers either file.
+  const staged: { from: string; temp: string; to: string }[] = []
+  const moved: { temp: string; to: string }[] = []
+  try {
+    for (let i = 0; i < moves.length; i++) {
+      const { from, to } = moves[i]
+      const temp = `${from}.rearrange-${process.pid}-${i}.tmp`
+      fs.renameSync(from, temp)
+      staged.push({ from, temp, to })
+    }
+    for (const item of staged) {
+      fs.renameSync(item.temp, item.to)
+      moved.push({ temp: item.temp, to: item.to })
+    }
+  } catch {
+    for (const item of moved.reverse()) {
+      try {
+        fs.renameSync(item.to, item.temp)
+      } catch {
+        // best-effort rollback
+      }
+    }
+    for (const item of staged.reverse()) {
+      try {
+        fs.renameSync(item.temp, item.from)
+      } catch {
+        // best-effort rollback
+      }
+    }
+    return false
+  }
+
+  const nextManifest: Record<string, unknown> = {
+    title,
+    ...(arranged.reference ? { reference: arranged.reference } : {}),
+    groups: nextGroups,
+    parts: nextParts,
+    keepouts: Array.isArray(raw.keepouts) ? raw.keepouts : [],
+    downloads: nextDownloads,
+  }
+  writeWhole(manifestPath, JSON.stringify(nextManifest, null, 1))
+  return true
 }
 
 /**
