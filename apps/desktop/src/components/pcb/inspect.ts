@@ -260,6 +260,13 @@ export function inspected(circuit: Circuit): Inspected {
     let at = id
     for (let next = joins.get(at); next !== undefined; next = joins.get(at))
       at = next
+    // Path compression keeps repeated lookups O(1).
+    let cur = id
+    while (cur !== at) {
+      const next = joins.get(cur)!
+      joins.set(cur, at)
+      cur = next
+    }
     return at
   }
   const join = (a: string, b: string) => {
@@ -348,22 +355,45 @@ export function inspected(circuit: Circuit): Inspected {
   })
 
   // a via is of the connection it says, or else of a trace that goes through it
+  let traceGrid: Map<
+    string,
+    { x: number; y: number; joined: string | null }[]
+  > | null = null
+  const traceAt = (x: number, y: number): string | null => {
+    if (!traceGrid) {
+      traceGrid = new Map()
+      for (const trace of traces) {
+        if (!trace.joined) continue
+        for (const point of trace.points) {
+          const cell = `${Math.floor(point.x * 50)},${Math.floor(point.y * 50)}`
+          let list = traceGrid.get(cell)
+          if (!list) traceGrid.set(cell, (list = []))
+          list.push({ x: point.x, y: point.y, joined: trace.joined })
+        }
+      }
+    }
+    const cx = Math.floor(x * 50)
+    const cy = Math.floor(y * 50)
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++) {
+        const list = traceGrid.get(`${cx + dx},${cy + dy}`)
+        if (!list) continue
+        for (const pt of list)
+          if (Math.hypot(pt.x - x, pt.y - y) < 0.01) return pt.joined
+      }
+    return null
+  }
   const vias: Via[] = byType("pcb_via").flatMap((element) => {
     const at = spot(element)
     const w = num(element.outer_diameter)
     if (!at || !w) return []
     const key = text(element.subcircuit_connectivity_map_key)
-    const through = traces.find((trace) =>
-      trace.points.some(
-        (point) => Math.hypot(point.x - at.x, point.y - at.y) < 0.01
-      )
-    )
     return [
       {
         ...at,
         id: String(element.pcb_via_id),
         w,
-        joined: key ? joinedOf(`key:${key}`) : (through?.joined ?? null),
+        joined: key ? joinedOf(`key:${key}`) : traceAt(at.x, at.y),
       },
     ]
   })
@@ -410,14 +440,27 @@ export function inspected(circuit: Circuit): Inspected {
     const found = groups.get(group as string)
     return found ? (spot(found.anchor_position) ?? spot(found.center)) : null
   }
+  const ownByPart = new Map<
+    string,
+    (Pad | (typeof drilled)[number]["hole"])[]
+  >()
+  for (const pad of pads) {
+    if (!pad.part) continue
+    let list = ownByPart.get(pad.part)
+    if (!list) ownByPart.set(pad.part, (list = []))
+    list.push(pad)
+  }
+  for (const { hole } of drilled) {
+    if (!hole.part) continue
+    let list = ownByPart.get(hole.part)
+    if (!list) ownByPart.set(hole.part, (list = []))
+    list.push(hole)
+  }
   const parts = new Map<string, Part>()
   for (const [id, component] of components) {
     const center = spot(component.center)
     if (!center) continue
-    const own = [
-      ...pads.filter((pad) => pad.part === id),
-      ...drilled.flatMap(({ hole }) => (hole.part === id ? [hole] : [])),
-    ]
+    const own = ownByPart.get(id) ?? []
     const box =
       boundsOf(own.flatMap((pad) => cornersOf(pad))) ??
       ({

@@ -19,6 +19,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber"
 import { LineMaterial } from "three/addons/lines/LineMaterial.js"
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js"
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js"
+import { acceleratedRaycast, MeshBVH } from "three-mesh-bvh"
 
 import type { BoardSummary } from "@shared/api"
 import { BOARD_HOST, MODEL_SCHEME } from "@shared/api"
@@ -950,6 +951,18 @@ export function standing(board: THREE.Group, colours: PcbColours) {
     })
     lit.set(node.name, faces)
   }
+  holder.updateMatrixWorld(true)
+  const boardInv = board.matrixWorld.clone().invert()
+  const toBoard = new THREE.Matrix4()
+  const normalMatrix = new THREE.Matrix3()
+  const vec = new THREE.Vector3()
+  const creaseChunks: Float32Array[] = []
+  let creaseFloats = 0
+  const contourEndChunks: Float32Array[] = []
+  const contourWayChunks: Float32Array[] = []
+  let contourFloats = 0
+  const bvhGeometries: THREE.BufferGeometry[] = []
+
   for (const mesh of meshes) {
     // the faces stand back a little, for the lines over them to be seen; and the
     // picture the board's face is (its copper, print and mask) stays sharp seen at a
@@ -964,28 +977,87 @@ export function standing(board: THREE.Group, colours: PcbColours) {
       if (face) face.anisotropy = SLANT
       sweepable(material, sweep)
     }
-    const creases = new THREE.EdgesGeometry(mesh.geometry, CREASE)
-    const edges = new LineSegmentsGeometry().setPositions(
-      creases.attributes.position.array as Float32Array
-    )
-    creases.dispose()
-    const drawn = lineMaterial()
-    mesh.add(unpicked(new LineSegments2(edges, drawn)))
-    made.push(edges, drawn)
     const { index, attributes } = mesh.geometry
+    const posAttr = attributes.position
+    if (posAttr && posAttr.count > 0) {
+      if (!mesh.geometry.boundsTree) {
+        mesh.geometry.boundsTree = new MeshBVH(mesh.geometry, {
+          indirect: true,
+        })
+        bvhGeometries.push(mesh.geometry)
+      }
+      mesh.raycast = acceleratedRaycast
+    }
+    toBoard.multiplyMatrices(boardInv, mesh.matrixWorld)
+    const creases = new THREE.EdgesGeometry(mesh.geometry, CREASE)
+    const rawCrease = creases.attributes.position.array as Float32Array
+    if (rawCrease.length > 0) {
+      const moved = new Float32Array(rawCrease.length)
+      for (let i = 0; i + 2 < rawCrease.length; i += 3) {
+        vec
+          .set(rawCrease[i], rawCrease[i + 1], rawCrease[i + 2])
+          .applyMatrix4(toBoard)
+        moved[i] = vec.x
+        moved[i + 1] = vec.y
+        moved[i + 2] = vec.z
+      }
+      creaseChunks.push(moved)
+      creaseFloats += moved.length
+    }
+    creases.dispose()
     if (!index) continue
     const { ends, ways } = contoursOf(
-      attributes.position.array,
+      posAttr.array,
       index.array,
       (_, __, cos) => cos > slight
     )
     if (ends.length === 0) continue
-    const outline = new LineSegmentsGeometry().setPositions(ends)
-    const each = new THREE.InstancedInterleavedBuffer(
-      Float32Array.from(ways),
-      6,
-      1
-    )
+    const movedEnds = new Float32Array(ends.length)
+    for (let i = 0; i + 2 < ends.length; i += 3) {
+      vec.set(ends[i], ends[i + 1], ends[i + 2]).applyMatrix4(toBoard)
+      movedEnds[i] = vec.x
+      movedEnds[i + 1] = vec.y
+      movedEnds[i + 2] = vec.z
+    }
+    normalMatrix.getNormalMatrix(toBoard)
+    const movedWays = new Float32Array(ways.length)
+    for (let i = 0; i + 2 < ways.length; i += 3) {
+      vec
+        .set(ways[i], ways[i + 1], ways[i + 2])
+        .applyMatrix3(normalMatrix)
+        .normalize()
+      movedWays[i] = vec.x
+      movedWays[i + 1] = vec.y
+      movedWays[i + 2] = vec.z
+    }
+    contourEndChunks.push(movedEnds)
+    contourWayChunks.push(movedWays)
+    contourFloats += movedEnds.length
+  }
+  const { min, max } = new THREE.Box3().setFromObject(holder)
+  if (creaseFloats > 0) {
+    const mergedCreases = new Float32Array(creaseFloats)
+    let offset = 0
+    for (const chunk of creaseChunks) {
+      mergedCreases.set(chunk, offset)
+      offset += chunk.length
+    }
+    const edges = new LineSegmentsGeometry().setPositions(mergedCreases)
+    const drawn = lineMaterial()
+    board.add(unpicked(new LineSegments2(edges, drawn)))
+    made.push(edges, drawn)
+  }
+  if (contourFloats > 0) {
+    const mergedEnds = new Float32Array(contourFloats)
+    const mergedWays = new Float32Array(contourFloats)
+    let offset = 0
+    for (let i = 0; i < contourEndChunks.length; i++) {
+      mergedEnds.set(contourEndChunks[i], offset)
+      mergedWays.set(contourWayChunks[i], offset)
+      offset += contourEndChunks[i].length
+    }
+    const outline = new LineSegmentsGeometry().setPositions(mergedEnds)
+    const each = new THREE.InstancedInterleavedBuffer(mergedWays, 6, 1)
     outline.setAttribute(
       "wayA",
       new THREE.InterleavedBufferAttribute(each, 3, 0)
@@ -996,7 +1068,7 @@ export function standing(board: THREE.Group, colours: PcbColours) {
     )
     const turning = lineMaterial()
     turning.onBeforeCompile = onlyWhereItTurns
-    mesh.add(unpicked(new LineSegments2(outline, turning)))
+    board.add(unpicked(new LineSegments2(outline, turning)))
     made.push(outline, turning)
   }
   // its vias, drawn by the app over each of its faces as the board as tscircuit has it
@@ -1023,8 +1095,6 @@ export function standing(board: THREE.Group, colours: PcbColours) {
   }
   viaMaterials.copper.color = viaCopper(paint)
   made.push(viaMaterials.copper, viaMaterials.hole)
-  holder.updateMatrixWorld(true)
-  const { min, max } = new THREE.Box3().setFromObject(holder)
   board.add(vias)
   // (the world's Y is the model's Z, and its Z the model's -Y)
   const box = new THREE.Box3(
@@ -1108,6 +1178,7 @@ export function standing(board: THREE.Group, colours: PcbColours) {
     // (and in the view's own frame, for the light to go across no more than the board)
     seen: new THREE.Box3(min.clone(), max.clone()),
     dispose: () => {
+      for (const geometry of bvhGeometries) geometry.boundsTree = undefined
       for (const thing of made) thing.dispose()
       disposeBoard(board)
     },
@@ -1306,23 +1377,8 @@ function Picking({
     const canvas = gl.domElement
     const ray = new THREE.Raycaster()
     const pointer = new THREE.Vector2()
-    /** The part under the pointer, and where on it: null where it is none. */
-    const under = (event: PointerEvent) => {
-      const box = canvas.getBoundingClientRect()
-      pointer.set(
-        ((event.clientX - box.left) / box.width) * 2 - 1,
-        -((event.clientY - box.top) / box.height) * 2 + 1
-      )
-      ray.setFromCamera(pointer, get().camera)
-      const hit = ray.intersectObject(shown.holder, true)[0]
-      const name = hit ? shown.nameOf(hit.object) : null
-      return hit && name && names.has(name) ? { name, at: hit.point } : null
-    }
-    /**
-     * What the pointer is over, said: a part, or, on the board's top or underside, what
-     * is there (a pad, a hole, a trace). Null for nothing to say.
-     */
-    const saidAt = (event: PointerEvent): Said | null => {
+    /** Cast one ray from the pointer and return the first hit with the canvas rect. */
+    const hitAt = (event: PointerEvent) => {
       const box = canvas.getBoundingClientRect()
       pointer.set(
         ((event.clientX - box.left) / box.width) * 2 - 1,
@@ -1330,7 +1386,23 @@ function Picking({
       )
       const camera = get().camera
       ray.setFromCamera(pointer, camera)
-      const hit = ray.intersectObject(shown.holder, true)[0]
+      const hit = ray.intersectObject(shown.holder, true)[0] ?? null
+      return { hit, box, camera }
+    }
+    /** The part under a raycast hit: null where it is none. */
+    const partOfHit = (hit: THREE.Intersection | null) => {
+      const name = hit ? shown.nameOf(hit.object) : null
+      return hit && name && names.has(name) ? { name, at: hit.point } : null
+    }
+    /**
+     * What the pointer is over, said: a part, or, on the board's top or underside, what
+     * is there (a pad, a hole, a trace). Null for nothing to say.
+     */
+    const saidFrom = (
+      hit: THREE.Intersection | null,
+      box: DOMRect,
+      camera: THREE.Camera
+    ): Said | null => {
       if (!hit) return null
       const name = shown.nameOf(hit.object)
       if (name && names.has(name)) return partSaid(name, titles)
@@ -1359,12 +1431,15 @@ function Picking({
       return found ? underSaid(found, titles) : null
     }
     /** Say what the pointer is over beside it, or nothing. */
-    const say = (event: PointerEvent | null) => {
-      const shown = label.current
-      if (!shown) return
-      const said = event && event.buttons === 0 ? saidAt(event) : null
-      if (!said) {
-        shown.hidden = true
+    const showSaid = (
+      event: PointerEvent | null,
+      said: Said | null,
+      within: DOMRect | null
+    ) => {
+      const tip = label.current
+      if (!tip) return
+      if (!event || !said || !within) {
+        tip.hidden = true
         return
       }
       const title = document.createElement("div")
@@ -1376,13 +1451,24 @@ function Picking({
         detail.textContent = said.detail
         lines.push(detail)
       }
-      shown.replaceChildren(...lines)
-      const within = (shown.offsetParent ?? canvas).getBoundingClientRect()
-      shown.style.left = `${event!.clientX - within.left + 14}px`
-      shown.style.top = `${event!.clientY - within.top + 14}px`
-      shown.hidden = false
+      tip.replaceChildren(...lines)
+      tip.style.left = `${event.clientX - within.left + 14}px`
+      tip.style.top = `${event.clientY - within.top + 14}px`
+      tip.hidden = false
     }
-    const away = () => say(null)
+    let pendingMove: PointerEvent | null = null
+    let moveFrame = 0
+    const cancelMove = () => {
+      pendingMove = null
+      if (moveFrame) {
+        cancelAnimationFrame(moveFrame)
+        moveFrame = 0
+      }
+    }
+    const away = () => {
+      cancelMove()
+      showSaid(null, null, null)
+    }
     let down: { x: number; y: number } | null = null
     const press = (event: PointerEvent) => {
       down = event.button === 0 ? { x: event.clientX, y: event.clientY } : null
@@ -1392,17 +1478,37 @@ function Picking({
       const moved = Math.hypot(event.clientX - down.x, event.clientY - down.y)
       down = null
       if (moved > DRAGGED) return
-      const found = under(event)
+      const found = partOfHit(hitAt(event).hit)
       useStore
         .getState()
         .pickBoardPart(
           found ? { name: found.name, at: onBoard(found.at) } : null
         )
     }
+    const flushMove = () => {
+      moveFrame = 0
+      const event = pendingMove
+      pendingMove = null
+      if (!event) return
+      if (event.buttons !== 0) {
+        showSaid(null, null, null)
+        return
+      }
+      const { hit, box, camera } = hitAt(event)
+      // Read offsetParent bounds before mutating the tooltip DOM to avoid forced reflow.
+      const tip = label.current
+      const within = tip
+        ? tip.offsetParent && tip.offsetParent !== canvas
+          ? tip.offsetParent.getBoundingClientRect()
+          : box
+        : null
+      const said = saidFrom(hit, box, camera)
+      showSaid(event, said, within)
+      canvas.style.cursor = partOfHit(hit) ? "pointer" : ""
+    }
     const move = (event: PointerEvent) => {
-      say(event)
-      if (event.buttons !== 0) return
-      canvas.style.cursor = under(event) ? "pointer" : ""
+      pendingMove = event
+      if (!moveFrame) moveFrame = requestAnimationFrame(flushMove)
     }
     canvas.addEventListener("pointerdown", press)
     canvas.addEventListener("pointerup", release)
