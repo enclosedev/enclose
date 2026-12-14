@@ -60,6 +60,7 @@ const BEHIND = 1e-3
  */
 const UNDER = 1e-3
 const RUNS_ALONG = Math.sin((0.5 * Math.PI) / 180)
+const RUNS_ALONG_SQ = RUNS_ALONG * RUNS_ALONG
 /** A stretch of a line shorter than this share of it is no stretch. */
 const NO_STRETCH = 1e-9
 /**
@@ -89,7 +90,7 @@ const DOT = 0.05
 /** How near two ends of lines are, in mm, to be joined there. */
 const JOINED = 2e-3
 /** The finest the picture is cut up, to find what lies over a line: 2 to this, a side. */
-const FINEST = 11
+const FINEST = 9
 /** How finely it is cut up to find the lines that run along a line: this many a side. */
 const ALONG = 256
 /** How many triangles, or lines, are gone through before whoever waits is let in. */
@@ -119,76 +120,83 @@ function frameOf(looking: Looking, place: ArrayLike<number>): number[] {
  * cut up several times over, each twice as finely as the last, and a triangle is kept
  * where the squares are just big enough for it: in four of them at the most, however
  * the big triangles of a flat face and the small ones of a round one are mixed.
+ *
+ * Triangles are stored nearest-first by their highest Z (`sortedZ` descending). Because
+ * each square's list is filled in that order, a line can stop scanning a square the
+ * moment it reaches triangles entirely behind it (`t >= cutoff`), and hits front
+ * occluders first. A conservative depth grid (`coverZ`) also records where a single
+ * triangle completely covers a cell, so lines wholly behind it drop out at once.
  */
 type Squares = {
-  /** where the picture starts, and how far across it is */
   x: number
   y: number
   side: number
   finest: number
-  /** where each cutting-up starts among the squares */
   bases: number[]
-  /** whether a cutting-up has anything in it */
   used: boolean[]
-  /** for each square, where its triangles start in `held`: and one more, for the last */
   starts: Uint32Array
   held: Uint32Array
+  faces: Float32Array
+  sortedZ: Float32Array
+  coverN: number
+  coverZ: Float32Array
 }
 
-/** The squares a triangle goes in: set by `squaresOf`, and read at once. */
-const into = { level: 0, i0: 0, i1: 0, j0: 0, j1: 0 }
+/** Resolution of the conservative occlusion grid (cells per side). */
+const COVER_N = 512
 
-/** Find the squares a triangle goes in. False for one that hides nothing: edge-on, or none at all. */
-function squaresOf(
-  faces: Float32Array,
-  o: number,
-  x: number,
-  y: number,
-  side: number,
-  finest: number
-): boolean {
-  const x0 = faces[o]
-  const y0 = faces[o + 1]
-  const x1 = faces[o + 3]
-  const y1 = faces[o + 4]
-  const x2 = faces[o + 6]
-  const y2 = faces[o + 7]
-  const ux = x1 - x0
-  const uy = y1 - y0
-  const uz = faces[o + 5] - faces[o + 2]
-  const vx = x2 - x0
-  const vy = y2 - y0
-  const vz = faces[o + 8] - faces[o + 2]
-  const nx = uy * vz - uz * vy
-  const ny = uz * vx - ux * vz
-  const nz = ux * vy - uy * vx
-  if (!(nz * nz > EDGE_ON * EDGE_ON * (nx * nx + ny * ny + nz * nz)))
-    return false
-  const lowX = Math.min(x0, x1, x2) - UNDER
-  const highX = Math.max(x0, x1, x2) + UNDER
-  const lowY = Math.min(y0, y1, y2) - UNDER
-  const highY = Math.max(y0, y1, y2) + UNDER
-  const size = Math.max(highX - lowX, highY - lowY)
-  const level =
-    size >= side ? 0 : Math.min(finest, Math.floor(Math.log2(side / size)))
-  const n = 1 << level
-  const per = n / side
-  const last = n - 1
-  into.level = level
-  into.i0 = Math.min(last, Math.max(0, Math.floor((lowX - x) * per)))
-  into.i1 = Math.min(last, Math.max(0, Math.floor((highX - x) * per)))
-  into.j0 = Math.min(last, Math.max(0, Math.floor((lowY - y) * per)))
-  into.j1 = Math.min(last, Math.max(0, Math.floor((highY - y) * per)))
-  return true
+/** Map a finite float32 bit pattern so ascending uint32 order is descending float order. */
+function floatDescKey(bits: number): number {
+  return ((bits & 0x80000000) !== 0 ? bits : bits ^ 0x7fffffff) >>> 0
 }
 
 function* squared(
-  faces: Float32Array,
+  rawFaces: Float32Array,
+  keepZ: Float32Array,
   count: number,
   x: number,
   y: number,
   side: number
 ): Generator<void, Squares> {
+  // Two-pass 16-bit radix sort of surviving triangles by max Z descending.
+  const keys = new Uint32Array(count)
+  const zBits = new Uint32Array(keepZ.buffer, keepZ.byteOffset, count)
+  const histLo = new Uint32Array(65536)
+  const histHi = new Uint32Array(65536)
+  for (let i = 0; i < count; i++) {
+    const k = floatDescKey(zBits[i])
+    keys[i] = k
+    histLo[k & 0xffff]++
+    histHi[k >>> 16]++
+  }
+  let sumLo = 0
+  let sumHi = 0
+  for (let b = 0; b < 65536; b++) {
+    const cLo = histLo[b]
+    histLo[b] = sumLo
+    sumLo += cLo
+    const cHi = histHi[b]
+    histHi[b] = sumHi
+    sumHi += cHi
+  }
+  const tmpIdx = new Uint32Array(count)
+  const tmpKey = new Uint32Array(count)
+  for (let i = 0; i < count; i++) {
+    const k = keys[i]
+    const dst = histLo[k & 0xffff]++
+    tmpIdx[dst] = i
+    tmpKey[dst] = k
+  }
+  const order = new Uint32Array(count)
+  for (let i = 0; i < count; i++) {
+    const dst = histHi[tmpKey[i] >>> 16]++
+    order[dst] = tmpIdx[i]
+  }
+  yield
+
+  // Gather triangles into Z-sorted order while computing grid placement and conservative coverZ.
+  const faces = new Float32Array(count * 9)
+  const sortedZ = new Float32Array(count)
   const finest = Math.min(
     FINEST,
     Math.max(3, Math.ceil(Math.log2(Math.sqrt(count || 1))) + 1)
@@ -200,16 +208,174 @@ function* squared(
     squares += (1 << level) * (1 << level)
   }
   const used = bases.map(() => false)
-  // counted first, so that every square's triangles lie together
   const starts = new Uint32Array(squares + 1)
+  const tLevel = new Int8Array(count)
+  const tI0 = new Uint16Array(count)
+  const tI1 = new Uint16Array(count)
+  const tJ0 = new Uint16Array(count)
+  const tJ1 = new Uint16Array(count)
+  const invLn2 = 1 / Math.LN2
+
+  const coverN = COVER_N
+  const coverZ = new Float32Array(coverN * coverN)
+  coverZ.fill(-Infinity)
+  const coverStep = side / coverN
+  const coverPer = coverN / side
+  const coverMinSpan = coverStep * 1.5
+
   for (let t = 0; t < count; t++) {
     if ((t + 1) % AT_A_TIME.triangles === 0) yield
-    if (!squaresOf(faces, t * 9, x, y, side, finest)) continue
-    used[into.level] = true
-    const n = 1 << into.level
-    for (let j = into.j0; j <= into.j1; j++)
-      for (let i = into.i0; i <= into.i1; i++)
-        starts[bases[into.level] + j * n + i + 1]++
+    const src = order[t] * 9
+    const dst = t * 9
+    const x0 = rawFaces[src]
+    const y0 = rawFaces[src + 1]
+    const z0 = rawFaces[src + 2]
+    const x1 = rawFaces[src + 3]
+    const y1 = rawFaces[src + 4]
+    const z1 = rawFaces[src + 5]
+    const x2 = rawFaces[src + 6]
+    const y2 = rawFaces[src + 7]
+    const z2 = rawFaces[src + 8]
+    faces[dst] = x0
+    faces[dst + 1] = y0
+    faces[dst + 2] = z0
+    faces[dst + 3] = x1
+    faces[dst + 4] = y1
+    faces[dst + 5] = z1
+    faces[dst + 6] = x2
+    faces[dst + 7] = y2
+    faces[dst + 8] = z2
+    sortedZ[t] = z0 > z1 ? (z0 > z2 ? z0 : z2) : z1 > z2 ? z1 : z2
+
+    const minX = x0 < x1 ? (x0 < x2 ? x0 : x2) : x1 < x2 ? x1 : x2
+    const maxX = x0 > x1 ? (x0 > x2 ? x0 : x2) : x1 > x2 ? x1 : x2
+    const minY = y0 < y1 ? (y0 < y2 ? y0 : y2) : y1 < y2 ? y1 : y2
+    const maxY = y0 > y1 ? (y0 > y2 ? y0 : y2) : y1 > y2 ? y1 : y2
+    const lx = minX - UNDER
+    const hx = maxX + UNDER
+    const ly = minY - UNDER
+    const hy = maxY + UNDER
+    const size = hx - lx > hy - ly ? hx - lx : hy - ly
+    const level =
+      size >= side
+        ? 0
+        : Math.min(finest, Math.floor(Math.log(side / size) * invLn2))
+    const n = 1 << level
+    const per = n / side
+    const last = n - 1
+    let i0 = Math.floor((lx - x) * per)
+    let i1 = Math.floor((hx - x) * per)
+    let j0 = Math.floor((ly - y) * per)
+    let j1 = Math.floor((hy - y) * per)
+    if (i0 < 0) i0 = 0
+    else if (i0 > last) i0 = last
+    if (i1 < 0) i1 = 0
+    else if (i1 > last) i1 = last
+    if (j0 < 0) j0 = 0
+    else if (j0 > last) j0 = last
+    if (j1 < 0) j1 = 0
+    else if (j1 > last) j1 = last
+
+    tLevel[t] = level
+    tI0[t] = i0
+    tI1[t] = i1
+    tJ0[t] = j0
+    tJ1[t] = j1
+    used[level] = true
+    const base = bases[level]
+    for (let j = j0; j <= j1; j++) {
+      const row = base + j * n
+      for (let i = i0; i <= i1; i++) starts[row + i + 1]++
+    }
+
+    // Rasterize triangles big enough to fully cover at least one coverZ cell.
+    if (maxX - minX >= coverMinSpan && maxY - minY >= coverMinSpan) {
+      const ux = x1 - x0
+      const uy = y1 - y0
+      const uz = z1 - z0
+      const vx = x2 - x0
+      const vy = y2 - y0
+      const vz = z2 - z0
+      const nx = uy * vz - uz * vy
+      const ny = uz * vx - ux * vz
+      const nz = ux * vy - uy * vx
+      const nLen = Math.sqrt(nx * nx + ny * ny + nz * nz)
+      const cosTilt = Math.abs(nz) / nLen
+      if (cosTilt > 0.05) {
+        let ci0 = Math.ceil((minX - x) * coverPer)
+        let ci1 = Math.floor((maxX - x) * coverPer) - 1
+        let cj0 = Math.ceil((minY - y) * coverPer)
+        let cj1 = Math.floor((maxY - y) * coverPer) - 1
+        if (ci0 < 0) ci0 = 0
+        if (cj0 < 0) cj0 = 0
+        if (ci1 >= coverN) ci1 = coverN - 1
+        if (cj1 >= coverN) cj1 = coverN - 1
+        if (ci0 <= ci1 && cj0 <= cj1) {
+          const turn = nz > 0 ? 1 : -1
+          const a0 = -turn * (y1 - y0)
+          const b0 = turn * (x1 - x0)
+          const a1 = -turn * (y2 - y1)
+          const b1 = turn * (x2 - x1)
+          const a2 = -turn * (y0 - y2)
+          const b2 = turn * (x0 - x2)
+          // Shift each edge function by its minimum over the cell's 4 corners plus an inward margin.
+          const off0 =
+            (a0 < 0 ? a0 * coverStep : 0) +
+            (b0 < 0 ? b0 * coverStep : 0) -
+            1e-4 * (Math.abs(a0) + Math.abs(b0))
+          const off1 =
+            (a1 < 0 ? a1 * coverStep : 0) +
+            (b1 < 0 ? b1 * coverStep : 0) -
+            1e-4 * (Math.abs(a1) + Math.abs(b1))
+          const off2 =
+            (a2 < 0 ? a2 * coverStep : 0) +
+            (b2 < 0 ? b2 * coverStep : 0) -
+            1e-4 * (Math.abs(a2) + Math.abs(b2))
+          const dzdx = -nx / nz
+          const dzdy = -ny / nz
+          const zMargin =
+            (dzdx < 0 ? dzdx * coverStep : 0) +
+            (dzdy < 0 ? dzdy * coverStep : 0) -
+            ON / cosTilt -
+            1e-3
+          const sx = x + ci0 * coverStep
+          const sy = y + cj0 * coverStep
+          let rowE0 = a0 * (sx - x0) + b0 * (sy - y0) + off0
+          let rowE1 = a1 * (sx - x1) + b1 * (sy - y1) + off1
+          let rowE2 = a2 * (sx - x2) + b2 * (sy - y2) + off2
+          let rowZ = z0 + dzdx * (sx - x0) + dzdy * (sy - y0) + zMargin
+          const dE0x = a0 * coverStep
+          const dE0y = b0 * coverStep
+          const dE1x = a1 * coverStep
+          const dE1y = b1 * coverStep
+          const dE2x = a2 * coverStep
+          const dE2y = b2 * coverStep
+          const dZx = dzdx * coverStep
+          const dZy = dzdy * coverStep
+          for (let cj = cj0; cj <= cj1; cj++) {
+            let e0 = rowE0
+            let e1 = rowE1
+            let e2 = rowE2
+            let cz = rowZ
+            const row = cj * coverN
+            for (let ci = ci0; ci <= ci1; ci++) {
+              if (e0 > 0 && e1 > 0 && e2 > 0) {
+                const cell = row + ci
+                if (cz > coverZ[cell]) coverZ[cell] = cz
+              }
+              e0 += dE0x
+              e1 += dE1x
+              e2 += dE2x
+              cz += dZx
+            }
+            rowE0 += dE0y
+            rowE1 += dE1y
+            rowE2 += dE2y
+            rowZ += dZy
+          }
+        }
+      }
+    }
   }
   for (let square = 0; square < squares; square++)
     starts[square + 1] += starts[square]
@@ -217,13 +383,32 @@ function* squared(
   const next = starts.slice(0, squares)
   for (let t = 0; t < count; t++) {
     if ((t + 1) % AT_A_TIME.triangles === 0) yield
-    if (!squaresOf(faces, t * 9, x, y, side, finest)) continue
-    const n = 1 << into.level
-    for (let j = into.j0; j <= into.j1; j++)
-      for (let i = into.i0; i <= into.i1; i++)
-        held[next[bases[into.level] + j * n + i]++] = t
+    const level = tLevel[t]
+    const n = 1 << level
+    const base = bases[level]
+    const i0 = tI0[t]
+    const i1 = tI1[t]
+    const j0 = tJ0[t]
+    const j1 = tJ1[t]
+    for (let j = j0; j <= j1; j++) {
+      const row = base + j * n
+      for (let i = i0; i <= i1; i++) held[next[row + i]++] = t
+    }
   }
-  return { x, y, side, finest, bases, used, starts, held }
+  return {
+    x,
+    y,
+    side,
+    finest,
+    bases,
+    used,
+    starts,
+    held,
+    faces,
+    sortedZ,
+    coverN,
+    coverZ,
+  }
 }
 
 // The line being looked at, one at a time: its two ends in the picture, the box round
@@ -244,10 +429,51 @@ let reach = 0
 /** which way it runs in the picture, as a direction one long */
 let runX = 0
 let runY = 0
-/** What of it has been found hidden so far: from, to, as shares of its length. */
+/**
+ * What of it has been found hidden so far: sorted, disjoint [from, to] pairs as shares of
+ * its length. Keeping it merged lets traversal stop as soon as multiple triangles together
+ * cover the whole line.
+ */
 const hid: number[] = []
 /** All of it is hidden: there is no more to find. */
 let gone = false
+
+/** Merge [s, e] into the sorted disjoint intervals in `hid`, setting `gone` if [0, 1] is covered. */
+function hide(s: number, e: number) {
+  if (s <= NO_STRETCH && e >= 1 - NO_STRETCH) {
+    hid.length = 2
+    hid[0] = 0
+    hid[1] = 1
+    gone = true
+    return
+  }
+  const n = hid.length
+  if (n === 0) {
+    hid.push(s, e)
+    return
+  }
+  // Find first interval that overlaps or touches [s, e] (with NO_STRETCH tolerance).
+  let i = 0
+  while (i < n && hid[i + 1] < s - NO_STRETCH) i += 2
+  if (i === n) {
+    hid.push(s, e)
+    return
+  }
+  if (e + NO_STRETCH < hid[i]) {
+    hid.splice(i, 0, s, e)
+    return
+  }
+  const mergedS = s < hid[i] ? s : hid[i]
+  let mergedE = e > hid[i + 1] ? e : hid[i + 1]
+  let j = i + 2
+  while (j < n && hid[j] <= mergedE + NO_STRETCH) {
+    if (hid[j + 1] > mergedE) mergedE = hid[j + 1]
+    j += 2
+  }
+  hid.splice(i, j - i, mergedS, mergedE)
+  if (hid.length === 2 && hid[0] <= NO_STRETCH && hid[1] >= 1 - NO_STRETCH)
+    gone = true
+}
 
 /** Hold the line against one triangle, and note what of it the triangle hides. */
 function against(faces: Float32Array, o: number) {
@@ -276,9 +502,10 @@ function against(faces: Float32Array, o: number) {
   let end = 1
   let ex = x1 - x0
   let ey = y1 - y0
-  let side = Math.sqrt(ex * ex + ey * ey)
+  let sideSq = ex * ex + ey * ey
+  let cross = ex * runY - ey * runX
   let give =
-    Math.abs(ex * runY - ey * runX) <= RUNS_ALONG * side ? UNDER * side : 0
+    cross * cross <= RUNS_ALONG_SQ * sideSq ? UNDER * Math.sqrt(sideSq) : 0
   let da = turn * (ex * (ay - y0) - ey * (ax - x0)) + give
   let db = turn * (ex * (by - y0) - ey * (bx - x0)) + give
   if (da < 0) {
@@ -287,24 +514,35 @@ function against(faces: Float32Array, o: number) {
   } else if (db < 0) end = da / (da - db)
   ex = x2 - x1
   ey = y2 - y1
-  side = Math.sqrt(ex * ex + ey * ey)
-  give = Math.abs(ex * runY - ey * runX) <= RUNS_ALONG * side ? UNDER * side : 0
+  sideSq = ex * ex + ey * ey
+  cross = ex * runY - ey * runX
+  give = cross * cross <= RUNS_ALONG_SQ * sideSq ? UNDER * Math.sqrt(sideSq) : 0
   da = turn * (ex * (ay - y1) - ey * (ax - x1)) + give
   db = turn * (ex * (by - y1) - ey * (bx - x1)) + give
   if (da < 0) {
     if (db < 0) return
-    start = Math.max(start, da / (da - db))
-  } else if (db < 0) end = Math.min(end, da / (da - db))
+    const t = da / (da - db)
+    if (t > start) start = t
+  } else if (db < 0) {
+    const t = da / (da - db)
+    if (t < end) end = t
+  }
+  if (!(end - start > NO_STRETCH)) return
   ex = x0 - x2
   ey = y0 - y2
-  side = Math.sqrt(ex * ex + ey * ey)
-  give = Math.abs(ex * runY - ey * runX) <= RUNS_ALONG * side ? UNDER * side : 0
+  sideSq = ex * ex + ey * ey
+  cross = ex * runY - ey * runX
+  give = cross * cross <= RUNS_ALONG_SQ * sideSq ? UNDER * Math.sqrt(sideSq) : 0
   da = turn * (ex * (ay - y2) - ey * (ax - x2)) + give
   db = turn * (ex * (by - y2) - ey * (bx - x2)) + give
   if (da < 0) {
     if (db < 0) return
-    start = Math.max(start, da / (da - db))
-  } else if (db < 0) end = Math.min(end, da / (da - db))
+    const t = da / (da - db)
+    if (t > start) start = t
+  } else if (db < 0) {
+    const t = da / (da - db)
+    if (t < end) end = t
+  }
   if (!(end - start > NO_STRETCH)) return
 
   // And where, of that, the line is behind the triangle. How far behind is measured
@@ -322,12 +560,71 @@ function against(faces: Float32Array, o: number) {
   const ge = ga + end * (gb - ga)
   if (gs <= ON && ge <= ON && Math.abs(gb - ga) < ALONGSIDE * reach) return
   if (gs > BEHIND) {
-    if (!(ge > BEHIND)) end = Math.min(end, (BEHIND - ga) / (gb - ga))
-  } else if (ge > BEHIND) start = Math.max(start, (BEHIND - ga) / (gb - ga))
-  else return
+    if (!(ge > BEHIND)) {
+      const t = (BEHIND - ga) / (gb - ga)
+      if (t < end) end = t
+    }
+  } else if (ge > BEHIND) {
+    const t = (BEHIND - ga) / (gb - ga)
+    if (t > start) start = t
+  } else return
   if (!(end - start > NO_STRETCH)) return
-  if (start <= NO_STRETCH && end >= 1 - NO_STRETCH) gone = true
-  hid.push(start, end)
+  hide(start, end)
+}
+
+/** Return true when every coverZ cell touched by the line is strictly in front of it. */
+function coveredByZ(squares: Squares): boolean {
+  const { coverN, coverZ, x, y, side } = squares
+  const zHigh = az > bz ? az : bz
+  const per = coverN / side
+  const last = coverN - 1
+  const minX = ax < bx ? ax : bx
+  const maxX = ax > bx ? ax : bx
+  const minY = ay < by ? ay : by
+  const maxY = ay > by ? ay : by
+  const i0 = Math.floor((minX - x) * per)
+  const i1 = Math.floor((maxX - x) * per)
+  const j0 = Math.floor((minY - y) * per)
+  const j1 = Math.floor((maxY - y) * per)
+  if (i0 < 0 || j0 < 0 || i1 > last || j1 > last) return false
+  if ((i1 - i0 + 1) * (j1 - j0 + 1) <= 6) {
+    for (let j = j0; j <= j1; j++) {
+      const row = j * coverN
+      for (let i = i0; i <= i1; i++) {
+        if (!(coverZ[row + i] > zHigh)) return false
+      }
+    }
+    return true
+  }
+  const dx = bx - ax
+  const dy = by - ay
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    for (let i = i0; i <= i1; i++) {
+      const xa = Math.max(minX, x + i / per)
+      const xb = Math.min(maxX, x + (i + 1) / per)
+      const ya = ay + ((xa - ax) * dy) / dx
+      const yb = ay + ((xb - ax) * dy) / dx
+      const from = Math.max(j0, Math.floor((Math.min(ya, yb) - y) * per))
+      const to = Math.min(j1, Math.floor((Math.max(ya, yb) - y) * per))
+      for (let j = from; j <= to; j++) {
+        if (!(coverZ[j * coverN + i] > zHigh)) return false
+      }
+    }
+  } else {
+    for (let j = j0; j <= j1; j++) {
+      const ya = Math.max(minY, y + j / per)
+      const yb = Math.min(maxY, y + (j + 1) / per)
+      const xa = ax + ((ya - ay) * dx) / dy
+      const xb = ax + ((yb - ay) * dx) / dy
+      const from = Math.max(i0, Math.floor((Math.min(xa, xb) - x) * per))
+      const to = Math.min(i1, Math.floor((Math.max(xa, xb) - x) * per))
+      const row = j * coverN
+      for (let i = from; i <= to; i++) {
+        if (!(coverZ[row + i] > zHigh)) return false
+      }
+    }
+  }
+  return true
 }
 
 /**
@@ -338,23 +635,40 @@ function against(faces: Float32Array, o: number) {
  */
 function seenOf(
   squares: Squares,
-  faces: Float32Array,
   marks: Uint32Array,
   mark: number,
   seen: number[]
 ): number {
-  const { starts, held } = squares
+  if (coveredByZ(squares)) return 0
+  const { starts, held, faces, sortedZ } = squares
   hid.length = 0
   gone = false
-  lowX = Math.min(ax, bx) - UNDER
-  highX = Math.max(ax, bx) + UNDER
-  lowY = Math.min(ay, by) - UNDER
-  highY = Math.max(ay, by) + UNDER
-  nearer = Math.min(az, bz)
-  reach = Math.hypot(bx - ax, by - ay, bz - az)
+  lowX = (ax < bx ? ax : bx) - UNDER
+  highX = (ax > bx ? ax : bx) + UNDER
+  lowY = (ay < by ? ay : by) - UNDER
+  highY = (ay > by ? ay : by) + UNDER
+  nearer = az < bz ? az : bz
+
+  // Binary search the first triangle index whose max Z is strictly behind `nearer`.
+  let lo = 0
+  let hi = sortedZ.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (sortedZ[mid] >= nearer) lo = mid + 1
+    else hi = mid
+  }
+  const cutoff = lo
+  if (cutoff === 0) {
+    seen[0] = 0
+    seen[1] = 1
+    return 2
+  }
+
   const dx = bx - ax
   const dy = by - ay
-  const run = Math.hypot(dx, dy)
+  const dz = bz - az
+  reach = Math.sqrt(dx * dx + dy * dy + dz * dz)
+  const run = Math.sqrt(dx * dx + dy * dy)
   runX = dx / run
   runY = dy / run
   const flat = Math.abs(dx) >= Math.abs(dy)
@@ -369,12 +683,10 @@ function seenOf(
     let j0 = Math.floor((lowY - squares.y) * per)
     let j1 = Math.floor((highY - squares.y) * per)
     if (i1 < 0 || j1 < 0 || i0 >= n || j0 >= n) continue
-    i0 = Math.max(i0, 0)
-    j0 = Math.max(j0, 0)
-    i1 = Math.min(i1, n - 1)
-    j1 = Math.min(j1, n - 1)
-    // A short line is in a square or two. A long one crosses many, and the box round
-    // it many more: it is followed across, a column of squares at a time.
+    if (i0 < 0) i0 = 0
+    if (j0 < 0) j0 = 0
+    if (i1 >= n) i1 = n - 1
+    if (j1 >= n) j1 = n - 1
     const few = (i1 - i0 + 1) * (j1 - j0 + 1) <= 6
     const outer0 = few || !flat ? j0 : i0
     const outer1 = few || !flat ? j1 : i1
@@ -414,8 +726,10 @@ function seenOf(
       for (let inner = inner0; inner <= inner1 && !gone; inner++) {
         const square =
           base + (few || !flat ? outer * n + inner : inner * n + outer)
-        for (let k = starts[square]; k < starts[square + 1]; k++) {
+        const end = starts[square + 1]
+        for (let k = starts[square]; k < end; k++) {
           const t = held[k]
+          if (t >= cutoff) break
           if (marks[t] === mark) continue
           marks[t] = mark
           against(faces, t * 9)
@@ -431,15 +745,11 @@ function seenOf(
     seen[1] = 1
     return 2
   }
-  let stretches: [number, number][] = [[hid[0], hid[1]]]
-  if (hid.length > 2) {
-    stretches = []
-    for (let k = 0; k < hid.length; k += 2) stretches.push([hid[k], hid[k + 1]])
-    stretches.sort((one, other) => one[0] - other[0])
-  }
   let count = 0
   let at = 0
-  for (const [from, to] of stretches) {
+  for (let k = 0; k < hid.length; k += 2) {
+    const from = hid[k]
+    const to = hid[k + 1]
     if (from > at) {
       seen[count++] = at
       seen[count++] = from
@@ -798,12 +1108,14 @@ export function* drawn(
     for (const skin of body.skins)
       triangles += Math.floor(skin.index.length / 3)
   const faces = new Float32Array(triangles * 9)
+  const faceZ = new Float32Array(triangles)
+  const edgeOnSq = EDGE_ON * EDGE_ON
   const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }
-  let filled = 0
+  let keptTriangles = 0
   for (const [index, body] of bodies.entries()) {
     const f = frames[index]
     for (const skin of body.skins) {
-      const { position } = skin
+      const { position, index: tri } = skin
       const there = new Float32Array(position.length)
       for (let i = 0; i + 2 < position.length; i += 3) {
         const x = position[i]
@@ -819,13 +1131,42 @@ export function* drawn(
         if (py < box.y0) box.y0 = py
         if (py > box.y1) box.y1 = py
       }
-      for (let i = 0; i + 2 < skin.index.length; i += 3)
-        for (let corner = 0; corner < 3; corner++) {
-          const from = skin.index[i + corner] * 3
-          faces[filled++] = there[from]
-          faces[filled++] = there[from + 1]
-          faces[filled++] = there[from + 2]
-        }
+      for (let i = 0; i + 2 < tri.length; i += 3) {
+        const i0 = tri[i] * 3
+        const i1 = tri[i + 1] * 3
+        const i2 = tri[i + 2] * 3
+        const x0 = there[i0]
+        const y0 = there[i0 + 1]
+        const z0 = there[i0 + 2]
+        const x1 = there[i1]
+        const y1 = there[i1 + 1]
+        const z1 = there[i1 + 2]
+        const x2 = there[i2]
+        const y2 = there[i2 + 1]
+        const z2 = there[i2 + 2]
+        const ux = x1 - x0
+        const uy = y1 - y0
+        const uz = z1 - z0
+        const vx = x2 - x0
+        const vy = y2 - y0
+        const vz = z2 - z0
+        const nx = uy * vz - uz * vy
+        const ny = uz * vx - ux * vz
+        const nz = ux * vy - uy * vx
+        if (!(nz * nz > edgeOnSq * (nx * nx + ny * ny + nz * nz))) continue
+        const dst = keptTriangles * 9
+        faces[dst] = x0
+        faces[dst + 1] = y0
+        faces[dst + 2] = z0
+        faces[dst + 3] = x1
+        faces[dst + 4] = y1
+        faces[dst + 5] = z1
+        faces[dst + 6] = x2
+        faces[dst + 7] = y2
+        faces[dst + 8] = z2
+        faceZ[keptTriangles] = z0 > z1 ? (z0 > z2 ? z0 : z2) : z1 > z2 ? z1 : z2
+        keptTriangles++
+      }
       yield
     }
   }
@@ -897,10 +1238,17 @@ export function* drawn(
   if (count === 0) return bodies.map(() => [])
 
   const side = Math.max(box.x1 - box.x0, box.y1 - box.y0, SPECK) * 1.001
-  const squares = yield* squared(faces, triangles, box.x0, box.y0, side)
+  const squares = yield* squared(
+    faces,
+    faceZ,
+    keptTriangles,
+    box.x0,
+    box.y0,
+    side
+  )
 
   const pieces: Pieces = { ends: [], of: [], kind: [] }
-  const marks = new Uint32Array(triangles)
+  const marks = new Uint32Array(squares.sortedZ.length)
   const seen: number[] = []
   for (let index = 0; index < count; index++) {
     if ((index + 1) % AT_A_TIME.lines === 0) yield
@@ -911,7 +1259,7 @@ export function* drawn(
     bx = lines[o + 3]
     by = lines[o + 4]
     bz = lines[o + 5]
-    const many = seenOf(squares, faces, marks, index + 1, seen)
+    const many = seenOf(squares, marks, index + 1, seen)
     const length = Math.hypot(bx - ax, by - ay)
     for (let k = 0; k < many; k += 2) {
       const from = seen[k]
