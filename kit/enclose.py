@@ -97,13 +97,13 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from build123d import Color, Compound, Solid, export_gltf, export_step
+from build123d import Color, Compound, Solid, export_step
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid, BRepBuilderAPI_Sewing
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
-from OCP.BRepLib import BRepLib
+from OCP.BRepLib import BRepLib, BRepLib_ToolTriangulatedShape
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.Bnd import Bnd_Box
@@ -125,6 +125,7 @@ from OCP.TopAbs import (
     TopAbs_EDGE,
     TopAbs_FACE,
     TopAbs_IN,
+    TopAbs_REVERSED,
     TopAbs_SHELL,
     TopAbs_SOLID,
     TopAbs_VERTEX,
@@ -198,24 +199,62 @@ def _shape(thing):
     return thing
 
 
+def _surface_info(face):
+    """Cached geometric description of a plane or cylinder face, or None for anything else."""
+    surf = BRepAdaptor_Surface(face)
+    kind = surf.GetType()
+    if kind == GeomAbs_Plane:
+        p = surf.Plane()
+        d = p.Axis().Direction()
+        loc = p.Location()
+        return ("P", (d.X(), d.Y(), d.Z()), (loc.X(), loc.Y(), loc.Z()))
+    if kind == GeomAbs_Cylinder:
+        c = surf.Cylinder()
+        d = c.Axis().Direction()
+        loc = c.Location()
+        return ("C", c.Radius(), (d.X(), d.Y(), d.Z()), (loc.X(), loc.Y(), loc.Z()))
+    return None
+
+
+# sin(1e-4)^2 for parallel-direction checks matching OCCT's 1e-4 rad angular tolerance
+_PAR_SIN2 = 1e-8
+
+
+def _same_surface_info(a, b) -> bool:
+    """Whether two cached surface descriptions belong to one plane or one cylinder."""
+    if a is None or b is None or a[0] != b[0]:
+        return False
+    if a[0] == "P":
+        _, (ax, ay, az), (px, py, pz) = a
+        _, (bx, by, bz), (qx, qy, qz) = b
+        cx = ay * bz - az * by
+        cy = az * bx - ax * bz
+        cz = ax * by - ay * bx
+        if cx * cx + cy * cy + cz * cz > _PAR_SIN2:
+            return False
+        dist = abs((qx - px) * ax + (qy - py) * ay + (qz - pz) * az)
+        return dist < 1e-4
+    # cylinder: same radius, parallel axes, and axis origins collinear within 1e-4 mm
+    _, ra, (ax, ay, az), (px, py, pz) = a
+    _, rb, (bx, by, bz), (qx, qy, qz) = b
+    if abs(ra - rb) >= 1e-4:
+        return False
+    cx = ay * bz - az * by
+    cy = az * bx - ax * bz
+    cz = ax * by - ay * bx
+    if cx * cx + cy * cy + cz * cz > _PAR_SIN2:
+        return False
+    dx, dy, dz = qx - px, qy - py, qz - pz
+    vx = dy * az - dz * ay
+    vy = dz * ax - dx * az
+    vz = dx * ay - dy * ax
+    return vx * vx + vy * vy + vz * vz < 1e-8
+
+
 def _same_surface(f1, f2) -> bool:
     """Two faces that are pieces of one plane or one cylinder: the edge between them is a
     leftover of how the solid was built, not a corner anyone would draw."""
-    a, b = BRepAdaptor_Surface(f1), BRepAdaptor_Surface(f2)
-    if a.GetType() != b.GetType():
-        return False
-    if a.GetType() == GeomAbs_Plane:
-        p, q = a.Plane(), b.Plane()
-        return (
-            p.Axis().Direction().IsParallel(q.Axis().Direction(), 1e-4)
-            and p.Distance(q.Location()) < 1e-4
-        )
-    if a.GetType() == GeomAbs_Cylinder:
-        c, e = a.Cylinder(), b.Cylinder()
-        return abs(c.Radius() - e.Radius()) < 1e-4 and c.Axis().IsCoaxial(
-            e.Axis(), 1e-4, 1e-4
-        )
-    return False
+    return _same_surface_info(_surface_info(f1), _surface_info(f2))
 
 
 # How a curve is cut into flats to be drawn: how far a flat may be from the curve, in
@@ -223,30 +262,417 @@ def _same_surface(f1, f2) -> bool:
 _FLATS = {False: (0.02, 0.5), True: (0.01, 0.35)}
 
 
-def _write_mesh(shape, id: str, path: str, fine: bool) -> None:
-    """Write a shape as the mesh the app draws, with its curves cut into flats."""
-    linear, angular = _FLATS[bool(fine)]
-    # A bare solid exports an empty mesh: it has to be in a compound. A copy goes in,
-    # because a shape that has been put inside another will not export as STEP
-    # afterwards, and the project's own shapes are not ours to re-parent.
-    wrapped = Compound(children=[copy.copy(shape)])
-    wrapped.label = id
-    # The curves are cut here, and not left to build123d, which measures how far a flat
-    # may be from its curve against the size of the curve: so the rim of a dial came out
-    # in as few flats as a pin, and showed every one. Measured in mm, a big curve gets
-    # many and a small one few, and all look as round. What is cut already is kept:
-    # build123d cuts only what has no flats within what it is told, which is anything.
-    # (It writes each shape of a part made of several from that shape's own copy.)
-    for node in (wrapped, *wrapped.descendants):
-        if node.wrapped is not None:
-            BRepMesh_IncrementalMesh(node.wrapped, linear, False, angular, True)
-    export_gltf(
-        wrapped,
-        path,
-        binary=True,
-        linear_deflection=1e6,
-        angular_deflection=angular,
+def _trsf_affine(loc: TopLoc_Location) -> tuple[np.ndarray, np.ndarray]:
+    """3x3 linear part and 3-vector translation (mm) of an OCCT location."""
+    tr = loc.Transformation()
+    rot = np.array(
+        [
+            [tr.Value(1, 1), tr.Value(1, 2), tr.Value(1, 3)],
+            [tr.Value(2, 1), tr.Value(2, 2), tr.Value(2, 3)],
+            [tr.Value(3, 1), tr.Value(3, 2), tr.Value(3, 3)],
+        ],
+        dtype=np.float64,
     )
+    trans = np.array(
+        [tr.Value(1, 4), tr.Value(2, 4), tr.Value(3, 4)], dtype=np.float64
+    )
+    return rot, trans
+
+
+def _gltf_matrix(loc: TopLoc_Location) -> list[float]:
+    """Column-major 4x4 glTF node matrix (Y-up metres) for an OCCT CAD location (Z-up mm)."""
+    r, t = _trsf_affine(loc)
+    # C = S(1/1000) * Rx(-90deg), so M_gltf = R0 @ R @ R0^T and t_gltf = C @ t
+    return [
+        float(r[0, 0]),
+        float(r[2, 0]),
+        float(-r[1, 0]),
+        0.0,
+        float(r[0, 2]),
+        float(r[2, 2]),
+        float(-r[1, 2]),
+        0.0,
+        float(-r[0, 1]),
+        float(-r[2, 1]),
+        float(r[1, 1]),
+        0.0,
+        float(t[0] / 1000.0),
+        float(t[2] / 1000.0),
+        float(-t[1] / 1000.0),
+        1.0,
+    ]
+
+
+def _color_rgba(color) -> tuple[float, float, float, float] | None:
+    if color is None:
+        return None
+    r, g, b, a = tuple(color)
+    return (round(float(r), 4), round(float(g), 4), round(float(b), 4), round(float(a), 4))
+
+
+def _leaves_of(shape) -> list[tuple[TopoDS_Shape, tuple[float, float, float, float] | None]]:
+    """Decompose a build123d shape into leaf solids (plus loose shells/faces) with optional
+    per-node colours inherited from build123d's tree, preserving accumulated OCCT locations."""
+    has_color = getattr(shape, "color", None) is not None or any(
+        getattr(node, "color", None) is not None for node in shape.descendants
+    )
+
+    def collect_raw(
+        raw: TopoDS_Shape, color: tuple[float, float, float, float] | None
+    ) -> list[tuple[TopoDS_Shape, tuple[float, float, float, float] | None]]:
+        out = []
+        solids = TopExp_Explorer(raw, TopAbs_SOLID)
+        while solids.More():
+            out.append((solids.Current(), color))
+            solids.Next()
+        for kind, not_in in ((TopAbs_SHELL, TopAbs_SOLID), (TopAbs_FACE, TopAbs_SHELL)):
+            others = TopExp_Explorer(raw, kind, not_in)
+            while others.More():
+                out.append((others.Current(), color))
+                others.Next()
+        return out
+
+    if not has_color:
+        return collect_raw(shape.wrapped, None)
+
+    out: list[tuple[TopoDS_Shape, tuple[float, float, float, float] | None]] = []
+
+    def walk(node, inherited, parent_loc: TopLoc_Location) -> None:
+        if node.wrapped is None:
+            return
+        color = _color_rgba(getattr(node, "color", None)) or inherited
+        children = getattr(node, "children", ())
+        if children:
+            here = parent_loc.Multiplied(node.wrapped.Location())
+            for child in children:
+                walk(child, color, here)
+        else:
+            placed = (
+                node.wrapped
+                if parent_loc.IsIdentity()
+                else node.wrapped.Moved(parent_loc)
+            )
+            out.extend(collect_raw(placed, color))
+
+    walk(shape, None, TopLoc_Location())
+    return out
+
+
+def _extract_mesh(
+    raw: TopoDS_Shape,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[int]]:
+    """Extract triangulated vertices, normals, triangle indices (glTF Y-up metres), and
+    per-CAD-face triangle counts from an already-meshed OCCT shape."""
+    pos = array.array("f")
+    nor = array.array("f")
+    idx = array.array("I")
+    face_tris: list[int] = []
+    base = 0
+    loc = TopLoc_Location()
+    faces = TopExp_Explorer(raw, TopAbs_FACE)
+    while faces.More():
+        face = _as_face(faces.Current())
+        tri = BRep_Tool.Triangulation_s(face, loc)
+        if tri is not None and tri.NbTriangles() > 0:
+            if not tri.HasNormals():
+                BRepLib_ToolTriangulatedShape.ComputeNormals_s(face, tri)
+            has_normals = tri.HasNormals()
+            is_id = loc.IsIdentity()
+            trsf = None if is_id else loc.Transformation()
+            neg = False if is_id else trsf.IsNegative()
+            rev = (face.Orientation() == TopAbs_REVERSED) != neg
+            nn = tri.NbNodes()
+            nt = tri.NbTriangles()
+            if is_id:
+                for i in range(1, nn + 1):
+                    p = tri.Node(i)
+                    pos.extend((p.X() * 0.001, p.Z() * 0.001, -p.Y() * 0.001))
+                if has_normals:
+                    if rev:
+                        for i in range(1, nn + 1):
+                            n = tri.Normal(i)
+                            nor.extend((-n.X(), -n.Z(), n.Y()))
+                    else:
+                        for i in range(1, nn + 1):
+                            n = tri.Normal(i)
+                            nor.extend((n.X(), n.Z(), -n.Y()))
+                else:
+                    nor.extend((0.0, 1.0, 0.0) * nn)
+            else:
+                for i in range(1, nn + 1):
+                    p = tri.Node(i).Transformed(trsf)
+                    pos.extend((p.X() * 0.001, p.Z() * 0.001, -p.Y() * 0.001))
+                if has_normals:
+                    if rev:
+                        for i in range(1, nn + 1):
+                            n = tri.Normal(i).Transformed(trsf)
+                            nor.extend((-n.X(), -n.Z(), n.Y()))
+                    else:
+                        for i in range(1, nn + 1):
+                            n = tri.Normal(i).Transformed(trsf)
+                            nor.extend((n.X(), n.Z(), -n.Y()))
+                else:
+                    nor.extend((0.0, 1.0, 0.0) * nn)
+            if rev:
+                for i in range(1, nt + 1):
+                    a, b, c = tri.Triangle(i).Get()
+                    idx.extend((base + a - 1, base + c - 1, base + b - 1))
+            else:
+                for i in range(1, nt + 1):
+                    a, b, c = tri.Triangle(i).Get()
+                    idx.extend((base + a - 1, base + b - 1, base + c - 1))
+            base += nn
+            face_tris.append(nt)
+        faces.Next()
+    positions = np.frombuffer(pos, dtype=np.float32).reshape(-1, 3)
+    normals = np.frombuffer(nor, dtype=np.float32).reshape(-1, 3)
+    indices = np.frombuffer(idx, dtype=np.uint32)
+    return positions, normals, indices, face_tris
+
+
+def _write_gltf_scene(
+    meshes: list[
+        tuple[
+            np.ndarray,
+            np.ndarray,
+            np.ndarray,
+            tuple[float, float, float, float] | None,
+            list[int],
+        ]
+    ],
+    nodes: list[tuple[int, list[float] | None]],
+    path: str,
+) -> None:
+    """Write a compact binary glTF 2.0 file with merged primitives and instanced nodes."""
+    chunks: list[bytes] = []
+    buffer_views: list[dict] = []
+    accessors: list[dict] = []
+    materials: list[dict] = []
+    material_index: dict[tuple[float, float, float, float], int] = {}
+    gltf_meshes: list[dict] = []
+    offset = 0
+
+    def add_view(raw: bytes, target: int) -> int:
+        nonlocal offset
+        pad = -len(raw) % 4
+        view_id = len(buffer_views)
+        buffer_views.append(
+            {
+                "buffer": 0,
+                "byteOffset": offset,
+                "byteLength": len(raw),
+                "target": target,
+            }
+        )
+        chunks.append(raw)
+        if pad:
+            chunks.append(b"\0" * pad)
+        offset += len(raw) + pad
+        return view_id
+
+    for positions, normals, indices, color, face_tris in meshes:
+        if len(positions) == 0 or len(indices) == 0:
+            gltf_meshes.append({"primitives": []})
+            continue
+        pos_arr = np.ascontiguousarray(positions, dtype=np.float32)
+        nor_arr = np.ascontiguousarray(normals, dtype=np.float32)
+        use_u16 = len(pos_arr) <= 65535
+        idx_arr = np.ascontiguousarray(
+            indices, dtype=np.uint16 if use_u16 else np.uint32
+        )
+        pos_view = add_view(pos_arr.tobytes(), 34962)
+        nor_view = add_view(nor_arr.tobytes(), 34962)
+        idx_view = add_view(idx_arr.tobytes(), 34963)
+        pos_acc = len(accessors)
+        accessors.append(
+            {
+                "bufferView": pos_view,
+                "componentType": 5126,
+                "count": len(pos_arr),
+                "type": "VEC3",
+                "min": pos_arr.min(axis=0).tolist(),
+                "max": pos_arr.max(axis=0).tolist(),
+            }
+        )
+        nor_acc = len(accessors)
+        accessors.append(
+            {
+                "bufferView": nor_view,
+                "componentType": 5126,
+                "count": len(nor_arr),
+                "type": "VEC3",
+            }
+        )
+        idx_acc = len(accessors)
+        accessors.append(
+            {
+                "bufferView": idx_view,
+                "componentType": 5123 if use_u16 else 5125,
+                "count": len(idx_arr),
+                "type": "SCALAR",
+            }
+        )
+        prim: dict = {
+            "attributes": {"POSITION": pos_acc, "NORMAL": nor_acc},
+            "indices": idx_acc,
+        }
+        if face_tris:
+            prim["extras"] = {"encloseFaceTriangles": face_tris}
+        if color is not None:
+            mat_id = material_index.get(color)
+            if mat_id is None:
+                mat_id = len(materials)
+                material_index[color] = mat_id
+                mat: dict = {
+                    "name": f"c_{mat_id}",
+                    "pbrMetallicRoughness": {"baseColorFactor": list(color)},
+                }
+                if color[3] < 1.0:
+                    mat["alphaMode"] = "BLEND"
+                materials.append(mat)
+            prim["material"] = mat_id
+        gltf_meshes.append({"primitives": [prim]})
+
+    gltf_nodes: list[dict] = []
+    for mesh_id, matrix in nodes:
+        if not gltf_meshes[mesh_id]["primitives"]:
+            continue
+        node: dict = {"mesh": mesh_id}
+        if matrix is not None:
+            node["matrix"] = matrix
+        gltf_nodes.append(node)
+
+    data = b"".join(chunks)
+    doc: dict = {
+        "asset": {"version": "2.0", "generator": "enclose.py"},
+        "scene": 0,
+        "scenes": [{"nodes": list(range(len(gltf_nodes)))}],
+        "nodes": gltf_nodes,
+        "meshes": gltf_meshes,
+        "buffers": [{"byteLength": len(data)}],
+        "bufferViews": buffer_views,
+        "accessors": accessors,
+    }
+    if materials:
+        doc["materials"] = materials
+    body = json.dumps(doc, separators=(",", ":")).encode()
+    body += b" " * (-len(body) % 4)
+    with open(path, "wb") as file:
+        file.write(b"glTF")
+        file.write(struct.pack("<II", 2, 12 + 8 + len(body) + 8 + len(data)))
+        file.write(struct.pack("<II", len(body), 0x4E4F534A))
+        file.write(body)
+        file.write(struct.pack("<II", len(data), 0x004E4942))
+        file.write(data)
+
+
+def _write_mesh(
+    shape, id: str, path: str, fine: bool, *, per_solid: bool = False
+) -> None:
+    """Write a shape as the mesh the app draws, with its curves cut into flats.
+
+    Meshes each unique OCCT TShape once in parallel, instances repeated bodies as glTF
+    nodes, and merges faces into one primitive per colour (keeping per-face triangle
+    counts in `encloseFaceTriangles` so face picking and contours stay exact).
+    """
+    linear, angular = _FLATS[bool(fine)]
+    leaves = _leaves_of(shape)
+    if not leaves:
+        _write_gltf_scene([], [], path)
+        return
+
+    nowhere = TopLoc_Location()
+    # Deduplicate by OCCT TShape so repeated fasteners are meshed and emitted once.
+    unique = TopTools_IndexedMapOfShape()
+    unlocated: list[TopoDS_Shape] = []
+    # (unique_idx, color, is_negative_loc) -> list of (leaf, loc)
+    groups: dict[
+        tuple[int, tuple[float, float, float, float] | None, bool],
+        list[tuple[TopoDS_Shape, TopLoc_Location]],
+    ] = {}
+    for leaf, color in leaves:
+        loc = leaf.Location()
+        base = leaf.Located(nowhere)
+        idx = unique.Add(base)
+        if idx > len(unlocated):
+            unlocated.append(base)
+        is_neg = (not loc.IsIdentity()) and loc.Transformation().IsNegative()
+        groups.setdefault((idx - 1, color, is_neg), []).append((leaf, loc))
+
+    # Mesh every unique unlocated TShape in one parallel OCCT pass; shapes already meshed
+    # at this deflection (e.g. a screw reused in another part) are kept as they are.
+    batch = TopoDS_Compound()
+    builder = BRep_Builder()
+    builder.MakeCompound(batch)
+    for base in unlocated:
+        builder.Add(batch, base)
+    BRepMesh_IncrementalMesh(batch, linear, False, angular, True)
+
+    meshes: list[
+        tuple[
+            np.ndarray,
+            np.ndarray,
+            np.ndarray,
+            tuple[float, float, float, float] | None,
+            list[int],
+        ]
+    ] = []
+    nodes: list[tuple[int, list[float] | None]] = []
+    # Unique shapes of the same colour merge into one primitive (unless per_solid is set,
+    # as for reference scenes whose disconnected bodies are told apart per mesh).
+    merged_by_color: dict[
+        tuple[float, float, float, float] | None,
+        tuple[list[np.ndarray], list[np.ndarray], list[np.ndarray], list[int], int],
+    ] = {}
+
+    for (base_idx, color, is_neg), items in groups.items():
+        if len(items) > 1 and not is_neg:
+            pos, nor, idx_arr, face_tris = _extract_mesh(unlocated[base_idx])
+            mesh_id = len(meshes)
+            meshes.append((pos, nor, idx_arr, color, face_tris))
+            for _, loc in items:
+                nodes.append((mesh_id, None if loc.IsIdentity() else _gltf_matrix(loc)))
+        else:
+            for leaf, _ in items:
+                pos, nor, idx_arr, face_tris = _extract_mesh(leaf)
+                if len(pos) == 0 or len(idx_arr) == 0:
+                    continue
+                if per_solid:
+                    mesh_id = len(meshes)
+                    meshes.append((pos, nor, idx_arr, color, face_tris))
+                    nodes.append((mesh_id, None))
+                else:
+                    bucket = merged_by_color.get(color)
+                    if bucket is None:
+                        merged_by_color[color] = (
+                            [pos],
+                            [nor],
+                            [idx_arr],
+                            list(face_tris),
+                            len(pos),
+                        )
+                    else:
+                        ps, ns, is_, fts, offset = bucket
+                        ps.append(pos)
+                        ns.append(nor)
+                        is_.append(idx_arr + offset)
+                        fts.extend(face_tris)
+                        merged_by_color[color] = (ps, ns, is_, fts, offset + len(pos))
+
+    for color, (ps, ns, is_, fts, _) in merged_by_color.items():
+        mesh_id = len(meshes)
+        meshes.append(
+            (
+                np.concatenate(ps, axis=0),
+                np.concatenate(ns, axis=0),
+                np.concatenate(is_, axis=0),
+                color,
+                fts,
+            )
+        )
+        nodes.append((mesh_id, None))
+
+    _write_gltf_scene(meshes, nodes, path)
 
 
 def _write_triangles(shape, path: str, fine: bool) -> None:
@@ -354,11 +780,12 @@ def _wound_fine(points, faces) -> bool:
     return False
 
 
-def _write_edges(shape, path: str) -> int:
-    """A part's real edges - the boundaries between its faces, as a CAD program draws
-    them - as line segments: float32 x1 y1 z1 x2 y2 z2, in mm."""
+def _edges_of_raw(raw: TopoDS_Shape) -> np.ndarray:
+    """Real edges of one unlocated OCCT shape as float32 (N, 2, 3) endpoints in mm."""
     by_edge = TopTools_IndexedDataMapOfShapeListOfShape()
-    TopExp.MapShapesAndAncestors_s(shape.wrapped, TopAbs_EDGE, TopAbs_FACE, by_edge)
+    TopExp.MapShapesAndAncestors_s(raw, TopAbs_EDGE, TopAbs_FACE, by_edge)
+    face_map = TopTools_IndexedMapOfShape()
+    face_info: list = [None]
     flat = array.array("f")
     for i in range(1, by_edge.Extent() + 1):
         edge = _as_edge(by_edge.FindKey(i))
@@ -367,14 +794,21 @@ def _write_edges(shape, path: str) -> int:
             continue
         # the seam where a round face closes on itself: one face, which may be listed
         # twice, once for each side of the seam
-        if faces.First().IsSame(faces.Last()) and BRep_Tool.IsClosed_s(
-            edge, _as_face(faces.First())
+        first_face = faces.First()
+        last_face = faces.Last()
+        if first_face.IsSame(last_face) and BRep_Tool.IsClosed_s(
+            edge, _as_face(first_face)
         ):
             continue
-        if faces.Extent() == 2 and _same_surface(
-            _as_face(faces.First()), _as_face(faces.Last())
-        ):
-            continue
+        if faces.Extent() == 2:
+            i1 = face_map.Add(first_face)
+            if i1 >= len(face_info):
+                face_info.append(_surface_info(_as_face(first_face)))
+            i2 = face_map.Add(last_face)
+            if i2 >= len(face_info):
+                face_info.append(_surface_info(_as_face(last_face)))
+            if _same_surface_info(face_info[i1], face_info[i2]):
+                continue
         curve = BRepAdaptor_Curve(edge)
         if curve.GetType() == GeomAbs_Line:
             points = [
@@ -388,9 +822,45 @@ def _write_edges(shape, path: str) -> int:
             continue
         for a, b in zip(points, points[1:]):
             flat.extend((a.X(), a.Y(), a.Z(), b.X(), b.Y(), b.Z()))
+    if not flat:
+        return np.empty((0, 2, 3), dtype=np.float32)
+    return np.frombuffer(flat, dtype=np.float32).reshape(-1, 2, 3)
+
+
+def _write_edges(
+    shape,
+    path: str,
+    cache: tuple[TopTools_IndexedMapOfShape, list[np.ndarray]] | None = None,
+) -> int:
+    """A part's real edges - the boundaries between its faces, as a CAD program draws
+    them - as line segments: float32 x1 y1 z1 x2 y2 z2, in mm."""
+    if cache is None:
+        cache = (TopTools_IndexedMapOfShape(), [])
+    seen, cached_edges = cache
+    nowhere = TopLoc_Location()
+    chunks: list[np.ndarray] = []
+    # Deduplicate leaf bodies by TShape so repeated screws are sampled once and
+    # transformed in NumPy for every instance.
+    for leaf, _ in _leaves_of(shape):
+        loc = leaf.Location()
+        base = leaf.Located(nowhere)
+        idx = seen.Add(base)
+        if idx > len(cached_edges):
+            cached_edges.append(_edges_of_raw(base))
+        local = cached_edges[idx - 1]
+        if len(local) == 0:
+            continue
+        if loc.IsIdentity():
+            chunks.append(local)
+        else:
+            rot, trans = _trsf_affine(loc)
+            pts = local.reshape(-1, 3).astype(np.float64)
+            moved = (pts @ rot.T + trans).astype(np.float32)
+            chunks.append(moved.reshape(-1, 2, 3))
+    out = np.concatenate(chunks, axis=0) if chunks else np.empty((0, 2, 3), dtype=np.float32)
     with open(path, "wb") as file:
-        flat.tofile(file)
-    return len(flat) // 6
+        file.write(np.ascontiguousarray(out, dtype=np.float32).tobytes())
+    return len(out)
 
 
 @dataclass
@@ -1011,6 +1481,10 @@ class Model:
         # how many there are to write, then each as it is done: the app shows how far
         # along a model is from these lines
         print(f"{len(self._parts)} part{'' if len(self._parts) == 1 else 's'}")
+        edge_cache: tuple[TopTools_IndexedMapOfShape, list[np.ndarray]] = (
+            TopTools_IndexedMapOfShape(),
+            [],
+        )
         for entry in self._parts:
             started = time.time()
             id, shape = entry["id"], self._shapes[entry["id"]]
@@ -1021,7 +1495,7 @@ class Model:
                 entry.update(file=f"{id}.glb")
             else:
                 _write_mesh(shape, id, os.path.join(self.out, f"{id}.glb"), self.fine)
-                _write_edges(shape, os.path.join(self.out, f"{id}.edges.bin"))
+                _write_edges(shape, os.path.join(self.out, f"{id}.edges.bin"), edge_cache)
                 entry.update(file=f"{id}.glb", edges=f"{id}.edges.bin")
             if self.downloads and not entry.get("mesh"):
                 step = os.path.join(self.out, "step", f"{id}.step")
@@ -1235,7 +1709,7 @@ class Reference:
                 if thing.figure:
                     part["figure"] = True
             else:
-                _write_mesh(thing, id, to, self.fine)
+                _write_mesh(thing, id, to, self.fine, per_solid=True)
             parts.append(part)
         against = [int(v) for v in self.against]
         manifest = {

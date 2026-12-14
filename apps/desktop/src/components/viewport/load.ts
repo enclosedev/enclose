@@ -176,15 +176,35 @@ function join(
     )
     const geometry = part.mesh ? creased(flat) : flat
     const triangles = (geometry.index?.count ?? 0) / 3
-    for (let i = 0; i < triangles; i++) bucket.faceOf.push(faces)
+    // Newer enclose.py exports merge CAD faces into one primitive and store how many
+    // triangles belong to each face in primitive.extras (geometry.userData in Three.js).
+    const rawCounts =
+      mesh.geometry.userData?.encloseFaceTriangles ??
+      mesh.userData?.encloseFaceTriangles
+    const counts =
+      !part.mesh && Array.isArray(rawCounts) ? (rawCounts as number[]) : null
+    let counted = 0
+    if (counts) for (let f = 0; f < counts.length; f++) counted += counts[f]
+    if (counts && counted === triangles) {
+      for (let f = 0; f < counts.length; f++) {
+        const n = counts[f]
+        for (let i = 0; i < n; i++) bucket.faceOf.push(faces)
+        faces++
+      }
+    } else {
+      for (let i = 0; i < triangles; i++) bucket.faceOf.push(faces)
+      faces++
+    }
     bucket.faces.push(geometry)
-    faces++
   })
 
   const skins: Skin[] = []
   for (const bucket of buckets.values()) {
-    const geometry = mergeGeometries(bucket.faces, false)
-    for (const face of bucket.faces) face.dispose()
+    const geometry =
+      bucket.faces.length === 1
+        ? bucket.faces[0]
+        : mergeGeometries(bucket.faces, false)
+    if (bucket.faces.length > 1) for (const face of bucket.faces) face.dispose()
     if (!geometry)
       throw new Error(`The faces of "${part.label}" could not be joined.`)
     // indirect: leave the triangle order alone, since faceOf is indexed by it

@@ -88,7 +88,6 @@ Needs build123d (pip install build123d).
 
 from __future__ import annotations
 
-import copy
 import math
 
 from build123d import Compound, Solid
@@ -655,7 +654,10 @@ class Screw:
         key = (self.thread, self.length, self.head)
         if key not in Screw._made:
             Screw._made[key] = self._build()
-        return copy.copy(Screw._made[key])
+        # Wrap the cached OCCT shape directly: moving the wrapper gives it a location of
+        # its own while sharing the underlying TShape, avoiding a B-Rep deep copy and
+        # letting the exporter mesh and instance identical screws once.
+        return Solid(Screw._made[key].wrapped)
 
     def _build(self):
         d, pitch, k = self.diameter, self.pitch, self.head_height
@@ -819,7 +821,7 @@ class Nut:
             # the surface of the thread between them
             thread, under, over = _tube(d / 2, d / 2 - 0.54 * pitch, pitch, 0, m)
             Nut._made[self.thread] = _sewn(blank, {0: [under], m: [over]}, thread)
-        return copy.copy(Nut._made[self.thread])
+        return Solid(Nut._made[self.thread].wrapped)
 
     def pocket(self, depth: float | None = None, *, slack: float = 0.2):
         """What to cut out of a part for the nut to sit in and not turn, placed as the
@@ -832,6 +834,8 @@ class Washer:
     """A plain washer (ISO 7089) for a thread: Washer("M3"). It lies on Z with its
     underside at the origin. `inner` and `outer` are how far across its hole and the
     whole of it are, and `thickness` how thick."""
+
+    _made: dict[str, object] = {}
 
     def __init__(self, size):
         self.thread = _thread(size)
@@ -846,8 +850,10 @@ class Washer:
     @property
     def shape(self):
         """The washer, as a build123d solid."""
-        a, b, h = self.inner / 2, self.outer / 2, self.thickness
-        return _whole(_turned((a, 0), (a, h), (b, h), (b, 0)))
+        if self.thread not in Washer._made:
+            a, b, h = self.inner / 2, self.outer / 2, self.thickness
+            Washer._made[self.thread] = _whole(_turned((a, 0), (a, h), (b, h), (b, 0)))
+        return Solid(Washer._made[self.thread].wrapped)
 
 
 def _amiss(thing, shape) -> str:
