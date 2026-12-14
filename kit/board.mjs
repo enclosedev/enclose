@@ -171,18 +171,74 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
   })
 
 /**
+ * Resolve the cached `tsci` CLI script from `.tscircuit.json` when available, so repeat
+ * invocations run directly under Node instead of paying `npx` startup overhead each time.
+ */
+let cachedCli
+function tsciCli() {
+  if (cachedCli !== undefined) return cachedCli
+  const kept = path.join(work, ".tscircuit.json")
+  try {
+    const was = JSON.parse(fs.readFileSync(kept, "utf8"))
+    if (was.version === TSCIRCUIT && was.cli && fs.existsSync(was.cli)) {
+      cachedCli = was.cli
+      return cachedCli
+    }
+    if (was.version === TSCIRCUIT && was.entry && fs.existsSync(was.entry)) {
+      const cli = findCliNear(was.entry)
+      if (cli) {
+        cachedCli = cli
+        return cachedCli
+      }
+    }
+  } catch {
+    // not cached yet
+  }
+  return null
+}
+
+function findCliNear(entry) {
+  const parts = entry.split(path.sep)
+  const at = parts.lastIndexOf("node_modules")
+  if (at < 0) return null
+  const modules = parts.slice(0, at + 1).join(path.sep)
+  for (const pkgName of ["tscircuit", "@tscircuit/cli"]) {
+    const pkgDir = path.join(modules, ...pkgName.split("/"))
+    try {
+      const pkg = JSON.parse(
+        fs.readFileSync(path.join(pkgDir, "package.json"), "utf8")
+      )
+      const bin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin?.tsci
+      if (!bin) continue
+      const full = path.resolve(pkgDir, bin)
+      if (fs.existsSync(full)) return full
+    } catch {
+      // try next package
+    }
+  }
+  return null
+}
+
+/**
  * Run tscircuit's command line in the work folder: what it prints goes on to whoever
  * ran this, line by line, and to `each`; or only to `each`, `quiet`. Resolves to how it
  * ended.
  */
 function tsci(args, each = () => {}, quiet = false) {
   return new Promise((resolve) => {
-    const child = spawn("npx", ["--yes", "-p", TSCIRCUIT, "tsci", ...args], {
-      cwd: work,
-      stdio: ["ignore", "pipe", "pipe"],
-      env: TSCI_ENV,
-      shell: process.platform === "win32",
-    })
+    const cli = tsciCli()
+    const child = cli
+      ? spawn(process.execPath, [cli, ...args], {
+          cwd: work,
+          stdio: ["ignore", "pipe", "pipe"],
+          env: TSCI_ENV,
+        })
+      : spawn("npx", ["--yes", "-p", TSCIRCUIT, "tsci", ...args], {
+          cwd: work,
+          stdio: ["ignore", "pipe", "pipe"],
+          env: TSCI_ENV,
+          shell: process.platform === "win32",
+        })
     for (const [stream, to] of [
       [child.stdout, process.stdout],
       [child.stderr, process.stderr],
@@ -293,7 +349,9 @@ for (const bin of (process.env.PATH ?? "").split(p.delimiter)) {
       shell: process.platform === "win32",
     }).trim()
     if (!entry || !fs.existsSync(entry)) return null
-    fs.writeFileSync(kept, JSON.stringify({ version: TSCIRCUIT, entry }))
+    const cli = findCliNear(entry)
+    if (cli) cachedCli = cli
+    fs.writeFileSync(kept, JSON.stringify({ version: TSCIRCUIT, entry, cli }))
     return entry
   } catch {
     return null
@@ -422,7 +480,6 @@ try {
     [
       "build",
       path.basename(file),
-      "--glbs",
       "--step",
       "--pcb-png",
       "--schematic-png",
@@ -457,23 +514,27 @@ async function keep() {
   tell({ stage: "finishing", task: "gerbers" }, true)
   unstroked(circuit)
 
-  // the files to have it made from, which the build does not write by itself
-  const gerbers = await tsci([
-    "export",
-    circuit,
-    "-f",
-    "gerbers",
-    "-o",
-    path.join(out, "gerbers.zip"),
+  const board = JSON.parse(fs.readFileSync(circuit, "utf8"))
+  const glbPath = path.join(out, "3d.glb")
+  // Export Gerbers, render the sharp 3D GLB, and fetch unmerged STEP models concurrently.
+  const [gerbers, builtSharp] = await Promise.all([
+    tsci([
+      "export",
+      circuit,
+      "-f",
+      "gerbers",
+      "-o",
+      path.join(out, "gerbers.zip"),
+    ]),
+    sharper(board, glbPath),
+    parts(board),
   ])
+  if (!builtSharp && !fs.existsSync(glbPath)) {
+    await tsci(["export", circuit, "-f", "glb", "-o", glbPath])
+  }
   if (gerbers.status !== 0)
     console.error("\nThe Gerbers could not be written; the rest of the board was.")
 
-  const board = JSON.parse(fs.readFileSync(circuit, "utf8"))
-  tell({ task: "model" }, true)
-  await sharper(board, path.join(out, "3d.glb"))
-  tell({ task: "parts" }, true)
-  await parts(board)
   tell({ task: "gerbers" }, true)
   if (gerbers.status === 0) await mend(board, path.join(out, "gerbers.zip"))
 
@@ -589,16 +650,35 @@ async function mend(board, zip) {
  */
 async function checked() {
   try {
-    const checks = await checkBoard(folder, name)
+    const circuitJson = path.join(work, "dist", name, "circuit.json")
+    const runCheck = async (check) => {
+      // Pass the already-built circuit.json for shorts/placement so tsci skips
+      // recompiling and re-autorouting the .circuit.tsx file; fall back to the
+      // source file if a check requires it.
+      const target =
+        check === "netlist" ? path.basename(file) : circuitJson
+      let lines = []
+      let ran = await tsci(["check", check, target], (line) => lines.push(line), true)
+      if (ran.status !== 0 && target !== path.basename(file)) {
+        const joined = lines.join("\n")
+        if (/not supported|cannot|invalid|syntax|expected.*\.tsx|no circuit/i.test(joined)) {
+          lines = []
+          ran = await tsci(
+            ["check", check, path.basename(file)],
+            (line) => lines.push(line),
+            true
+          )
+        }
+      }
+      return { check, ran, lines }
+    }
+    const [checks, results] = await Promise.all([
+      checkBoard(folder, name),
+      Promise.all(["shorts", "netlist", "placement"].map(runCheck)),
+    ])
     const own = []
     let passed = true
-    for (const check of ["shorts", "netlist", "placement"]) {
-      const lines = []
-      const ran = await tsci(
-        ["check", check, path.basename(file)],
-        (line) => lines.push(line),
-        true
-      )
+    for (const { check, ran, lines } of results) {
       const said = lines.map((line) => line.trim()).filter(Boolean)
       if (ran.status === 0) {
         if (check === "shorts")
@@ -715,10 +795,12 @@ async function sharper(board, glb) {
       boardTextureResolution: resolution,
     })
     writeWhole(glb, (to) => fs.writeFileSync(to, Buffer.from(made)))
+    return true
   } catch (error) {
     console.error(
       `The board in 3D is as tscircuit made it: it could not be drawn sharper (${error.message}).`
     )
+    return false
   }
 }
 
@@ -742,26 +824,40 @@ async function parts(circuit) {
   const listed = path.join(built, `${name}.parts.json`)
   const models = path.join(built, `${name}.parts`)
   fs.rmSync(models, { recursive: true, force: true })
-  const kept = []
-  for (const one of circuit) {
-    if (one.type !== "cad_component" || !one.model_step_url) continue
-    if (!unmerged.has(one.model_step_url)) continue
-    const called = names.get(one.source_component_id) ?? one.cad_component_id
-    const cached = path.join(
-      fetched,
-      `${createHash("sha1").update(one.model_step_url).digest("hex").slice(0, 16)}.step`
-    )
-    try {
-      if (!fs.existsSync(cached)) {
-        const response = await fetch(one.model_step_url)
-        if (!response.ok) throw new Error(`HTTP ${response.status}`)
-        const model = Buffer.from(await response.arrayBuffer())
-        writeWhole(cached, (to) => fs.writeFileSync(to, model))
+  const todo = circuit.filter(
+    (one) =>
+      one.type === "cad_component" &&
+      one.model_step_url &&
+      unmerged.has(one.model_step_url)
+  )
+  // Fetch missing STEP models concurrently while preserving component order.
+  const fetchedItems = await Promise.all(
+    todo.map(async (one) => {
+      const called = names.get(one.source_component_id) ?? one.cad_component_id
+      const cached = path.join(
+        fetched,
+        `${createHash("sha1").update(one.model_step_url).digest("hex").slice(0, 16)}.step`
+      )
+      try {
+        if (!fs.existsSync(cached)) {
+          const response = await fetch(one.model_step_url)
+          if (!response.ok) throw new Error(`HTTP ${response.status}`)
+          const model = Buffer.from(await response.arrayBuffer())
+          writeWhole(cached, (to) => fs.writeFileSync(to, model))
+        }
+        return { one, called, cached }
+      } catch (error) {
+        console.error(
+          `The 3D model of ${called} could not be fetched: ${error.message}`
+        )
+        return null
       }
-    } catch (error) {
-      console.error(`The 3D model of ${called} could not be fetched: ${error.message}`)
-      continue
-    }
+    })
+  )
+  const kept = []
+  for (const item of fetchedItems) {
+    if (!item) continue
+    const { one, called, cached } = item
     fs.mkdirSync(models, { recursive: true })
     const model = `${called.replace(/[^A-Za-z0-9_-]+/g, "_")}.step`
     fs.copyFileSync(cached, path.join(models, model))

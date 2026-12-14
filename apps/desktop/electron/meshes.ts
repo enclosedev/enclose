@@ -123,15 +123,32 @@ export function trianglesOf(
       : IDENTITY
   const into = times(home, TO_MODEL)
 
-  const read = (index: number, each: number) => {
+  const read = (index: number, each: number): ArrayLike<number> => {
     const accessor = doc.accessors?.[index]
     if (!accessor || accessor.bufferView === undefined) return []
     const view = doc.bufferViews![accessor.bufferView]
     const size = { 5121: 1, 5123: 2, 5125: 4, 5126: 4 }[accessor.componentType]
     if (!size) throw new Error("a glTF file in a form that is not read here")
-    const stride = view.byteStride || size * each
+    const packed = size * each
+    const stride = view.byteStride || packed
     const start = (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0)
-    const out = new Array<number>(accessor.count * each)
+    const total = accessor.count * each
+    const byteStart = bin.byteOffset + start
+    // Fast path: zero-copy typed array view for tightly packed, aligned binary chunks.
+    if (stride === packed && byteStart % size === 0) {
+      if (accessor.componentType === 5126)
+        return new Float32Array(bin.buffer, byteStart, total)
+      if (accessor.componentType === 5125)
+        return new Uint32Array(bin.buffer, byteStart, total)
+      if (accessor.componentType === 5123)
+        return new Uint16Array(bin.buffer, byteStart, total)
+      if (accessor.componentType === 5121)
+        return new Uint8Array(bin.buffer, byteStart, total)
+    }
+    const out =
+      accessor.componentType === 5126
+        ? new Float32Array(total)
+        : new Uint32Array(total)
     for (let i = 0; i < accessor.count; i++)
       for (let k = 0; k < each; k++) {
         const offset = start + i * stride + k * size
@@ -147,11 +164,24 @@ export function trianglesOf(
     return out
   }
 
-  const found: number[] = []
+  const chunks: Float32Array[] = []
+  let totalFloats = 0
   const visit = (index: number, above: Matrix) => {
     const node = doc.nodes?.[index]
     if (!node) return
     const place = times(above, placeOf(node))
+    const m0 = place[0],
+      m1 = place[1],
+      m2 = place[2],
+      m4 = place[4],
+      m5 = place[5],
+      m6 = place[6],
+      m8 = place[8],
+      m9 = place[9],
+      m10 = place[10],
+      m12 = place[12],
+      m13 = place[13],
+      m14 = place[14]
     for (const primitive of doc.meshes?.[node.mesh ?? -1]?.primitives ?? []) {
       // triangles only: a mesh may have points or lines as well, which are no surface
       if (
@@ -160,30 +190,49 @@ export function trianglesOf(
       )
         continue
       const corners = read(primitive.attributes.POSITION, 3)
-      const order =
-        primitive.indices === undefined
-          ? Array.from({ length: corners.length / 3 }, (_, i) => i)
-          : read(primitive.indices, 1)
-      for (const i of order) {
-        const [x, y, z] = [
-          corners[i * 3],
-          corners[i * 3 + 1],
-          corners[i * 3 + 2],
-        ]
-        for (let row = 0; row < 3; row++)
-          found.push(
-            place[row] * x +
-              place[4 + row] * y +
-              place[8 + row] * z +
-              place[12 + row]
-          )
+      if (primitive.indices === undefined) {
+        const count = Math.floor(corners.length / 3)
+        const out = new Float32Array(count * 3)
+        for (let i = 0; i < count; i++) {
+          const o = i * 3
+          const x = corners[o]
+          const y = corners[o + 1]
+          const z = corners[o + 2]
+          out[o] = m0 * x + m4 * y + m8 * z + m12
+          out[o + 1] = m1 * x + m5 * y + m9 * z + m13
+          out[o + 2] = m2 * x + m6 * y + m10 * z + m14
+        }
+        chunks.push(out)
+        totalFloats += out.length
+      } else {
+        const order = read(primitive.indices, 1)
+        const out = new Float32Array(order.length * 3)
+        for (let k = 0; k < order.length; k++) {
+          const i = order[k] * 3
+          const x = corners[i]
+          const y = corners[i + 1]
+          const z = corners[i + 2]
+          const o = k * 3
+          out[o] = m0 * x + m4 * y + m8 * z + m12
+          out[o + 1] = m1 * x + m5 * y + m9 * z + m13
+          out[o + 2] = m2 * x + m6 * y + m10 * z + m14
+        }
+        chunks.push(out)
+        totalFloats += out.length
       }
     }
     for (const child of node.children ?? []) visit(child, place)
   }
   const scene = doc.scenes?.[doc.scene ?? 0]
   for (const index of scene?.nodes ?? []) visit(index, into)
-  return Float32Array.from(found)
+  if (chunks.length === 1) return chunks[0]
+  const result = new Float32Array(totalFloats)
+  let offset = 0
+  for (const chunk of chunks) {
+    result.set(chunk, offset)
+    offset += chunk.length
+  }
+  return result
 }
 
 /**
@@ -199,27 +248,39 @@ export function stlOf(parts: Meshed[]): Buffer {
   let at = 84
   for (const { triangles } of parts)
     for (let i = 0; i < triangles.length; i += 9) {
-      const [ax, ay, az, bx, by, bz, cx, cy, cz] = triangles.subarray(i, i + 9)
-      const [ux, uy, uz, vx, vy, vz] = [
-        bx - ax,
-        by - ay,
-        bz - az,
-        cx - ax,
-        cy - ay,
-        cz - az,
-      ]
-      let [nx, ny, nz] = [
-        uy * vz - uz * vy,
-        uz * vx - ux * vz,
-        ux * vy - uy * vx,
-      ]
-      const size = Math.hypot(nx, ny, nz) || 1
-      ;[nx, ny, nz] = [nx / size, ny / size, nz / size]
-      for (const value of [nx, ny, nz, ax, ay, az, bx, by, bz, cx, cy, cz]) {
-        out.writeFloatLE(value, at)
-        at += 4
-      }
-      at += 2
+      const ax = triangles[i]
+      const ay = triangles[i + 1]
+      const az = triangles[i + 2]
+      const bx = triangles[i + 3]
+      const by = triangles[i + 4]
+      const bz = triangles[i + 5]
+      const cx = triangles[i + 6]
+      const cy = triangles[i + 7]
+      const cz = triangles[i + 8]
+      const ux = bx - ax
+      const uy = by - ay
+      const uz = bz - az
+      const vx = cx - ax
+      const vy = cy - ay
+      const vz = cz - az
+      const rawNx = uy * vz - uz * vy
+      const rawNy = uz * vx - ux * vz
+      const rawNz = ux * vy - uy * vx
+      const size = Math.sqrt(rawNx * rawNx + rawNy * rawNy + rawNz * rawNz) || 1
+      const inv = 1 / size
+      out.writeFloatLE(rawNx * inv, at)
+      out.writeFloatLE(rawNy * inv, at + 4)
+      out.writeFloatLE(rawNz * inv, at + 8)
+      out.writeFloatLE(ax, at + 12)
+      out.writeFloatLE(ay, at + 16)
+      out.writeFloatLE(az, at + 20)
+      out.writeFloatLE(bx, at + 24)
+      out.writeFloatLE(by, at + 28)
+      out.writeFloatLE(bz, at + 32)
+      out.writeFloatLE(cx, at + 36)
+      out.writeFloatLE(cy, at + 40)
+      out.writeFloatLE(cz, at + 44)
+      at += 50
     }
   return out
 }

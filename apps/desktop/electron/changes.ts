@@ -147,7 +147,9 @@ export async function eachOf<T>(
 export async function filesOf(folder: string): Promise<Standing[] | null> {
   const found: Standing[] = []
   let bytes = 0
+  let over = false
   const go = async (within: string): Promise<boolean> => {
+    if (over) return false
     let entries: fs.Dirent[]
     try {
       entries = await fs.promises.readdir(path.join(folder, within), {
@@ -159,23 +161,32 @@ export async function filesOf(folder: string): Promise<Standing[] | null> {
       throw error
     }
     if (entries.some((entry) => entry.name === "pyvenv.cfg")) return true
+    const dirs: string[] = []
+    const files: string[] = []
     for (const entry of entries) {
       if (LEFT_OUT.has(entry.name)) continue
       if (within === "" && LEFT_OUT_AT_TOP.has(entry.name)) continue
       const at = path.join(within, entry.name)
-      if (entry.isDirectory()) {
-        if (!(await go(at))) return false
-      } else if (entry.isFile()) {
+      if (entry.isDirectory()) dirs.push(at)
+      else if (entry.isFile()) files.push(at)
+    }
+    await eachOf(
+      files,
+      async (at) => {
+        if (over) return
         const stat = await fs.promises
           .stat(path.join(folder, at))
           .catch(() => null)
-        if (!stat) continue
+        if (!stat || over) return
         found.push({ path: at, size: stat.size, mtimeMs: stat.mtimeMs })
         bytes += stat.size
-        if (found.length > MOST.files || bytes > MOST.bytes) return false
-      }
-    }
-    return true
+        if (found.length > MOST.files || bytes > MOST.bytes) over = true
+      },
+      16
+    )
+    if (over) return false
+    for (const dir of dirs) if (!(await go(dir))) return false
+    return !over
   }
   return (await go("")) ? found : null
 }
@@ -195,19 +206,26 @@ export async function roomTaken(folder: string): Promise<number> {
     } catch {
       return
     }
+    const dirs: string[] = []
+    const other: string[] = []
     for (const entry of entries) {
       const at = path.join(dir, entry.name)
-      if (entry.isDirectory()) {
-        await go(at)
-        continue
-      }
-      const stat = await fs.promises.lstat(at).catch(() => null)
-      if (!stat) continue
-      const id = `${stat.dev}:${stat.ino}`
-      if (seen.has(id)) continue
-      seen.add(id)
-      bytes += stat.blocks * 512
+      if (entry.isDirectory()) dirs.push(at)
+      else other.push(at)
     }
+    await eachOf(
+      other,
+      async (at) => {
+        const stat = await fs.promises.lstat(at).catch(() => null)
+        if (!stat) return
+        const id = `${stat.dev}:${stat.ino}`
+        if (seen.has(id)) return
+        seen.add(id)
+        bytes += stat.blocks * 512
+      },
+      16
+    )
+    for (const sub of dirs) await go(sub)
   }
   await go(folder)
   return bytes
@@ -526,34 +544,37 @@ export class Changes {
       const files: Touched[] = []
       /** the files the turn left as they were: what was put aside of them is no change */
       const left = new Set<string>()
-      for (const [file, was] of pending.files) {
+      const checkBefore: [string, { size: number; mtimeMs: number }][] = []
+      for (const entry of pending.files) {
+        if (same(entry[1], now.get(entry[0]))) left.add(entry[0])
+        else checkBefore.push(entry)
+      }
+      await eachOf(checkBefore, async ([file]) => {
         const is = now.get(file)
         const kept = path.join(root, "before", file)
-        if (same(was, is)) {
-          left.add(file)
-          continue
-        }
-        const before = await hashOf(kept)
-        const after = is ? await hashOf(path.join(folder, file)) : null
+        const [before, after] = await Promise.all([
+          hashOf(kept),
+          is ? hashOf(path.join(folder, file)) : Promise.resolve(null),
+        ])
         // written again, with what was in it already: a build does that to all it makes
         if (before === null || before === after) {
           left.add(file)
-          continue
+          return
         }
         if (after !== null)
           await copy(path.join(folder, file), path.join(root, "after", file))
         files.push({ path: file, before, after })
-      }
-      for (const file of standing) {
-        if (pending.files.has(file.path)) continue
+      })
+      const added = standing.filter((file) => !pending.files.has(file.path))
+      await eachOf(added, async (file) => {
         const after = await hashOf(path.join(folder, file.path))
-        if (after === null) continue
+        if (after === null) return
         await copy(
           path.join(folder, file.path),
           path.join(root, "after", file.path)
         )
         files.push({ path: file.path, before: null, after })
-      }
+      })
       // the folder as the turn left it, for the next turn's copy to be linked to: taking
       // what it can of that from what was put aside of it, which is let go of after
       await this.keepLatest(projectId, root, folder, standing, left)

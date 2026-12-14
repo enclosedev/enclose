@@ -655,25 +655,23 @@ function groupToShare(id: string) {
 
 /** The projects as backing them up has them. */
 function backed() {
-  return projects
-    .list(() => [])
-    .flatMap(({ id, name }) => {
-      const project = projects.get(id)
-      return project
-        ? [
-            {
-              id,
-              path: project.path,
-              name,
-              manifest: project.manifest,
-              build: project.build,
-              // (projects made before `made` was kept are known by a name of their own)
-              made: project.made ?? project.name !== undefined,
-              kept: project.kept === true,
-            },
-          ]
-        : []
-    })
+  return projects.ids().flatMap((id) => {
+    const project = projects.get(id)
+    return project
+      ? [
+          {
+            id,
+            path: project.path,
+            name: project.name ?? path.basename(project.path),
+            manifest: project.manifest,
+            build: project.build,
+            // (projects made before `made` was kept are known by a name of their own)
+            made: project.made ?? project.name !== undefined,
+            kept: project.kept === true,
+          },
+        ]
+      : []
+  })
 }
 
 // --- a project as each of its conversations has it ------------------------------------
@@ -3857,7 +3855,7 @@ if (!app.requestSingleInstanceLock()) {
     })
     drafts = new Drafts({
       folder: path.join(data, "drafts"),
-      ids: () => projects.list(() => []).map((project) => project.id),
+      ids: () => projects.ids(),
       project: (id) => projects.get(id),
       working: (id) => threads.working(id),
       mayBuild: (id, command) => threads.mayBuild(id, command),

@@ -226,17 +226,32 @@ export function placedParts(circuit) {
       .filter((one) => one.type === "pcb_port")
       .map((one) => [one.pcb_port_id, ports.get(one.source_port_id)])
   )
+  const shapesByPart = new Map()
+  const cadByPart = new Map()
+  for (const one of circuit) {
+    const id = one.pcb_component_id
+    if (!id) continue
+    if (
+      one.type === "pcb_plated_hole" ||
+      one.type === "pcb_hole" ||
+      one.type === "pcb_smtpad"
+    ) {
+      let list = shapesByPart.get(id)
+      if (!list) shapesByPart.set(id, (list = []))
+      list.push(one)
+    } else if (one.type === "cad_component") {
+      let list = cadByPart.get(id)
+      if (!list) cadByPart.set(id, (list = []))
+      list.push(one)
+    }
+  }
   const parts = []
   for (const placed of circuit) {
     if (placed.type !== "pcb_component" || placed.do_not_place) continue
     const source = sources.get(placed.source_component_id)
     if (!source || source.ftype === "simple_test_point") continue
-    const mine = (one) => one.pcb_component_id === placed.pcb_component_id
-    const shape = circuit.filter(
-      (one) =>
-        ["pcb_plated_hole", "pcb_hole", "pcb_smtpad"].includes(one.type) && mine(one)
-    )
-    const cad = circuit.filter((one) => one.type === "cad_component" && mine(one))
+    const shape = shapesByPart.get(placed.pcb_component_id) ?? []
+    const cad = cadByPart.get(placed.pcb_component_id) ?? []
     const bareHole =
       source.ftype === "simple_chip" &&
       !source.manufacturer_part_number?.trim() &&
@@ -578,26 +593,34 @@ export async function mendOrder(circuit, zipFile, keep = FOOTPRINTS) {
   const bomName = [...files.keys()].find((name) => /(^|\/)bom\.csv$/i.test(name))
   if (bomName) {
     const { head, rows } = table(files.get(bomName).toString("utf8"))
-    for (const row of rows) {
-      const part = parts.get(row.Designator)
-      const number = row["JLCPCB Part #"] || row["LCSC Part #"] || part?.number
-      let listed = null
-      if (number && isNumber(number))
-        listed = await catalogued(number.toUpperCase()).catch(() => null)
-      if ("Comment" in row && (!row.Comment.trim() || isNumber(row.Comment)))
-        row.Comment = part?.maker ?? listed?.maker ?? row.Value ?? row.Comment
-      if ("Footprint" in row && (!row.Footprint.trim() || isNumber(row.Footprint))) {
-        // the name of JLCPCB's own footprint of it, where EasyEDA has one: the catalogue's
-        // package is as often as not "SMD", or in Chinese
-        const footprint =
-          number && isNumber(number)
-            ? await footprintOf(number.toUpperCase(), keep).catch(() => null)
-            : null
-        row.Footprint =
-          footprint?.name ?? listed?.package ?? part?.source?.footprinter_string ?? row.Footprint
-      }
-      if ("Value" in row && isNumber(row.Value)) row.Value = row.Comment
-    }
+    await Promise.all(
+      rows.map(async (row) => {
+        const part = parts.get(row.Designator)
+        const number = row["JLCPCB Part #"] || row["LCSC Part #"] || part?.number
+        const valid = Boolean(number && isNumber(number))
+        const needFootprint =
+          "Footprint" in row &&
+          (!row.Footprint.trim() || isNumber(row.Footprint))
+        const [listed, footprint] = await Promise.all([
+          valid ? catalogued(number.toUpperCase()).catch(() => null) : null,
+          valid && needFootprint
+            ? footprintOf(number.toUpperCase(), keep).catch(() => null)
+            : null,
+        ])
+        if ("Comment" in row && (!row.Comment.trim() || isNumber(row.Comment)))
+          row.Comment = part?.maker ?? listed?.maker ?? row.Value ?? row.Comment
+        if (needFootprint) {
+          // the name of JLCPCB's own footprint of it, where EasyEDA has one: the catalogue's
+          // package is as often as not "SMD", or in Chinese
+          row.Footprint =
+            footprint?.name ??
+            listed?.package ??
+            part?.source?.footprinter_string ??
+            row.Footprint
+        }
+        if ("Value" in row && isNumber(row.Value)) row.Value = row.Comment
+      })
+    )
     files.set(bomName, Buffer.from(csvOf([head, ...rows.map((row) => head.map((name) => row[name]))])))
   }
   const placeName = [...files.keys()].find((name) => /pick_and_place\.csv$/i.test(name))
@@ -674,12 +697,18 @@ export async function checkBoard(folder, name, keep = FOOTPRINTS) {
       )
     }
     let offline = false
-    for (const [number, count] of counts) {
+    const looked = await Promise.all(
+      [...counts].map(async ([number, count]) => {
+        try {
+          return { number, count, listed: await catalogued(number), error: null }
+        } catch (error) {
+          return { number, count, listed: null, error }
+        }
+      })
+    )
+    for (const { number, count, listed, error } of looked) {
       const who = list(parts.filter((part) => part.number === number).map((part) => part.name))
-      let listed
-      try {
-        listed = await catalogued(number)
-      } catch (error) {
+      if (error) {
         offline = true
         lines.push(`${who} (${number}) could not be looked up (${error.message}).`)
         continue
