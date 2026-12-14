@@ -14,7 +14,7 @@ import { MeshBVH } from "three-mesh-bvh"
 
 import type { Group, Model, Part } from "@/lib/model"
 import { clearShare, piecesOf, unstuck, waysOut } from "./apart"
-import { contoursOf, type Contours } from "./contours"
+import { contoursOf, weld, type Contours } from "./contours"
 import { sharing } from "./shared"
 import { shellOf } from "./shell"
 import { sharpOf, thingsOf } from "./things"
@@ -112,11 +112,13 @@ function plain(source: THREE.BufferGeometry, matrix: THREE.Matrix4) {
   if (source.attributes.normal)
     geometry.setAttribute("normal", float3(source.attributes.normal))
   const count = source.attributes.position.count
-  geometry.setIndex(
-    source.index
-      ? Array.from(source.index.array)
-      : Array.from({ length: count }, (_, i) => i)
-  )
+  const indices =
+    count > 65535
+      ? new Uint32Array(source.index ? source.index.count : count)
+      : new Uint16Array(source.index ? source.index.count : count)
+  if (source.index) indices.set(source.index.array)
+  else for (let i = 0; i < count; i++) indices[i] = i
+  geometry.setIndex(new THREE.BufferAttribute(indices, 1))
   geometry.applyMatrix4(matrix)
   if (!geometry.attributes.normal) geometry.computeVertexNormals()
   return geometry
@@ -131,7 +133,10 @@ function creased(geometry: THREE.BufferGeometry) {
   const out = toCreasedNormals(geometry, (CREASE * Math.PI) / 180)
   geometry.dispose()
   const count = out.attributes.position.count
-  out.setIndex(Array.from({ length: count }, (_, i) => i))
+  const indices =
+    count > 65535 ? new Uint32Array(count) : new Uint16Array(count)
+  for (let i = 0; i < count; i++) indices[i] = i
+  out.setIndex(new THREE.BufferAttribute(indices, 1))
   return out
 }
 
@@ -297,12 +302,15 @@ async function makePart(
   for (const skin of skins)
     if (skin.geometry.boundingBox) box.union(skin.geometry.boundingBox)
   const exact = edges ? new Float32Array(edges) : null
+  const welded = weld(
+    skins.map((skin) => skin.geometry.attributes.position.array)
+  )
   return {
     skins,
     faces,
     edges: exact ?? creases(skins),
-    contours: contours(skins, exact !== null),
-    solid: enclose(skins),
+    contours: contours(skins, exact !== null, welded.ids),
+    solid: enclose(skins, welded),
     box,
   }
 }
@@ -312,12 +320,16 @@ async function makePart(
  * points go when the part is drawn in a little, which is how one part is found to be
  * inside another by more than the roughness of their surfaces.
  */
-function enclose(skins: Skin[]): boolean {
+function enclose(
+  skins: Skin[],
+  welded?: { ids: Uint32Array[]; count: number }
+): boolean {
   const { closed, inward } = shellOf(
     skins.map((skin) => ({
       position: skin.geometry.attributes.position.array,
       index: skin.geometry.index!.array,
-    }))
+    })),
+    welded
   )
   skins.forEach((skin, index) =>
     skin.geometry.setAttribute(
@@ -337,21 +349,39 @@ const CREASE = 20
  * lines within it are in question. Without them, it is as far as the triangles go on
  * meeting at no more than a slight angle, since the sharper meetings are drawn as edges.
  */
-function contours(skins: Skin[], exact: boolean): Contours {
+function contours(
+  skins: Skin[],
+  exact: boolean,
+  welded?: Uint32Array[]
+): Contours {
   const slight = Math.cos((CREASE * Math.PI) / 180)
-  const runs = skins.map((skin) =>
+  const runs = skins.map((skin, index) =>
     contoursOf(
       skin.geometry.attributes.position.array,
       skin.geometry.index!.array,
       exact
         ? (triangle, other) => skin.faceOf[triangle] === skin.faceOf[other]
-        : (_, __, cos) => cos > slight
+        : (_, __, cos) => cos > slight,
+      welded?.[index]
     )
   )
-  return {
-    ends: Float32Array.from(runs.flatMap((run) => run.ends)),
-    ways: Float32Array.from(runs.flatMap((run) => run.ways)),
+  let totalEnds = 0
+  let totalWays = 0
+  for (const run of runs) {
+    totalEnds += run.ends.length
+    totalWays += run.ways.length
   }
+  const ends = new Float32Array(totalEnds)
+  const ways = new Float32Array(totalWays)
+  let eOff = 0
+  let wOff = 0
+  for (const run of runs) {
+    ends.set(run.ends, eOff)
+    eOff += run.ends.length
+    ways.set(run.ways, wOff)
+    wOff += run.ways.length
+  }
+  return { ends, ways }
 }
 
 /**
@@ -393,28 +423,46 @@ const surfaces = new WeakMap<Skin[], { centre: THREE.Vector3; area: number }>()
 
 /** Where a part's surfaces are, in its own frame, and how much of them there is. */
 function measured(part: LoadedPart): { centre: THREE.Vector3; area: number } {
-  const centre = new THREE.Vector3()
+  let cx = 0
+  let cy = 0
+  let cz = 0
   let area = 0
-  const [a, b, c] = [
-    new THREE.Vector3(),
-    new THREE.Vector3(),
-    new THREE.Vector3(),
-  ]
-  const [ab, ac] = [new THREE.Vector3(), new THREE.Vector3()]
   for (const { geometry } of part.skins) {
-    const at = geometry.attributes.position
-    const index = geometry.index
-    const corners = index ? index.count : at.count
+    const pos = geometry.attributes.position.array
+    const idx = geometry.index?.array
+    const corners = idx ? idx.length : (pos.length / 3) | 0
     for (let i = 0; i + 2 < corners; i += 3) {
-      a.fromBufferAttribute(at, index ? index.getX(i) : i)
-      b.fromBufferAttribute(at, index ? index.getX(i + 1) : i + 1)
-      c.fromBufferAttribute(at, index ? index.getX(i + 2) : i + 2)
-      const size = ab.subVectors(b, a).cross(ac.subVectors(c, a)).length() / 2
-      centre.addScaledVector(a.add(b).add(c), size / 3)
+      const a = (idx ? idx[i] : i) * 3
+      const b = (idx ? idx[i + 1] : i + 1) * 3
+      const c = (idx ? idx[i + 2] : i + 2) * 3
+      const ax = pos[a]
+      const ay = pos[a + 1]
+      const az = pos[a + 2]
+      const bx = pos[b]
+      const by = pos[b + 1]
+      const bz = pos[b + 2]
+      const cx0 = pos[c]
+      const cy0 = pos[c + 1]
+      const cz0 = pos[c + 2]
+      const ux = bx - ax
+      const uy = by - ay
+      const uz = bz - az
+      const vx = cx0 - ax
+      const vy = cy0 - ay
+      const vz = cz0 - az
+      const nx = uy * vz - uz * vy
+      const ny = uz * vx - ux * vz
+      const nz = ux * vy - uy * vx
+      const size = Math.sqrt(nx * nx + ny * ny + nz * nz) * 0.5
+      const weight = size / 3
+      cx += (ax + bx + cx0) * weight
+      cy += (ay + by + cy0) * weight
+      cz += (az + bz + cz0) * weight
       area += size
     }
   }
-  if (area > 0) centre.divideScalar(area)
+  const centre = new THREE.Vector3()
+  if (area > 0) centre.set(cx / area, cy / area, cz / area)
   else part.box.getCenter(centre)
   return { centre, area }
 }
