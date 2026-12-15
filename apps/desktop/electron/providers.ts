@@ -1,7 +1,7 @@
-// The agents the app can put a message to: Claude Code, Codex, Grok, opencode. Each is
-// its maker's command-line agent, already installed on this machine and signed in
-// there. This finds them, keeps what the user has chosen about each, and says what
-// each is started with.
+// The agents the app can put a message to: Claude Code, Codex, Antigravity CLI, Grok,
+// opencode. Each is its maker's command-line agent, installed on this machine and signed
+// in there. This finds them, installs or updates them, starts their sign-in flows, keeps
+// what the user has chosen about each, and says what each is started with.
 import { execFile } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
@@ -13,18 +13,24 @@ import {
   type ModelChoice,
   type Provider,
   type ProviderId,
+  type ProviderInstalled,
   type ProviderSettings,
+  type ProviderSignedIn,
   type ProviderStatus,
   type ProviderUpdated,
 } from "../shared/api"
 import type { SettingsStore } from "./settings"
 import {
+  installCommand,
   newer,
   newestOf,
+  runSignIn,
   runUpdate,
+  signInArgs,
   updateCommand,
   wayOf,
   type Command,
+  type SignInRun,
 } from "./updates"
 
 const run = promisify(execFile)
@@ -51,8 +57,37 @@ export type Looked = {
 const CLI: Record<ProviderId, { command: string; home: string | null }> = {
   claude: { command: "claude", home: "CLAUDE_CONFIG_DIR" },
   codex: { command: "codex", home: "CODEX_HOME" },
+  antigravity: { command: "agy", home: null },
   grok: { command: "grok", home: null },
   opencode: { command: "opencode", home: null },
+}
+
+/** Where each makers' own installer places the binary by default, for after an install. */
+const KNOWN_BINS: Record<ProviderId, (home: string) => string[]> = {
+  claude: (home) => [path.join(home, ".local", "bin")],
+  codex: (home) => [
+    path.join(home, ".local", "bin"),
+    path.join(home, ".codex", "bin"),
+  ],
+  antigravity: (home) => [
+    path.join(home, ".local", "bin"),
+    path.join(home, "AppData", "Local", "agy", "bin"),
+  ],
+  grok: (home) => [path.join(home, ".grok", "bin")],
+  opencode: (home) => [
+    path.join(home, ".opencode", "bin"),
+    path.join(home, ".local", "bin"),
+  ],
+}
+
+/** The last non-empty line of a command's output, trimmed for a one-line error note. */
+function lastLine(output: string): string | undefined {
+  const line = output
+    .split(/\r?\n/)
+    .map((one) => one.trim())
+    .filter(Boolean)
+    .at(-1)
+  return line ? line.slice(0, 200) : undefined
 }
 
 // What a Claude Code session sets for the processes it starts. If this app is launched
@@ -253,11 +288,19 @@ export type ProvidersDeps = {
   look: Record<ProviderId, (launch: Launch) => Promise<Looked>>
   /** something of what is known of them changed: the window is to hear of it */
   onChange: () => void
+  /** bring the app forward once a browser sign-in finishes */
+  focus?: () => void
   /** how newer versions are found and put in: as they are, unless something stands in */
   updates?: { newest: typeof newestOf; run: typeof runUpdate }
+  /** how an agent is installed: as it is, unless something stands in */
+  installs?: { command: typeof installCommand; run: typeof runUpdate }
+  /** how an agent signs in: as it is, unless something stands in */
+  signIns?: { args: typeof signInArgs; run: typeof runSignIn }
 }
 
 const UPDATES = { newest: newestOf, run: runUpdate }
+const INSTALLS = { command: installCommand, run: runUpdate }
+const SIGN_INS = { args: signInArgs, run: runSignIn }
 
 export class Providers {
   private readonly deps: ProvidersDeps
@@ -271,6 +314,13 @@ export class Providers {
   private newest = new Map<ProviderId, { version: string; command: Command }>()
   /** the ones being updated now */
   private updating = new Set<ProviderId>()
+  /** the ones being installed now */
+  private installing = new Set<ProviderId>()
+  /** the ones with a browser sign-in under way */
+  private signingIn = new Map<
+    ProviderId,
+    { url: string | null; cancel: () => void; done: Promise<ProviderSignedIn> }
+  >()
   /**
    * Each has been looked for once: what is installed is known, and the PATH a terminal
    * would have has been taken up if it was needed to find them.
@@ -450,20 +500,155 @@ export class Providers {
     }
   }
 
+  /**
+   * Install one that is not on the machine using its makers' installer, switch it on
+   * once found, and look at who is signed in and what models it offers.
+   */
+  async install(id: ProviderId): Promise<ProviderInstalled> {
+    const existing = this.statuses.get(id)
+    if (existing?.path)
+      return { outcome: "installed", version: existing.version }
+    const installs = this.deps.installs ?? INSTALLS
+    const command = installs.command(id)
+    if (!command || this.installing.has(id))
+      return { outcome: "failed", version: null }
+    this.installing.add(id)
+    this.deps.onChange()
+    const done = await installs.run(command, cleanEnv())
+    this.installing.delete(id)
+    if (!done.ok) {
+      console.error(`[${id}] ${command.said}\n${done.output}`)
+      this.deps.onChange()
+      return {
+        outcome: "failed",
+        version: null,
+        detail: lastLine(done.output),
+      }
+    }
+    adopted = null
+    await this.next(id, async () => {
+      await this.find(id)
+      // If the installer put the binary in its default folder without updating the
+      // shell profile we asked, adopt that folder so it is found right away.
+      if (!this.statuses.get(id)?.path) {
+        const names =
+          process.platform === "win32"
+            ? [`${CLI[id].command}.exe`, `${CLI[id].command}.cmd`]
+            : [CLI[id].command]
+        const dir = KNOWN_BINS[id](os.homedir()).find((folder) =>
+          names.some((name) => executable(path.join(folder, name)))
+        )
+        if (dir) {
+          process.env.PATH = [dir, process.env.PATH]
+            .filter(Boolean)
+            .join(path.delimiter)
+          await this.find(id)
+        }
+      }
+      if (this.statuses.get(id)?.path && !this.deps.settings.provider(id).enabled)
+        this.deps.settings.setProvider(id, { enabled: true })
+      await this.ask(id)
+      await this.lookNewer(id, true)
+    })
+    const now = this.statuses.get(id)
+    return {
+      outcome: now?.path ? "installed" : "missing",
+      version: now?.version ?? null,
+    }
+  }
+
+  /**
+   * Start signing in to an installed agent in the browser, wait until it finishes or is
+   * cancelled, then look at it again and bring the app forward if it is signed in.
+   */
+  signIn(id: ProviderId): Promise<ProviderSignedIn> {
+    const active = this.signingIn.get(id)
+    if (active) return active.done
+    const status = this.statuses.get(id)
+    const signIns = this.deps.signIns ?? SIGN_INS
+    const args = signIns.args(id)
+    if (!status?.path || !args)
+      return Promise.resolve({ outcome: "failed" })
+    const settings = this.deps.settings.provider(id)
+    const env = this.env(id, settings)
+    const entry: {
+      url: string | null
+      cancel: () => void
+      done: Promise<ProviderSignedIn>
+    } = {
+      url: null,
+      cancel: () => {},
+      done: Promise.resolve({ outcome: "cancelled" }),
+    }
+    this.signingIn.set(id, entry)
+    const runHandle: SignInRun = signIns.run(status.path, args, env, (url) => {
+      if (this.signingIn.get(id) !== entry) return
+      entry.url = url
+      this.deps.onChange()
+    })
+    entry.cancel = runHandle.cancel
+    entry.done = runHandle.done.then(async (result): Promise<ProviderSignedIn> => {
+      if (this.signingIn.get(id) === entry) this.signingIn.delete(id)
+      if (result.cancelled) {
+        this.deps.onChange()
+        return { outcome: "cancelled" }
+      }
+      await this.check(id)
+      const now = this.statuses.get(id)
+      if (now?.signedIn) {
+        this.deps.focus?.()
+        return { outcome: "signed-in" }
+      }
+      if (!result.ok) console.error(`[${id}] sign-in failed\n${result.output}`)
+      return {
+        outcome: result.ok ? "signed-in" : "failed",
+        detail: result.ok ? undefined : lastLine(result.output),
+      }
+    })
+    this.deps.onChange()
+    return entry.done
+  }
+
+  /** Cancel a browser sign-in that is under way for `id`. */
+  cancelSignIn(id: ProviderId) {
+    const active = this.signingIn.get(id)
+    if (!active) return
+    active.cancel()
+  }
+
+  /** Stop any in-progress sign-in child processes (when the app quits). */
+  dispose() {
+    for (const active of this.signingIn.values()) active.cancel()
+    this.signingIn.clear()
+  }
+
   /** Each of them, as the window has it. */
   list(): Provider[] {
+    const installs = this.deps.installs ?? INSTALLS
+    const signIns = this.deps.signIns ?? SIGN_INS
     return PROVIDERS.map((id) => {
+      const settings = this.deps.settings.provider(id)
+      const status = this.statuses.get(id) ?? null
       const newest = this.newest.get(id)
+      const installCmd =
+        status !== null && !status.path && !settings.binary
+          ? installs.command(id)
+          : null
+      const activeSignIn = this.signingIn.get(id)
       return {
         id,
-        settings: this.deps.settings.provider(id),
-        status: this.statuses.get(id) ?? null,
+        settings,
+        status,
         checking: (this.waiting.get(id) ?? 0) > 0,
         models: this.models.get(id) ?? [],
         update: newest
           ? { version: newest.version, command: newest.command.said }
           : null,
         updating: this.updating.has(id),
+        install: installCmd ? { command: installCmd.said } : null,
+        installing: this.installing.has(id),
+        canSignIn: signIns.args(id) !== null,
+        signingIn: activeSignIn ? { url: activeSignIn.url } : null,
       }
     })
   }

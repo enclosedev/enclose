@@ -248,7 +248,7 @@ export function isInside(root: string, file: string): boolean {
 }
 
 /** Where an agent that speaks ACP says a call's files are, in what it was given. */
-const PATH_FIELDS = ["path", "file_path", "filePath", "target_file"]
+const PATH_FIELDS = ["path", "Path", "file_path", "filePath", "target_file"]
 
 /**
  * Whether a call to change files, as an agent that speaks ACP puts it, changes only

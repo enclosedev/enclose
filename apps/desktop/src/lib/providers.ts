@@ -5,6 +5,8 @@ import type {
   ModelChoice,
   Provider,
   ProviderId,
+  ProviderInstalled,
+  ProviderSignedIn,
   ProviderUpdated,
 } from "@shared/api"
 
@@ -48,6 +50,16 @@ export const PROVIDER_WORDS: Record<
     signIn: "codex login",
     install: "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
     docs: "https://learn.chatgpt.com/docs/codex/cli",
+  },
+  antigravity: {
+    name: "Antigravity",
+    cli: "Antigravity CLI",
+    command: "agy",
+    signIn: "agy login",
+    install: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+    docs: "https://antigravity.google/docs/getting-started?tab=cli",
+    notTheApp:
+      "Enclose runs Antigravity CLI, which is used from Terminal. The Antigravity app is not enough on its own.",
   },
   grok: {
     name: "Grok",
@@ -169,6 +181,14 @@ function using(account: string | null): string {
 export function standing(provider: Provider): Standing {
   const { name, cli, signIn, noAccount } = PROVIDER_WORDS[provider.id]
   const { status, settings } = provider
+  if (provider.installing)
+    return { tone: "wait", headline: "Installing…", detail: null }
+  if (provider.signingIn)
+    return {
+      tone: "wait",
+      headline: "Signing in…",
+      detail: "Finish signing in in your browser.",
+    }
   if (!status) return { tone: "wait", headline: "Checking…", detail: null }
   if (!status.path)
     return {
@@ -236,6 +256,20 @@ export function trouble(
 export const updatable = (provider: Provider) =>
   provider.settings.enabled && provider.update !== null
 
+/** Whether one is missing and can be installed directly from Enclose. */
+export const installable = (provider: Provider) =>
+  provider.status !== null &&
+  !provider.status.path &&
+  !provider.settings.binary &&
+  provider.install !== null
+
+/** Whether one is installed, switched on, signed out, and supports direct sign-in. */
+export const signable = (provider: Provider) =>
+  provider.settings.enabled &&
+  provider.status?.path != null &&
+  provider.status.signedIn === false &&
+  provider.canSignIn
+
 /** What came of updating one, as the app says it at the foot of the view. */
 export function updatedSaid(id: ProviderId, updated: ProviderUpdated): string {
   const { cli } = PROVIDER_WORDS[id]
@@ -244,4 +278,30 @@ export function updatedSaid(id: ProviderId, updated: ProviderUpdated): string {
   if (outcome === "failed") return `${cli} could not be updated`
   if (outcome === "broken") return `${cli} was updated, and is not responding`
   return version ? `${cli} is still ${version}` : `${cli} was not updated`
+}
+
+/** What came of installing one, as the app says it at the foot of the view. */
+export function installedSaid(
+  id: ProviderId,
+  installed: ProviderInstalled
+): string {
+  const { cli } = PROVIDER_WORDS[id]
+  if (installed.outcome === "installed")
+    return installed.version
+      ? `${cli} ${installed.version} is installed`
+      : `${cli} is installed`
+  if (installed.outcome === "missing")
+    return `${cli} installed, but could not be found on PATH`
+  return `${cli} could not be installed`
+}
+
+/** What came of signing in to one, as the app says it at the foot of the view. */
+export function signedInSaid(
+  id: ProviderId,
+  signedIn: ProviderSignedIn
+): string | null {
+  const { cli } = PROVIDER_WORDS[id]
+  if (signedIn.outcome === "signed-in") return `Signed in to ${cli}`
+  if (signedIn.outcome === "cancelled") return null
+  return `Could not sign in to ${cli}`
 }

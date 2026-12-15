@@ -255,6 +255,9 @@ const api: CadApi = {
       ipcRenderer.invoke(CHANNEL.providersChange, id, patch),
     check: () => ipcRenderer.invoke(CHANNEL.providersCheck),
     update: (id) => ipcRenderer.invoke(CHANNEL.providersUpdate, id),
+    install: (id) => ipcRenderer.invoke(CHANNEL.providersInstall, id),
+    signIn: (id) => ipcRenderer.invoke(CHANNEL.providersSignIn, id),
+    cancelSignIn: (id) => ipcRenderer.invoke(CHANNEL.providersCancelSignIn, id),
     onChange: (listener) => on(CHANNEL.providersChanged, listener),
   },
   claude: {

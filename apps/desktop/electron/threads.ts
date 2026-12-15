@@ -1,5 +1,5 @@
 // The conversations about each project, each with one of the agents: Claude Code,
-// Codex, Grok or opencode. Each message starts the user's own install of that agent in
+// Codex, Antigravity CLI, Grok or opencode. Each message starts the user's own install of that agent in
 // the project folder, resuming the conversation it belongs to, and turns what it
 // reports into the items the window shows. A project can have had any number of
 // conversations, and all of them are kept; only one of them is carried on at a time.
@@ -71,6 +71,7 @@ import {
   settingSources,
   takenIn,
 } from "./claude"
+import { runAntigravity } from "./antigravity"
 import { runCodex } from "./codex"
 import { GIST_FROM, gistOf, plain } from "./gist"
 import { runGrok } from "./grok"
@@ -494,6 +495,7 @@ const UP_FRONT = { alwaysLoad: true }
 const AGENTS: Record<ProviderId, string> = {
   claude: "Claude Code",
   codex: "Codex",
+  antigravity: "Antigravity CLI",
   grok: "Grok",
   opencode: "opencode",
 }
@@ -509,6 +511,7 @@ const AGENTS: Record<ProviderId, string> = {
 const TAKES_PICTURES: Record<ProviderId, boolean> = {
   claude: true,
   codex: true,
+  antigravity: true,
   grok: false,
   opencode: false,
 }
@@ -521,6 +524,7 @@ const TAKES_PICTURES: Record<ProviderId, boolean> = {
 const TOLD_IN_MESSAGE: Record<ProviderId, boolean> = {
   claude: false,
   codex: false,
+  antigravity: false,
   grok: false,
   opencode: true,
 }
@@ -3324,15 +3328,17 @@ export class Threads {
       if (provider === "claude")
         await this.claude(turn, projectId, project.path, run, finished)
       else {
-        // Codex, Grok and opencode are not handed the tools: they are told where
-        // they answer
+        // Codex, Antigravity CLI, Grok and opencode are not handed the tools: they are
+        // told where they answer
         serving = await this.deps.tools.serve(tools)
         const served = { ...turn, served: serving.urls }
         await (provider === "codex"
           ? runCodex(served)
-          : provider === "grok"
-            ? runGrok(served)
-            : runOpencode(served))
+          : provider === "antigravity"
+            ? runAntigravity(served)
+            : provider === "grok"
+              ? runGrok(served)
+              : runOpencode(served))
       }
     } catch (error) {
       if (abort.signal.aborted) {
@@ -3637,9 +3643,11 @@ export class Threads {
         const served = { ...turn, served: serving.urls }
         await (provider === "codex"
           ? runCodex(served)
-          : provider === "grok"
-            ? runGrok(served)
-            : runOpencode(served))
+          : provider === "antigravity"
+            ? runAntigravity(served)
+            : provider === "grok"
+              ? runGrok(served)
+              : runOpencode(served))
       }
     } catch (error) {
       if (!job.abort.signal.aborted) {

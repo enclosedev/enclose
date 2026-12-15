@@ -4,10 +4,13 @@ Enclose is for macOS, 13 (Ventura) or newer, and for Linux (x86_64 and aarch64).
 
 ## What it needs
 
-- An agent it can put your messages to, installed and signed in:
+- An agent it can put your messages to, installed and signed in (or installed and signed
+  in right from Settings → Providers):
   [Claude Code](https://code.claude.com/docs/en/overview) (the Claude app is not
   enough on its own: Claude Code is what is run, from Terminal),
-  [Codex](https://learn.chatgpt.com/docs/codex/cli), [Grok](https://x.ai/cli) or
+  [Codex](https://learn.chatgpt.com/docs/codex/cli),
+  [Antigravity CLI](https://antigravity.google/docs/getting-started?tab=cli) (the
+  Antigravity desktop app is not enough on its own), [Grok](https://x.ai/cli) or
   [opencode](https://opencode.ai/docs). Enclose has no login of its own: the
   conversation is with the agent on your machine. Claude is switched on to begin with,
   and another is switched on in the [settings](settings.md) (Providers): see

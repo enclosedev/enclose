@@ -306,13 +306,18 @@ export type AcpAgent<Hello = AcpHello> = {
   name: string
   command(launch: Launch, access?: Access): string[]
   env?(launch: Launch, access: Access): Record<string, string | undefined>
-  auth(launch: Launch, hello: Hello): { methodId: string; signedOut?: string }
+  auth(
+    launch: Launch,
+    hello: Hello
+  ): { methodId: string; signedOut?: string } | null
   look(peer: Peer, launch: Launch, hello: Hello): Promise<Looked>
   session?: {
     /** what a session is begun with, beyond its folder and the app's own tools */
     meta?(turn: Turn, access: Access): Record<string, unknown>
-    /** what the agent is told of the model, where the user chose one */
-    settings?(turn: Turn): { configId: string; value: string }[]
+    /** what the agent is told of the model, effort or mode */
+    settings?(turn: Turn, access: Access): { configId: string; value: string }[]
+    /** what to say if starting a session fails for want of a sign-in */
+    signedOut?: string
   }
   prompt(
     turn: Turn,
@@ -460,15 +465,16 @@ export async function runTurn<Hello>(
       died,
     ])
     const auth = agent.auth(launch, hello)
-    await Promise.race([
-      peer.request("authenticate", { methodId: auth.methodId }),
-      halt,
-      died,
-    ]).catch((error: unknown) => {
-      if (turn.signal.aborted) throw error
-      // some agents answer without an account, and say nothing of it either way
-      if (auth.signedOut) throw new Error(auth.signedOut)
-    })
+    if (auth)
+      await Promise.race([
+        peer.request("authenticate", { methodId: auth.methodId }),
+        halt,
+        died,
+      ]).catch((error: unknown) => {
+        if (turn.signal.aborted) throw error
+        // some agents answer without an account, and say nothing of it either way
+        if (auth.signedOut) throw new Error(auth.signedOut)
+      })
 
     const where = {
       cwd: turn.cwd,
@@ -531,10 +537,23 @@ export async function runTurn<Hello>(
           `${agent.name} could not find its record of this conversation, so it carries on without what was said before.`
         )
     }
-    if (!resumed) state.sessionId = await Promise.race([begin(), halt, died])
+    if (!resumed)
+      state.sessionId = await Promise.race([begin(), halt, died]).catch(
+        (error: unknown) => {
+          if (turn.signal.aborted) throw error
+          if (
+            agent.session?.signedOut &&
+            error instanceof RpcError &&
+            (error.code === -32000 ||
+              /auth|sign.?in|log.?in/i.test(error.message))
+          )
+            throw new Error(agent.session.signedOut)
+          throw error
+        }
+      )
     turn.session(state.sessionId)
 
-    for (const setting of agent.session?.settings?.(turn) ?? [])
+    for (const setting of agent.session?.settings?.(turn, access) ?? [])
       await Promise.race([
         peer.request("session/set_config_option", {
           sessionId: state.sessionId,

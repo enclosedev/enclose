@@ -12,7 +12,14 @@ import { finishedNow, follows, stackOf, type Stack } from "@/lib/conversations"
 import { asideFor, carried } from "@/lib/versions"
 import { cutsOf, readCuts } from "@/lib/cuts"
 import { mannerOf, savedAccess } from "@/lib/manner"
-import { answering, offeredModels, updatedSaid, usable } from "@/lib/providers"
+import {
+  answering,
+  installedSaid,
+  offeredModels,
+  signedInSaid,
+  updatedSaid,
+  usable,
+} from "@/lib/providers"
 import { callingOn, notCalledOn } from "@/lib/mentions"
 import { connectInspiration } from "@/lib/inspiration"
 import { fitted } from "@/lib/pictures"
@@ -750,6 +757,8 @@ type State = {
   figure: boolean
   /** whether the settings are over the window */
   settingsOpen: boolean
+  /** the section to open Settings to, when opened for a particular reason */
+  settingsSection: string | null
   /**
    * How much of what is over the view has been put away, a step at a time (Cmd+.): the
    * cards of the other projects, with the button that adds one, so that the open
@@ -1071,7 +1080,7 @@ type State = {
    */
   pickScene(sceneId: string): void
   setFigure(shown: boolean): void
-  setSettingsOpen(open: boolean): void
+  setSettingsOpen(open: boolean, section?: string): void
   /** open a group's Share dialog, or close it (null) */
   setSharing(group: string | null): void
   /** Cmd+.: put away one more step of what is over the view, and after all of it, none. */
@@ -1460,6 +1469,7 @@ export const useStore = create<State>()((set, get) => ({
   sceneOf: savedScenes(),
   figure: saved(FIGURE_KEY) === "shown",
   settingsOpen: false,
+  settingsSection: null,
   cleared: null,
   update: { state: "none" },
   // (not said to be new before the app has said so: the label would come and go)
@@ -2300,8 +2310,11 @@ export const useStore = create<State>()((set, get) => ({
   setSharing(sharing) {
     set({ sharing })
   },
-  setSettingsOpen(settingsOpen) {
-    set({ settingsOpen })
+  setSettingsOpen(settingsOpen, section) {
+    set({
+      settingsOpen,
+      settingsSection: settingsOpen ? (section ?? null) : null,
+    })
   },
 
   clearView() {
@@ -2758,6 +2771,30 @@ export async function checkProviders() {
 export async function updateProvider(id: ProviderId) {
   const updated = await window.cad.providers.update(id)
   useStore.getState().say(updatedSaid(id, updated))
+}
+
+/**
+ * Install one of the agents using its makers' installer, and say what came of it.
+ */
+export async function installProvider(id: ProviderId) {
+  const installed = await window.cad.providers.install(id)
+  useStore.getState().say(installedSaid(id, installed))
+  return installed
+}
+
+/**
+ * Start signing in to one of the agents in the browser, and say what came of it.
+ */
+export async function signInProvider(id: ProviderId) {
+  const signedIn = await window.cad.providers.signIn(id)
+  const said = signedInSaid(id, signedIn)
+  if (said) useStore.getState().say(said)
+  return signedIn
+}
+
+/** Cancel a browser sign-in that is under way for one of the agents. */
+export async function cancelSignInProvider(id: ProviderId) {
+  await window.cad.providers.cancelSignIn(id)
 }
 
 /** The agents are being looked at again, for one that had not said what models it has. */

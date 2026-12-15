@@ -565,10 +565,11 @@ export type ThreadItem =
  * Whose agent answers. Each is its maker's own command-line agent, installed on this
  * machine and signed in there: the app runs it, and has no login of its own for any.
  */
-export type ProviderId = "claude" | "codex" | "grok" | "opencode"
+export type ProviderId = "claude" | "codex" | "antigravity" | "grok" | "opencode"
 export const PROVIDERS: readonly ProviderId[] = [
   "claude",
   "codex",
+  "antigravity",
   "grok",
   "opencode",
 ]
@@ -727,6 +728,19 @@ export type Provider = {
    */
   update: { version: string; command: string } | null
   updating: boolean
+  /**
+   * What the app runs to install it, where it is not installed and the app can run its
+   * makers' installer directly. Null where it is installed, or none is available here.
+   */
+  install: { command: string } | null
+  installing: boolean
+  /** Whether the app can start signing in to it directly in a browser. */
+  canSignIn: boolean
+  /**
+   * Signing in is under way: the sign-in page URL once the CLI prints it, or null while
+   * it is opening the browser. Null when no sign-in is under way.
+   */
+  signingIn: { url: string | null } | null
 }
 
 /**
@@ -737,6 +751,28 @@ export type Provider = {
 export type ProviderUpdated = {
   outcome: "updated" | "same" | "failed" | "broken"
   version: string | null
+}
+
+/**
+ * What came of installing one. installed: it is on the machine now. missing: the
+ * installer exited without error, but the command still could not be found. failed: the
+ * installer did not go through.
+ */
+export type ProviderInstalled = {
+  outcome: "installed" | "missing" | "failed"
+  version: string | null
+  /** the last line of what went wrong, where it failed */
+  detail?: string
+}
+
+/**
+ * What came of signing in to one. signed-in: an account is signed in now. cancelled:
+ * stopped by the user. failed: the sign-in did not go through or timed out.
+ */
+export type ProviderSignedIn = {
+  outcome: "signed-in" | "cancelled" | "failed"
+  /** what went wrong, where it failed */
+  detail?: string
 }
 
 export type ModelSource = {
@@ -1690,6 +1726,12 @@ export type CadApi = {
     check(): Promise<Provider[]>
     /** put in the newest version of one, the way it was installed */
     update(id: ProviderId): Promise<ProviderUpdated>
+    /** install one using its makers' installer, switch it on, and look at it again */
+    install(id: ProviderId): Promise<ProviderInstalled>
+    /** start signing in to one in the browser, and look at it again once done */
+    signIn(id: ProviderId): Promise<ProviderSignedIn>
+    /** stop a sign-in that is under way */
+    cancelSignIn(id: ProviderId): Promise<void>
     onChange(listener: (providers: Provider[]) => void): () => void
   }
   claude: {
@@ -1929,6 +1971,9 @@ export const CHANNEL = {
   providersChange: "providers:change",
   providersCheck: "providers:check",
   providersUpdate: "providers:update",
+  providersInstall: "providers:install",
+  providersSignIn: "providers:sign-in",
+  providersCancelSignIn: "providers:cancel-sign-in",
   providersChanged: "providers:changed",
   claudeCommands: "claude:commands",
   settingsGet: "settings:get",

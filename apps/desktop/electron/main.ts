@@ -120,6 +120,7 @@ import { MESH_FORMATS, meshFile, trianglesOf, type MeshFormat } from "./meshes"
 import { followRename, listCommands, lookAtClaude } from "./claude"
 import { lookAtCodex } from "./codex"
 import { readTools } from "./custom-tools"
+import { lookAtAntigravity } from "./antigravity"
 import { lookAtGrok } from "./grok"
 import { lookAtOpencode } from "./opencode"
 import {
@@ -322,7 +323,7 @@ let settings: SettingsStore
 let secrets: Secrets
 /** where a dialog to save with opens: where the last thing was saved (see saving.ts) */
 let saving: SaveFolder
-/** the agents on this machine: Claude Code, Codex, Grok, opencode */
+/** the agents on this machine: Claude Code, Codex, Antigravity CLI, Grok, opencode */
 let providers: Providers
 let python: Python
 /** where the app's own tools answer, for an agent that cannot be handed them */
@@ -2414,6 +2415,7 @@ function wire() {
   app.on("will-quit", () => {
     devices.rest()
     bench.rest()
+    providers?.dispose()
   })
   const firmwareDir = (projectId: string, firmware: string) => {
     const project = projects.get(String(projectId))
@@ -3241,6 +3243,30 @@ function wire() {
     })
     return updated
   })
+  ipcMain.handle(CHANNEL.providersInstall, async (_, id: unknown) => {
+    const which = PROVIDERS.find((one) => one === id)
+    if (!which) return { outcome: "failed", version: null }
+    const installed = await providers.install(which)
+    analytics?.record("provider installed", {
+      provider: which,
+      outcome: installed.outcome,
+    })
+    return installed
+  })
+  ipcMain.handle(CHANNEL.providersSignIn, async (_, id: unknown) => {
+    const which = PROVIDERS.find((one) => one === id)
+    if (!which) return { outcome: "failed" }
+    const signedIn = await providers.signIn(which)
+    analytics?.record("provider signed in", {
+      provider: which,
+      outcome: signedIn.outcome,
+    })
+    return signedIn
+  })
+  ipcMain.handle(CHANNEL.providersCancelSignIn, (_, id: unknown) => {
+    const which = PROVIDERS.find((one) => one === id)
+    if (which) providers.cancelSignIn(which)
+  })
   // What Claude Code can be called on for is asked afresh each time: it changes with the
   // folder, and with what the user installs. One asking at a time for a project.
   const commands = new Map<string, Promise<Commands>>()
@@ -3876,8 +3902,16 @@ if (!app.requestSingleInstanceLock()) {
       look: {
         claude: lookAtClaude,
         codex: lookAtCodex,
+        antigravity: lookAtAntigravity,
         grok: lookAtGrok,
         opencode: lookAtOpencode,
+      },
+      focus: () => {
+        const at = win
+        if (!at) return
+        if (at.isMinimized()) at.restore()
+        app.focus({ steal: true })
+        at.focus()
       },
       onChange: () => {
         send(CHANNEL.providersChanged, providers.list())

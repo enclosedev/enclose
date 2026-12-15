@@ -4,7 +4,10 @@ import {
   CheckIcon,
   ChevronDownIcon,
   CopyIcon,
+  DownloadIcon,
+  ExternalLinkIcon,
   HistoryIcon,
+  LogInIcon,
   PlusIcon,
   RefreshCwIcon,
   XIcon,
@@ -24,8 +27,10 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import {
+  installable,
   listedModels,
   PROVIDER_WORDS,
+  signable,
   standing,
   trouble,
   updatable,
@@ -33,8 +38,11 @@ import {
   type Standing,
 } from "@/lib/providers"
 import {
+  cancelSignInProvider,
   changeProvider,
   checkProviders,
+  installProvider,
+  signInProvider,
   updateProvider,
   useStore,
 } from "@/lib/store"
@@ -495,14 +503,44 @@ function Command({ text }: { text: string }) {
   )
 }
 
-/** How one that is not on the machine is put there: in a terminal, or as its makers say. */
-function Install({ provider }: { provider: Provider }) {
-  const { name, install, docs, notTheApp } = PROVIDER_WORDS[provider.id]
+/** How one that is not on the machine is put there: directly, in a terminal, or as its makers say. */
+function Install({
+  provider,
+  failed,
+  onInstall,
+}: {
+  provider: Provider
+  failed: string | null
+  onInstall: () => void
+}) {
+  const { name, cli, install, docs, notTheApp } = PROVIDER_WORDS[provider.id]
+  const canInstall = installable(provider) || provider.installing
   return (
     <div className="flex flex-col gap-3 text-sm text-balance text-muted-foreground">
       {notTheApp && <p>{notTheApp}</p>}
+      {canInstall && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            size="sm"
+            disabled={provider.installing}
+            title={
+              provider.install ? `Runs ${provider.install.command}` : undefined
+            }
+            onClick={onInstall}
+            className="gap-1.5 rounded-full px-3.5"
+          >
+            {provider.installing ? (
+              <Spinner />
+            ) : (
+              <DownloadIcon className="size-3.5" />
+            )}
+            {provider.installing ? `Installing ${cli}…` : `Install ${cli}`}
+          </Button>
+          {failed && <span className="text-destructive">{failed}</span>}
+        </div>
+      )}
       <div className="flex flex-col items-start gap-2">
-        <p>Open Terminal and type</p>
+        <p>{canInstall ? "Or open Terminal and type" : "Open Terminal and type"}</p>
         <Command text={install} />
       </div>
       <p>
@@ -520,26 +558,85 @@ function Install({ provider }: { provider: Provider }) {
 }
 
 /**
- * What is wrong with one that is installed and switched on, in two lines: what it comes
- * to, and what to type in a terminal to see to it. What the agent itself said of it, in
- * its own words, is there for a pointer that rests on it.
+ * What is wrong with one that is installed and switched on, or a sign-in under way:
+ * offers the one-click browser sign-in flow where supported, alongside the terminal
+ * command fallback.
  */
-function Trouble({ provider }: { provider: Provider }) {
+function Trouble({
+  provider,
+  failed,
+  onSignIn,
+}: {
+  provider: Provider
+  failed: string | null
+  onSignIn: () => void
+}) {
+  const { cli } = PROVIDER_WORDS[provider.id]
+  if (provider.signingIn) {
+    return (
+      <div className="flex flex-col gap-2.5 text-sm">
+        <p className="font-medium">Signing in to {cli}</p>
+        <p className="text-balance text-muted-foreground">
+          Finish signing in in your browser. Enclose will check again as soon as
+          you’re done.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          {provider.signingIn.url && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5 rounded-full px-3.5"
+              render={
+                <a
+                  href={provider.signingIn.url}
+                  target="_blank"
+                  rel="noreferrer"
+                />
+              }
+            >
+              <ExternalLinkIcon className="size-3.5" />
+              Open sign-in page
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="rounded-full px-3"
+            onClick={() => void cancelSignInProvider(provider.id)}
+          >
+            Cancel
+          </Button>
+        </div>
+      </div>
+    )
+  }
   const wrong = trouble(provider)
   if (!wrong) return null
+  const canSignIn = signable(provider)
   return (
     <div
-      className="flex flex-col gap-0.5 text-sm"
+      className="flex flex-col gap-2.5 text-sm"
       title={provider.status?.trouble ?? undefined}
     >
       <p className="font-medium">{wrong.title}</p>
-      <p className="text-balance text-muted-foreground">
-        Open Terminal and type{" "}
-        <code className="rounded-md bg-foreground/6 px-1.5 py-0.5 font-mono text-[13px] text-foreground">
-          {wrong.command}
-        </code>
-        {wrong.after}
-      </p>
+      {canSignIn && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            size="sm"
+            onClick={onSignIn}
+            className="gap-1.5 rounded-full px-3.5"
+          >
+            <LogInIcon className="size-3.5" />
+            Sign in in browser
+          </Button>
+          {failed && <span className="text-destructive">{failed}</span>}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-1.5 text-balance text-muted-foreground">
+        <span>{canSignIn ? "Or run" : "Open Terminal and type"}</span>
+        <Command text={wrong.command} />
+        <span>{canSignIn ? "in Terminal, then check again." : wrong.after}</span>
+      </div>
     </div>
   )
 }
@@ -548,7 +645,21 @@ function Trouble({ provider }: { provider: Provider }) {
  * What there is to choose about one that is open: its models first, and the rest under
  * them for whoever asks to see it.
  */
-function Body({ provider, id }: { provider: Provider; id: string }) {
+function Body({
+  provider,
+  id,
+  installError,
+  signInError,
+  onInstall,
+  onSignIn,
+}: {
+  provider: Provider
+  id: string
+  installError: string | null
+  signInError: string | null
+  onInstall: () => void
+  onSignIn: () => void
+}) {
   const [advanced, setAdvanced] = React.useState(false)
   const { tone, detail } = standing(provider)
   const missing = provider.status !== null && !provider.status.path
@@ -557,14 +668,22 @@ function Body({ provider, id }: { provider: Provider; id: string }) {
       {/* what is wanting of it, and what to do about that: what is wrong with one that
           is there, or, where it is not on the machine, how it is put there, after what
           was wrong with a path given for it */}
-      <Trouble provider={provider} />
+      <Trouble provider={provider} failed={signInError} onSignIn={onSignIn} />
       {tone !== "ok" &&
         tone !== "warn" &&
+        !provider.signingIn &&
+        !provider.installing &&
         detail &&
         (!missing || provider.settings.binary) && (
           <p className="text-sm text-balance text-muted-foreground">{detail}</p>
         )}
-      {missing && <Install provider={provider} />}
+      {missing && (
+        <Install
+          provider={provider}
+          failed={installError}
+          onInstall={onInstall}
+        />
+      )}
       <Models provider={provider} />
       {advanced && <Advanced provider={provider} />}
       <button
@@ -582,8 +701,8 @@ function Body({ provider, id }: { provider: Provider; id: string }) {
 /**
  * One of them: its mark, what it is and how it stands, and at the far side its version,
  * the switch for whether it is in use, and an arrow. All of the line opens it, but for
- * the switch. Where there is a newer version of it, a button that puts it in stands in
- * place of all three, until it is in.
+ * the action or switch. Where one can be installed, signed in to, or updated, a button
+ * offers that right on the line.
  */
 function Entry({
   provider,
@@ -598,6 +717,31 @@ function Entry({
   const { tone, headline, detail } = standing(provider)
   const { enabled } = provider.settings
   const body = React.useId()
+  const [installError, setInstallError] = React.useState<string | null>(null)
+  const [signInError, setSignInError] = React.useState<string | null>(null)
+
+  const handleInstall = () => {
+    setInstallError(null)
+    void installProvider(provider.id).then((result) => {
+      if (result.outcome === "failed")
+        setInstallError(result.detail ?? "Installation failed. Try in Terminal below.")
+      else if (result.outcome === "missing")
+        setInstallError("Installed, but not found on PATH. Try Check again or set Binary path.")
+    })
+  }
+
+  const handleSignIn = () => {
+    setSignInError(null)
+    void signInProvider(provider.id).then((result) => {
+      if (result.outcome === "failed")
+        setSignInError(result.detail ?? "Sign-in did not complete. Try again or run in Terminal.")
+    })
+  }
+
+  const showUpdate = updatable(provider) || provider.updating
+  const showInstall = installable(provider) || provider.installing
+  const showSignIn = signable(provider) || provider.signingIn !== null
+
   return (
     <div>
       <div className="relative flex min-h-24.5 items-center gap-5 pr-7 pl-8">
@@ -607,14 +751,14 @@ function Entry({
           aria-controls={body}
           title={detail ?? undefined}
           onClick={onOpen}
-          // it is pressed anywhere on its line: only the switch stands over it
+          // it is pressed anywhere on its line: only the switch or action stands over it
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-6 text-left outline-none after:absolute after:inset-0 focus-visible:after:ring-[3px] focus-visible:after:ring-ring/50 focus-visible:after:ring-inset"
         >
           <ProviderIcon
             provider={provider.id}
             className={cn(
               "size-6.5 shrink-0",
-              !enabled && "opacity-50 grayscale"
+              !enabled && !provider.installing && "opacity-50 grayscale"
             )}
           />
           <span className="flex min-w-0 flex-col">
@@ -628,7 +772,7 @@ function Entry({
             </span>
           </span>
         </button>
-        {updatable(provider) || provider.updating ? (
+        {showUpdate ? (
           <Button
             disabled={provider.updating}
             title={
@@ -647,6 +791,83 @@ function Entry({
             )}
             {provider.updating ? "Updating…" : "Update available"}
           </Button>
+        ) : showSignIn ? (
+          <div className="relative z-10 flex shrink-0 items-center gap-2">
+            {provider.signingIn ? (
+              <>
+                {provider.signingIn.url && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-9 gap-1.5 rounded-full px-3.5"
+                    render={
+                      <a
+                        href={provider.signingIn.url}
+                        target="_blank"
+                        rel="noreferrer"
+                      />
+                    }
+                  >
+                    <ExternalLinkIcon className="size-3.5" />
+                    Open page
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-9 rounded-full px-3.5"
+                  onClick={() => void cancelSignInProvider(provider.id)}
+                >
+                  Cancel
+                </Button>
+              </>
+            ) : (
+              <Button
+                onClick={handleSignIn}
+                className="h-9 shrink-0 gap-2 rounded-full px-4"
+              >
+                <LogInIcon className="size-4" />
+                Sign in
+              </Button>
+            )}
+            <ChevronDownIcon
+              absoluteStrokeWidth
+              strokeWidth={1}
+              className={cn(
+                "pointer-events-none size-6 shrink-0 text-muted-foreground transition-transform",
+                open && "rotate-180"
+              )}
+            />
+          </div>
+        ) : showInstall ? (
+          <div className="relative z-10 flex shrink-0 items-center gap-3">
+            <Button
+              variant="outline"
+              disabled={provider.installing}
+              title={
+                provider.install
+                  ? `Install ${cli} (${provider.install.command})`
+                  : undefined
+              }
+              onClick={handleInstall}
+              className="h-9 shrink-0 gap-2 rounded-full px-4 disabled:opacity-100"
+            >
+              {provider.installing ? (
+                <Spinner />
+              ) : (
+                <DownloadIcon className="size-4" />
+              )}
+              {provider.installing ? "Installing…" : "Install"}
+            </Button>
+            <ChevronDownIcon
+              absoluteStrokeWidth
+              strokeWidth={1}
+              className={cn(
+                "pointer-events-none size-6 shrink-0 text-muted-foreground transition-transform",
+                open && "rotate-180"
+              )}
+            />
+          </div>
         ) : (
           <>
             {provider.status?.version && (
@@ -674,7 +895,16 @@ function Entry({
         )}
       </div>
       {/* each has its own boxes, with nothing in them of another's */}
-      {open && <Body id={body} provider={provider} />}
+      {open && (
+        <Body
+          id={body}
+          provider={provider}
+          installError={installError}
+          signInError={signInError}
+          onInstall={handleInstall}
+          onSignIn={handleSignIn}
+        />
+      )}
     </div>
   )
 }

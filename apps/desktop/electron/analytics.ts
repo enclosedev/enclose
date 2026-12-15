@@ -26,6 +26,7 @@ export const INGEST = "https://ingest.enclose.cloud/v1/events"
 const KNOWN_MODELS: Record<ProviderId, RegExp> = {
   claude: /^(?:opus|sonnet|haiku|best|opusplan|claude-[a-z0-9.-]+)(?:\[1m\])?$/,
   codex: /^(?:gpt-[a-z0-9.-]+|o[0-9]+(?:-[a-z0-9-]+)?|codex-[a-z0-9.-]+)$/,
+  antigravity: /^(?:gemini-[a-z0-9.-]+|claude-[a-z0-9.-]+|gpt-[a-z0-9.-]+)$/,
   grok: /^grok-[a-z0-9.-]+$/,
   opencode:
     /^(?:opencode|anthropic|openai|google|xai|deepseek|mistral|groq|openrouter|github-copilot|moonshotai|zai|cerebras)\/[a-z0-9][a-z0-9./:-]*$/,

@@ -63,6 +63,8 @@ Each thing counted is an event: its name, and a few words and numbers that say w
 | `firmware flag decided` | Of a change to a board the firmware raised: whether you had the board changed, had it got round in firmware, or left it |
 | `feature used` | Which of these the view was put into: a section, the exploded view, parts shown alone, parts hidden, the blueprint, the assembly guides, a reference scene, a project's own tools, a circuit board in PCB mode, the inspiration board, or the project map; and in PCB mode, a board's technical view, its schematic, a layer of its copper under the top, or the hand it is shown on in 3D; and the Render look, or a material given to a part; the sounds being off, as the app starts or once they are turned off; the projects listed by when they were made, or in your own order, likewise; a project that was not on screen drawn off screen for its agent to see; and "Update all", where the app and its agents had newer versions at once. Each is counted once for a run of the app |
 | `provider switched` | Which agent, and whether on or off |
+| `provider installed` | Which agent, and what came of installing it: installed, missing on PATH, or failed |
+| `provider signed in` | Which agent, and what came of signing in: signed in, cancelled, or failed |
 | `provider updated` | Which agent, and what came of it: updated, the same as it was, failed, or not answering after |
 | `update checked` | Of a look for a newer version asked for in the settings: whether one was found, and whether the look failed |
 | `update fetched` | The version |
@@ -106,7 +108,8 @@ happened.
 Nothing of a project: not its name, its files, or where it is kept. Nothing said in a
 message or in an answer to one. Nothing of what a part, a group or a conversation is
 called. A model is counted by its name only where it is one of its makers' (Claude's,
-OpenAI's for Codex, xAI's for Grok, and for opencode its own and the big providers'):
+OpenAI's for Codex, Google's and supported models for Antigravity, xAI's for Grok, and
+for opencode its own and the big providers'):
 one you wrote in yourself, or one from a config of your own, is counted as `custom`.
 
 ## Switching it off

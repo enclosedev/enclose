@@ -1,11 +1,11 @@
 # Working with the agent
 
-The agent is a command-line agent already on your machine, signed in there and run in
+The agent is a command-line agent on your machine, signed in there and run in
 the project's folder: Claude Code (through its
-[Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview)), Codex, Grok or
-opencode, whichever you [pick](#the-agents). The app has no login of its own, and keeps
+[Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview)), Codex, Antigravity CLI,
+Grok or opencode, whichever you [pick](#the-agents). The app has no login of its own, and keeps
 no credentials but a key you give it yourself as a variable in the settings (Providers);
-if you need to sign in again, do it in the agent. Cmd+B shows the conversation, and puts
+missing agents can be installed and signed in to from Settings (Providers). Cmd+B shows the conversation, and puts
 it away again.
 
 ## The agents

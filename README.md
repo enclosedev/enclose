@@ -3,7 +3,7 @@
 A desktop workbench for CAD projects that are built from code
 ([enclose.dev](https://enclose.dev)). You look at the model in 3D, click the part you
 mean, say what should change, and the coding agent on your machine (Claude Code, Codex,
-Grok or opencode) edits the project and rebuilds it.
+Antigravity CLI, Grok or opencode) edits the project and rebuilds it.
 
 The circuit boards that go in a model are designed with
 [tscircuit](https://tscircuit.com), and drawn in the app with its libraries.
@@ -17,7 +17,9 @@ Download the latest version from
 that ends in `arm64` for Apple silicon, `x64` for Intel, or on Linux the AppImage, deb,
 pacman package or rpm. It needs macOS 13 or newer, or Linux on x86_64 or aarch64; one of
 [Claude Code](https://code.claude.com/docs/en/overview),
-[Codex](https://learn.chatgpt.com/docs/codex/cli), [Grok](https://x.ai/cli) or
+[Codex](https://learn.chatgpt.com/docs/codex/cli),
+[Antigravity CLI](https://antigravity.google/docs/getting-started?tab=cli),
+[Grok](https://x.ai/cli) or
 [opencode](https://opencode.ai/docs), installed and signed in; and for circuit boards and
 firmware, [Node.js](https://nodejs.org). Firmware's own tests want a compiler as well: the
 Xcode command line tools on a Mac, or on Linux a C++ compiler (`build-essential` on

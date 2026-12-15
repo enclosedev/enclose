@@ -55,7 +55,13 @@ import {
 } from "@/components/ui/tooltip"
 import { stretches } from "@/lib/mentions"
 import { inLine } from "@/lib/quotes"
-import { answering, PROVIDER_WORDS, usable } from "@/lib/providers"
+import {
+  answering,
+  installable,
+  PROVIDER_WORDS,
+  signable,
+  usable,
+} from "@/lib/providers"
 import {
   inBlocks,
   spelledOut,
@@ -65,6 +71,8 @@ import {
 import {
   fitThread,
   goesBy,
+  installProvider,
+  signInProvider,
   THREAD_WIDTH,
   useStack,
   useStore,
@@ -1057,6 +1065,7 @@ export function Thread({ project }: { project: Project }) {
   const agent = providers.find((one) => one.id === answers)
   const { cli } = PROVIDER_WORDS[answers]
   const setThreadOpen = useStore((state) => state.setThreadOpen)
+  const setSettingsOpen = useStore((state) => state.setSettingsOpen)
   const width = useStore((state) => state.threadWidth)
   const panel = React.useRef<HTMLElement>(null)
 
@@ -1258,13 +1267,70 @@ export function Thread({ project }: { project: Project }) {
           // opened to be written in: by its button, or by Cmd+B
           autoFocus
         />
-        {(elsewhere || (agent && !agent.checking && !usable(agent))) && (
-          <p className="px-1.5 text-xs text-balance text-muted-foreground">
-            {elsewhere
-              ? "Another of this project's conversations is still being answered."
-              : agent?.status?.path
-                ? `${cli} is switched off. Switch it on in Settings.`
-                : `${cli} was not found on this machine. Install it and sign in there.`}
+        {(elsewhere ||
+          (agent &&
+            !agent.checking &&
+            (!usable(agent) || signable(agent) || agent.signingIn !== null))) && (
+          <p className="flex flex-wrap items-center gap-x-1.5 px-1.5 text-xs text-balance text-muted-foreground">
+            {elsewhere ? (
+              "Another of this project's conversations is still being answered."
+            ) : agent?.installing ? (
+              `Installing ${cli}…`
+            ) : agent?.signingIn ? (
+              `Finish signing in to ${cli} in your browser.`
+            ) : agent && signable(agent) ? (
+              <>
+                <span>{cli} is not signed in.</span>
+                <button
+                  type="button"
+                  onClick={() => void signInProvider(agent.id)}
+                  className="cursor-pointer underline underline-offset-4 hover:text-foreground"
+                >
+                  Sign in
+                </button>
+              </>
+            ) : agent?.status?.path ? (
+              <>
+                <span>{cli} is switched off.</span>
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(true, "providers")}
+                  className="cursor-pointer underline underline-offset-4 hover:text-foreground"
+                >
+                  Switch it on in Settings
+                </button>
+              </>
+            ) : agent && installable(agent) ? (
+              <>
+                <span>{cli} is not installed.</span>
+                <button
+                  type="button"
+                  onClick={() => void installProvider(agent.id)}
+                  className="cursor-pointer underline underline-offset-4 hover:text-foreground"
+                >
+                  Install {cli}
+                </button>
+                <span>or</span>
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(true, "providers")}
+                  className="cursor-pointer underline underline-offset-4 hover:text-foreground"
+                >
+                  choose another in Settings
+                </button>
+              </>
+            ) : (
+              <>
+                <span>{cli} was not found on this machine.</span>
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(true, "providers")}
+                  className="cursor-pointer underline underline-offset-4 hover:text-foreground"
+                >
+                  Set up in Settings
+                </button>
+              </>
+            )}
           </p>
         )}
       </div>

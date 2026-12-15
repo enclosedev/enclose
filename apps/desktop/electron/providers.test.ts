@@ -222,6 +222,7 @@ describe("Providers", () => {
       look: {
         claude: async () => (asked.push("claude"), looked(2)),
         codex: async () => (asked.push("codex"), looked(1)),
+        antigravity: async () => (asked.push("antigravity"), looked(1)),
         grok: async (launch) => {
           asked.push(`grok ${launch.args.join("|")} ${launch.env.XAI_API_KEY}`)
           throw new Error("Grok did not answer.")
@@ -337,6 +338,12 @@ echo "${version} (Claude Code)"
           trouble: null,
           models: [],
         }),
+        antigravity: async () => ({
+          signedIn: null,
+          account: null,
+          trouble: null,
+          models: [],
+        }),
         grok: async () => ({
           signedIn: null,
           account: null,
@@ -394,5 +401,101 @@ echo "${version} (Claude Code)"
     })
     await providers.change("claude", { enabled: false })
     expect(claudeOf()?.update).toBeNull()
+  })
+
+  it("installs a missing provider, enables it automatically, and runs browser sign-in", async () => {
+    process.env.SHELL = standInShell()
+    process.env.PATH = dir
+    const settings = new SettingsStore(path.join(dir, "settings.json"), {
+      projectsFolder: dir,
+      lookOver: true,
+      analytics: true,
+      versions: true,
+      versionsKeptDays: 3,
+    })
+    let signed = false
+    let focused = 0
+    const seenUrls: (string | null)[] = []
+    const empty: Looked = {
+      signedIn: null,
+      account: null,
+      trouble: null,
+      models: [],
+    }
+    const providers = new Providers({
+      settings,
+      look: {
+        claude: async () => empty,
+        codex: async () => empty,
+        antigravity: async () => ({
+          signedIn: signed,
+          account: signed ? "Google AI Pro" : null,
+          trouble: null,
+          models: [],
+        }),
+        grok: async () => empty,
+        opencode: async () => empty,
+      },
+      focus: () => focused++,
+      onChange: () => {
+        const agy = providers.list().find((one) => one.id === "antigravity")
+        if (agy?.signingIn) seenUrls.push(agy.signingIn.url)
+      },
+      updates: { newest: async () => null, run: async () => ({ ok: true, output: "" }) },
+      installs: {
+        command: (id) =>
+          id === "antigravity"
+            ? { file: "/bin/bash", args: ["-c", "install"], said: "install agy" }
+            : null,
+        run: async () => {
+          command("agy", "1.5.31")
+          return { ok: true, output: "" }
+        },
+      },
+      signIns: {
+        args: (id) => (id === "antigravity" ? ["login"] : null),
+        run: (_file, _args, _env, onUrl) => ({
+          cancel: () => {},
+          done: (async () => {
+            onUrl("https://accounts.google.com/o/oauth2/auth")
+            signed = true
+            return { ok: true, cancelled: false, output: "" }
+          })(),
+        }),
+      },
+    })
+    await providers.found
+    await settled(providers)
+    const agyOf = () => providers.list().find((one) => one.id === "antigravity")
+    expect(agyOf()).toMatchObject({
+      status: { path: null },
+      install: { command: "install agy" },
+      installing: false,
+      canSignIn: true,
+      signingIn: null,
+    })
+
+    // Installing finds the binary, enables the provider, and asks who is signed in
+    expect(await providers.install("antigravity")).toEqual({
+      outcome: "installed",
+      version: "1.5.31",
+    })
+    expect(agyOf()).toMatchObject({
+      settings: { enabled: true },
+      status: { version: "1.5.31", signedIn: false },
+      install: null,
+      installing: false,
+    })
+
+    // Signing in tracks the URL, re-checks, and focuses the app once done
+    expect(await providers.signIn("antigravity")).toEqual({
+      outcome: "signed-in",
+    })
+    expect(seenUrls).toContain("https://accounts.google.com/o/oauth2/auth")
+    expect(focused).toBe(1)
+    expect(agyOf()).toMatchObject({
+      status: { signedIn: true, account: "Google AI Pro" },
+      signingIn: null,
+    })
   })
 })

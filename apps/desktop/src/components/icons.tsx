@@ -2,6 +2,8 @@
 // beside its icons without looking like visitors.
 import * as React from "react"
 
+import type { ProviderId } from "@shared/api"
+
 type IconProps = React.ComponentProps<"svg">
 
 function Icon({ children, ...props }: IconProps) {
@@ -232,19 +234,39 @@ export function GrokIcon(props: IconProps) {
   )
 }
 
+/** Google Antigravity's mark, in whatever colour the words beside it are. */
+export function AntigravityIcon(props: IconProps) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="24"
+      height="24"
+      viewBox="0 0 207 207"
+      preserveAspectRatio="xMidYMid"
+      fill="currentColor"
+      aria-hidden
+      {...props}
+    >
+      <path d="M175.277 181.636C185.19 189.071 200.06 184.115 186.429 170.484C145.536 130.83 154.211 21.7824 103.404 21.7824C52.5979 21.7824 61.2722 130.83 20.3793 170.484C5.50915 185.354 21.6185 189.071 31.5319 181.636C69.9464 155.614 67.4681 109.764 103.404 109.764C139.34 109.764 136.862 155.614 175.277 181.636Z" />
+    </svg>
+  )
+}
+
 /** Whose agent it is: the mark of each, which is how they are told apart at a glance. */
 export function ProviderIcon({
   provider,
   ...props
-}: IconProps & { provider: "claude" | "codex" | "grok" | "opencode" }) {
+}: IconProps & { provider: ProviderId }) {
   const Mark =
     provider === "claude"
       ? ClaudeIcon
       : provider === "codex"
         ? OpenAIIcon
-        : provider === "grok"
-          ? GrokIcon
-          : OpencodeIcon
+        : provider === "antigravity"
+          ? AntigravityIcon
+          : provider === "grok"
+            ? GrokIcon
+            : OpencodeIcon
   return <Mark {...props} />
 }
 

@@ -1319,7 +1319,12 @@ const BESIDE: Partial<Record<SectionId, () => React.ReactNode>> = {
  */
 export function Settings() {
   const close = useStore((state) => state.setSettingsOpen)
-  const [open, setOpen] = React.useState<SectionId>("general")
+  const initial = useStore((state) => state.settingsSection)
+  const [open, setOpen] = React.useState<SectionId>(() =>
+    SECTIONS.some((item) => item.id === initial)
+      ? (initial as SectionId)
+      : "general"
+  )
   const accountNew = useStore(
     (state) => state.account.state !== "in" && state.account.fresh
   )

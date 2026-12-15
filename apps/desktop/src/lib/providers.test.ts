@@ -4,9 +4,13 @@ import type { ModelChoice, Provider, ProviderSettings } from "@shared/api"
 import {
   answering,
   barred,
+  installable,
+  installedSaid,
   listedModels,
   offeredModels,
   PROVIDER_WORDS,
+  signable,
+  signedInSaid,
   standing,
   trouble,
   updatable,
@@ -44,6 +48,10 @@ const provider = (
   ...more,
   update: more.update ?? null,
   updating: more.updating ?? false,
+  install: more.install ?? null,
+  installing: more.installing ?? false,
+  canSignIn: more.canSignIn ?? id !== "opencode",
+  signingIn: more.signingIn ?? null,
   settings: { ...SETTINGS, ...more.settings },
   status:
     more.status === null
@@ -284,6 +292,79 @@ describe("updatedSaid", () => {
     )
     expect(updatedSaid("claude", { outcome: "broken", version: null })).toBe(
       "Claude Code was updated, and is not responding"
+    )
+  })
+})
+
+describe("installable and signable", () => {
+  it("knows when a missing provider can be installed directly", () => {
+    expect(
+      installable(
+        provider("antigravity", {
+          status: { path: null },
+          install: { command: "curl -fsSL https://antigravity.google/cli/install.sh | bash" },
+        })
+      )
+    ).toBe(true)
+    expect(
+      installable(
+        provider("antigravity", {
+          status: { path: null },
+          settings: { binary: "/custom/agy" },
+          install: { command: "curl ..." },
+        })
+      )
+    ).toBe(false)
+    expect(installable(provider("antigravity"))).toBe(false)
+  })
+
+  it("knows when a signed-out provider offers browser sign-in", () => {
+    expect(
+      signable(provider("antigravity", { status: { signedIn: false } }))
+    ).toBe(true)
+    expect(
+      signable(
+        provider("antigravity", {
+          settings: { enabled: false },
+          status: { signedIn: false },
+        })
+      )
+    ).toBe(false)
+    expect(
+      signable(provider("opencode", { status: { signedIn: false } }))
+    ).toBe(false)
+  })
+
+  it("reports installing and signing-in standing states", () => {
+    expect(
+      standing(provider("antigravity", { installing: true }))
+    ).toMatchObject({ tone: "wait", headline: "Installing…" })
+    expect(
+      standing(
+        provider("antigravity", {
+          signingIn: { url: "https://accounts.google.com" },
+        })
+      )
+    ).toMatchObject({
+      tone: "wait",
+      headline: "Signing in…",
+      detail: "Finish signing in in your browser.",
+    })
+  })
+
+  it("summarizes install and sign-in outcomes", () => {
+    expect(
+      installedSaid("antigravity", { outcome: "installed", version: "1.5.31" })
+    ).toBe("Antigravity CLI 1.5.31 is installed")
+    expect(
+      installedSaid("codex", { outcome: "failed", version: null })
+    ).toBe("Codex could not be installed")
+    expect(signedInSaid("antigravity", { outcome: "signed-in" })).toBe(
+      "Signed in to Antigravity CLI"
+    )
+    expect(signedInSaid("claude", { outcome: "cancelled" })).toBeNull()
+    expect(signedInSaid("grok", { outcome: "failed" })).toBe(
+      "Could not sign in to Grok"
     )
   })
 })
