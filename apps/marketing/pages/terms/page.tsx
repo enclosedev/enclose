@@ -3,7 +3,7 @@ import { REPOSITORY } from '../../shell/Header'
 
 export default function Terms() {
   return (
-    <Legal page="terms" title="Terms of Use" updated="9 December 2026">
+    <Legal page="terms" title="Terms of Use" updated="14 December 2026">
       <p>
         Enclose is an open-source project maintained by Glauber. These terms cover this
         website, the Enclose app as it is downloaded from the project’s releases, and the
@@ -93,7 +93,7 @@ export default function Terms() {
       <h2>Agents and their providers</h2>
       <p>
         Enclose works through coding agents that you install and sign in to yourself: Claude
-        Code, Codex, Grok or opencode. What you write, the pictures you attach and the files
+        Code, Codex, Antigravity CLI, Grok or opencode. What you write, the pictures you attach and the files
         the agent reads go to the provider that agent uses, on your own subscription or
         account with it and under its terms. You pay them, not Enclose. Enclose is not
         affiliated with those providers, and they do not endorse it.

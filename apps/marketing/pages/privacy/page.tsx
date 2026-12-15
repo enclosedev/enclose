@@ -3,7 +3,7 @@ import { REPOSITORY } from '../../shell/Header'
 
 export default function Privacy() {
   return (
-    <Legal page="privacy" title="Privacy Policy" updated="12 December 2026">
+    <Legal page="privacy" title="Privacy Policy" updated="14 December 2026">
       <p>
         Enclose is an open-source project maintained by Glauber. This page says what the
         Enclose app and this website send anywhere, and what they do not. In short: the app
@@ -88,9 +88,10 @@ export default function Privacy() {
           a run of the app;
         </li>
         <li>
-          that an agent was switched on or off or updated, that a newer version was looked
-          for from the settings or an update fetched, and, in versions before 0.0.23, that
-          GitHub was connected or disconnected, without which account;
+          that an agent was switched on or off, installed, signed in to or updated, that a
+          newer version was looked for from the settings or an update fetched, and, in
+          versions before 0.0.23, that GitHub was connected or disconnected, without which
+          account;
         </li>
         <li>
           that an Enclose account was signed in to, signed out of or deleted, without which
@@ -147,7 +148,7 @@ export default function Privacy() {
       <h2>What goes to an agent’s provider</h2>
       <p>
         The app works through a coding agent you installed and signed in to yourself: Claude
-        Code, Codex, Grok or opencode. What you write, the pictures you attach and the project
+        Code, Codex, Antigravity CLI, Grok or opencode. What you write, the pictures you attach and the project
         files the agent reads go to the provider that agent uses (for opencode, the model
         provider you set it up with), as they would if you ran the agent in a terminal. That
         is between you and that provider, under its privacy policy and your own subscription
