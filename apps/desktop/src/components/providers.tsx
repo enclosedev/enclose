@@ -1,6 +1,7 @@
 import * as React from "react"
 import { cn } from "cn"
 import {
+  ArrowUpRightIcon,
   CheckIcon,
   ChevronDownIcon,
   CopyIcon,
@@ -513,13 +514,13 @@ function Install({
   failed: string | null
   onInstall: () => void
 }) {
-  const { name, cli, install, docs, notTheApp } = PROVIDER_WORDS[provider.id]
+  const { cli, install, docs, notTheApp } = PROVIDER_WORDS[provider.id]
   const canInstall = installable(provider) || provider.installing
   return (
     <div className="flex flex-col gap-3 text-sm text-balance text-muted-foreground">
       {notTheApp && <p>{notTheApp}</p>}
-      {canInstall && (
-        <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {canInstall && (
           <Button
             size="sm"
             disabled={provider.installing}
@@ -536,23 +537,22 @@ function Install({
             )}
             {provider.installing ? `Installing ${cli}…` : `Install ${cli}`}
           </Button>
-          {failed && <span className="text-destructive">{failed}</span>}
-        </div>
-      )}
+        )}
+        <Button
+          variant="secondary"
+          size="sm"
+          className="gap-1 rounded-full px-3"
+          render={<a href={docs} target="_blank" rel="noreferrer" />}
+        >
+          Docs
+          <ArrowUpRightIcon className="size-3.5" />
+        </Button>
+        {failed && <span className="text-destructive">{failed}</span>}
+      </div>
       <div className="flex flex-col items-start gap-2">
         <p>{canInstall ? "Or open Terminal and type" : "Open Terminal and type"}</p>
         <Command text={install} />
       </div>
-      <p>
-        <a
-          href={docs}
-          target="_blank"
-          rel="noreferrer"
-          className="underline underline-offset-4 hover:text-foreground"
-        >
-          Visit the {name} docs
-        </a>
-      </p>
     </div>
   )
 }
@@ -663,6 +663,7 @@ function Body({
   const [advanced, setAdvanced] = React.useState(false)
   const { tone, detail } = standing(provider)
   const missing = provider.status !== null && !provider.status.path
+  const canConfigure = !missing || Boolean(provider.settings.binary)
   return (
     <div id={id} className="flex flex-col gap-7 px-8 pb-7">
       {/* what is wanting of it, and what to do about that: what is wrong with one that
@@ -685,15 +686,17 @@ function Body({
         />
       )}
       <Models provider={provider} />
-      {advanced && <Advanced provider={provider} />}
-      <button
-        type="button"
-        aria-expanded={advanced}
-        onClick={() => setAdvanced(!advanced)}
-        className="cursor-pointer self-start rounded-sm text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-      >
-        {advanced ? "Hide advanced settings" : "Show advanced settings"}
-      </button>
+      {canConfigure && advanced && <Advanced provider={provider} />}
+      {canConfigure && (
+        <button
+          type="button"
+          aria-expanded={advanced}
+          onClick={() => setAdvanced(!advanced)}
+          className="cursor-pointer self-start rounded-sm text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
+          {advanced ? "Hide advanced settings" : "Show advanced settings"}
+        </button>
+      )}
     </div>
   )
 }
