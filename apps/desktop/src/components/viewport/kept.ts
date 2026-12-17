@@ -160,6 +160,11 @@ useStore.subscribe((now, was) => {
     if (!now.projects.some((project) => project.id === id)) models.forget(id)
 })
 
+/** The models that were loaded ahead, rather than kept as their projects were left. */
+const loadedAhead = new WeakSet<LoadedModel>()
+/** Whether a model was loaded ahead, as its project was pointed at. */
+export const wasLoadedAhead = (loaded: LoadedModel) => loadedAhead.has(loaded)
+
 /** The project whose model is being loaded ahead, and the one to load after it. */
 let ahead: string | null = null
 let next: string | null = null
@@ -198,7 +203,10 @@ export function loadAhead(id: string) {
     )
     // opened meanwhile: it is loading for itself, with the same meshes
     if (useStore.getState().activeId === id) disposeModel(loaded)
-    else models.keep(id, loaded, revision)
+    else {
+      loadedAhead.add(loaded)
+      models.keep(id, loaded, revision)
+    }
   })()
     .catch(() => {
       // it is loaded as it is opened instead, and says there what is wrong

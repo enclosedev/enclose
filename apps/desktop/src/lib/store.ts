@@ -660,6 +660,9 @@ type BoardWay = Exclude<
   | "own-order"
   | "elsewhere"
   | "update-all"
+  | "kept-model"
+  | "loaded-ahead"
+  | "kept-off"
 >
 
 /**
@@ -3085,8 +3088,12 @@ export function connect() {
   } as const
   const order = ordered[usePreferences.getState().projectOrder]
   if (order) cad.analytics.used(order)
+  // no models kept in memory (see viewport/kept.ts), likewise
+  if (usePreferences.getState().keptModels === 0) cad.analytics.used("kept-off")
   usePreferences.subscribe((now, was) => {
     if (was.sounds && !now.sounds) cad.analytics.used("silent")
+    if (was.keptModels !== 0 && now.keptModels === 0)
+      cad.analytics.used("kept-off")
     const order = ordered[now.projectOrder]
     if (order && was.projectOrder !== now.projectOrder)
       cad.analytics.used(order)

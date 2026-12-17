@@ -76,7 +76,7 @@ import { ARRIVAL, newIn, type Arriving } from "./arriving"
 import { AxisGizmo } from "./axis-gizmo"
 import { bridge } from "./bridge"
 import { ExplodeSlider } from "./explode-slider"
-import { models } from "./kept"
+import { models, wasLoadedAhead } from "./kept"
 import {
   apartAsShown,
   disposeModel,
@@ -649,6 +649,13 @@ function useLoadedModel(
     loaded: first?.loaded ?? null,
     revision: first?.revision ?? -1,
   })
+  // a project opened at once from memory is counted (FEATURES), and so is its model
+  // having been loaded ahead: once a run
+  React.useEffect(() => {
+    if (!first) return
+    window.cad.analytics.used("kept-model")
+    if (wasLoadedAhead(first.loaded)) window.cad.analytics.used("loaded-ahead")
+  }, [first])
   const show = React.useCallback(
     (model: LoadedModel | null, revision: number) => {
       held.current = { loaded: model, revision }

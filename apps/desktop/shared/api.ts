@@ -565,7 +565,8 @@ export type ThreadItem =
  * Whose agent answers. Each is its maker's own command-line agent, installed on this
  * machine and signed in there: the app runs it, and has no login of its own for any.
  */
-export type ProviderId = "claude" | "codex" | "antigravity" | "grok" | "opencode"
+export type ProviderId =
+  "claude" | "codex" | "antigravity" | "grok" | "opencode"
 export const PROVIDERS: readonly ProviderId[] = [
   "claude",
   "codex",
@@ -1063,6 +1064,9 @@ export const FEATURES = [
   "own-order",
   "elsewhere",
   "update-all",
+  "kept-model",
+  "loaded-ahead",
+  "kept-off",
 ] as const
 export type Feature = (typeof FEATURES)[number]
 
