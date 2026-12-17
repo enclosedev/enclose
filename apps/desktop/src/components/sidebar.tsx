@@ -50,6 +50,7 @@ import {
 import { useControlHeld } from "@/lib/keys"
 import { sizeOf } from "@/lib/model"
 import { ShareDialog } from "@/components/share-dialog"
+import { passedOff, pointedAt } from "@/components/viewport/kept"
 import { MAC } from "@/lib/platform"
 import { usePreferences } from "@/lib/preferences"
 import { inOrder } from "@/lib/project-order"
@@ -491,7 +492,14 @@ function ProjectCard({ project, now }: { project: Project; now: number }) {
 
   return (
     // (as far from the edge of the list, when it is brought there, as its own edge is drawn)
-    <div ref={card} className="flex shrink-0 scroll-my-1 flex-col gap-1.5">
+    // (the pointer resting on it, or on one of its conversations, loads its model ahead:
+    // see viewport/kept.ts)
+    <div
+      ref={card}
+      className="flex shrink-0 scroll-my-1 flex-col gap-1.5"
+      onPointerEnter={() => pointedAt(project.id)}
+      onPointerLeave={passedOff}
+    >
       {/* the card is one button, and closing it another beside it: one cannot go in the other */}
       <div
         className={cn(

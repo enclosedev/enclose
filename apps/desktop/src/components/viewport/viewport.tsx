@@ -76,6 +76,7 @@ import { ARRIVAL, newIn, type Arriving } from "./arriving"
 import { AxisGizmo } from "./axis-gizmo"
 import { bridge } from "./bridge"
 import { ExplodeSlider } from "./explode-slider"
+import { models } from "./kept"
 import {
   apartAsShown,
   disposeModel,
@@ -631,19 +632,48 @@ function useLoadedModel(
   // Files opened into it that are not a model yet. There is nothing of the project's to
   // show meanwhile, and a cube would be taken for what was opened.
   const coming = blank && project.bringingIn !== null
-  const [loaded, setLoaded] = React.useState<LoadedModel | null>(null)
-  const [state, setState] = React.useState<Loading>({
-    status: "loading",
-    done: 0,
-    total: 0,
-  })
+  // The model kept from when the project was last on screen, or loaded ahead as it was
+  // pointed at (see kept.ts), is on screen from the first: there is nothing to wait for.
+  const [first] = React.useState(() => (blank ? null : models.get(project.id)))
+  const [loaded, setLoaded] = React.useState<LoadedModel | null>(
+    first?.loaded ?? null
+  )
+  const [state, setState] = React.useState<Loading>(
+    first ? { status: "ready" } : { status: "loading", done: 0, total: 0 }
+  )
   // the revision the model on screen was loaded at, or failed to be: -1 before any was
-  const [at, setAt] = React.useState(-1)
+  const [at, setAt] = React.useState(first?.revision ?? -1)
+  // the model on screen, or about to be, with the revision it was loaded at: what is kept
+  // of it when the project is turned away from
+  const held = React.useRef({
+    loaded: first?.loaded ?? null,
+    revision: first?.revision ?? -1,
+  })
+  const show = React.useCallback(
+    (model: LoadedModel | null, revision: number) => {
+      held.current = { loaded: model, revision }
+      setLoaded(model)
+    },
+    []
+  )
 
   React.useEffect(() => {
     let cancelled = false
     const taken = loading()
     const revision = project.revision
+    // the model on screen is this revision's already: kept, and the project's files
+    // have not changed since (a change would have moved its revision on)
+    const now = held.current
+    if (
+      !blank &&
+      now.loaded &&
+      !now.loaded.standIn &&
+      now.revision === revision
+    ) {
+      // (it is ready, at that revision, from the first)
+      taken(now.loaded)
+      return
+    }
     const run = async () => {
       if (!blank) setState({ status: "loading", done: 0, total: 0 })
       if (blank) {
@@ -651,7 +681,7 @@ function useLoadedModel(
         if (cancelled) return
         const cube = coming ? null : standInModel()
         if (cube) taken(cube)
-        setLoaded(cube)
+        show(cube, revision)
         setState({ status: "ready" })
         setAt(revision)
         return
@@ -669,7 +699,7 @@ function useLoadedModel(
       )
       if (cancelled) return disposeModel(next)
       taken(next)
-      setLoaded(next)
+      show(next, revision)
       setState({ status: "ready" })
       setAt(revision)
     }
@@ -684,13 +714,22 @@ function useLoadedModel(
     return () => {
       cancelled = true
     }
-  }, [project.id, project.revision, blank, coming, loading])
+  }, [project.id, project.revision, blank, coming, loading, show])
 
+  // A model is done with once it is off screen, unless it is kept: as the one on screen
+  // is, when the project is turned away from.
+  React.useEffect(() => {
+    if (!loaded) return
+    models.show(loaded)
+    return () => models.hide(loaded)
+  }, [loaded])
+  const id = project.id
   React.useEffect(
     () => () => {
-      if (loaded) disposeModel(loaded)
+      const { loaded, revision } = held.current
+      if (loaded) models.keep(id, loaded, revision)
     },
-    [loaded]
+    [id]
   )
 
   return { loaded, state, at }

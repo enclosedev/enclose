@@ -63,7 +63,16 @@ export type Preferences = Buttons & {
   projectOrder: ProjectOrder
   /** the groups' ids in the order they were last dragged to in the sidebar */
   manualOrder: string[]
+  /**
+   * how much memory, in MB, the models of projects lately turned away from may take, kept
+   * so that turning back to one shows it at once (see viewport/kept.ts): 0 keeps none
+   */
+  keptModels: KeptModels
 }
+
+/** How much memory recent models may be kept in, MB, as the settings offer it. */
+export const KEPT_MODELS = [0, 250, 500, 1000, 2000] as const
+export type KeptModels = (typeof KEPT_MODELS)[number]
 
 export const TURN_SPEED = { min: 0.4, max: 2.5 }
 // (at 100% a zoom goes at three times the camera controls' own pace: at the least, at
@@ -85,6 +94,7 @@ const DEFAULTS: Preferences = {
   sounds: true,
   projectOrder: "asked",
   manualOrder: [],
+  keptModels: 500,
 }
 const KEY = "enclose:preferences"
 
@@ -142,6 +152,9 @@ function saved(): Preferences {
       manualOrder: Array.isArray(read.manualOrder)
         ? read.manualOrder.filter((id) => typeof id === "string")
         : DEFAULTS.manualOrder,
+      keptModels: KEPT_MODELS.includes(read.keptModels as KeptModels)
+        ? (read.keptModels as KeptModels)
+        : DEFAULTS.keptModels,
     }
   } catch {
     return DEFAULTS

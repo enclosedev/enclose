@@ -8,6 +8,7 @@ click on the app puts them away.
 |---|---|
 | General | Where new projects are saved, `~/Documents/Enclose` to begin with |
 | | Whether the agent [looks over](projects.md#the-agent-looks-the-model-over) the CAD files you open |
+| | Under **Memory**, **Recent models**: how much memory the models of projects you opened lately may be kept in (off, 250 MB, 500 MB, 1 GB or 2 GB; 500 MB to begin with), so that switching back to one shows it at once, with no loading. The one left longest ago goes first. Resting the pointer on a project in the sidebar loads its model ahead, into the same memory. A kept model is loaded again behind the one shown where its files changed meanwhile |
 | | How much the agent [may do without asking](working-with-the-agent.md#model-effort-and-access) |
 | | After how many days a [conversation](working-with-the-agent.md#conversations) left alone goes under its project's card |
 | | Whether the conversation says about how many tokens Claude has used while it thinks, beside how long it has been thinking, and once it is done, how many it wrote over its steps, beside how long it worked (off to begin with) |

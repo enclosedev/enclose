@@ -41,6 +41,7 @@ describe("the preferences", () => {
       datedFiles: true,
       format: "step",
       sounds: true,
+      keptModels: 500,
     })
   })
 
@@ -59,6 +60,7 @@ describe("the preferences", () => {
       datedFiles: false,
       format: "obj",
       sounds: false,
+      keptModels: 2000,
     }
     expect((await started(chosen)).getState()).toMatchObject(chosen)
   })
@@ -78,6 +80,7 @@ describe("the preferences", () => {
         thinkingTokens: "yes",
         format: "3mf",
         sounds: 0,
+        keptModels: 750,
       })
     ).getState()
     expect(preferences).toMatchObject({
@@ -92,6 +95,7 @@ describe("the preferences", () => {
       thinkingTokens: false,
       format: "step",
       sounds: true,
+      keptModels: 500,
     })
   })
 

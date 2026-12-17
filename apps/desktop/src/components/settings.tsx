@@ -50,7 +50,13 @@ import {
   type Way,
 } from "@/lib/navigation"
 import { MAC } from "@/lib/platform"
-import { TURN_SPEED, usePreferences, ZOOM_SPEED } from "@/lib/preferences"
+import {
+  KEPT_MODELS,
+  TURN_SPEED,
+  usePreferences,
+  ZOOM_SPEED,
+  type KeptModels,
+} from "@/lib/preferences"
 import { groupsOf, inOrder } from "@/lib/project-order"
 import { play } from "@/lib/sounds"
 import { dated } from "@/lib/saved"
@@ -199,6 +205,7 @@ function General() {
   const datedFiles = usePreferences((state) => state.datedFiles)
   const sounds = usePreferences((state) => state.sounds)
   const projectOrder = usePreferences((state) => state.projectOrder)
+  const keptModels = usePreferences((state) => state.keptModels)
   const change = usePreferences((state) => state.change)
   const [settings, setSettings] = React.useState<AppSettings | null>(null)
   React.useEffect(() => {
@@ -305,6 +312,26 @@ function General() {
               { value: "created", label: "Created" },
               { value: "manual", label: "Manual" },
             ]}
+          />
+        </Row>
+      </Group>
+      <Group title="Memory">
+        <Row
+          wrap
+          title="Recent models"
+          detail="Recently opened projects stay loaded, so switching back to one is instant. The oldest are let go first."
+        >
+          <Choice
+            label="Memory for recent models"
+            value={String(keptModels)}
+            onChange={(value) =>
+              change({ keptModels: Number(value) as KeptModels })
+            }
+            options={KEPT_MODELS.map((mb) => ({
+              value: String(mb),
+              label:
+                mb === 0 ? "Off" : mb < 1000 ? `${mb} MB` : `${mb / 1000} GB`,
+            }))}
           />
         </Row>
       </Group>
