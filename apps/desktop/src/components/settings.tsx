@@ -55,7 +55,6 @@ import {
   TURN_SPEED,
   usePreferences,
   ZOOM_SPEED,
-  type KeptModels,
 } from "@/lib/preferences"
 import { groupsOf, inOrder } from "@/lib/project-order"
 import { play } from "@/lib/sounds"
@@ -196,6 +195,10 @@ function roomOf(bytes: number): string {
   return `${(bytes / 1_000_000_000).toFixed(1)} GB`
 }
 
+/** How much memory recent models may be kept in, as it is said: "Off", "500 MB", "1 GB". */
+const memoryOf = (mb: number) =>
+  mb === 0 ? "Off" : mb < 1000 ? `${mb} MB` : `${mb / 1000} GB`
+
 function General() {
   const access = useStore((state) => state.access)
   const setAccess = useStore((state) => state.setAccess)
@@ -317,21 +320,24 @@ function General() {
       </Group>
       <Group title="Memory">
         <Row
-          wrap
+          halves
           title="Recent models"
           detail="Recently opened projects stay loaded, so switching back to one is instant. The oldest are let go first."
         >
-          <Choice
+          {/* (against the slider, whatever its length) */}
+          <span className="w-13 shrink-0 text-right font-mono text-sm text-muted-foreground tabular-nums">
+            {memoryOf(keptModels)}
+          </span>
+          {/* (it goes by steps: each is one of the amounts there are to choose) */}
+          <PillSlider
             label="Memory for recent models"
-            value={String(keptModels)}
-            onChange={(value) =>
-              change({ keptModels: Number(value) as KeptModels })
-            }
-            options={KEPT_MODELS.map((mb) => ({
-              value: String(mb),
-              label:
-                mb === 0 ? "Off" : mb < 1000 ? `${mb} MB` : `${mb / 1000} GB`,
-            }))}
+            min={0}
+            max={KEPT_MODELS.length - 1}
+            step={1}
+            stops
+            value={Math.max(0, KEPT_MODELS.indexOf(keptModels))}
+            onChange={(step) => change({ keptModels: KEPT_MODELS[step] })}
+            className="w-auto min-w-0 flex-1"
           />
         </Row>
       </Group>
