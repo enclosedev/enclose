@@ -1944,7 +1944,7 @@ export function BoardMode({
   const as: BoardAs = useStore((state) => state.view.boardAs)
   const { dark, backdrop, pcb } = useThemeColors()
   const ground = `#${backdrop.getHexString()}`
-  const { circuit, trouble, routed } = useCircuit(projectId, board)
+  const { circuit, schematic, trouble, routed } = useCircuit(projectId, board)
   const hand = useStore((state) => state.view.boardHand)
   const inspecting = React.useMemo(
     () => (circuit ? inspected(circuit) : null),
@@ -1958,7 +1958,14 @@ export function BoardMode({
   )
   const copper = as === "pcb" ? copperLayerOf(layer, board.layers) : "top"
   const turned = copper === "bottom"
-  const markup = useDrawn(circuit, as, pcb, dark, ground, copper)
+  const markup = useDrawn(
+    as === "schematic" ? schematic : circuit,
+    as,
+    pcb,
+    dark,
+    ground,
+    copper
+  )
   const size = sizeSaid(board)
   const making = useBeingMade(projectId, board)
   // (drawn over the board as it is made, from the top: the router's work is seen so)
@@ -2070,11 +2077,16 @@ export function BoardMode({
           routing={routing}
           circuit={as === "pcb" ? circuit : null}
           board={as === "pcb" ? inspecting : null}
-          schematic={as === "schematic" ? circuit : null}
+          schematic={as === "schematic" ? schematic : null}
           side={turned ? "bottom" : "top"}
           ground={ground}
           found={found}
           goneTo={goneTo}
+        />
+      ) : as === "schematic" && circuit && !schematic ? (
+        <Nothing
+          title="No schematic yet"
+          detail="The schematic is drawn when the board is built."
         />
       ) : trouble || markup === false ? (
         <Nothing
@@ -2133,11 +2145,15 @@ export function BoardMode({
                 (board.preview !== null || board.outdated) && (
                   <LastBuilt at={board.built} />
                 )
-              : as === "pcb" &&
-                board.built !== null &&
-                routed !== null && (
-                  <LastBuilt at={board.built} routed={routed} />
-                )}
+              : as === "schematic"
+                ? // (the build's, where what is drawn of the rest is newer)
+                  board.built !== null &&
+                  schematic !== null &&
+                  schematic !== circuit && <LastBuilt at={board.built} />
+                : board.built !== null &&
+                  routed !== null && (
+                    <LastBuilt at={board.built} routed={routed} />
+                  )}
         </div>
       )}
     </div>
@@ -2147,7 +2163,7 @@ export function BoardMode({
 /**
  * That the board in 3D is as it was last built, and when that was: the 3D is made only
  * by a full build, and the board has been written since (its quick look, which the
- * technical view and the schematic draw, is newer). In the technical view, the same of
+ * technical view draws, is newer). The same of its schematic, and in the technical view of
  * its routing, which only a full build makes too: drawn as it was routed then, or not
  * drawn, as parts have moved since.
  */

@@ -118,6 +118,20 @@ export function withRouting(
   }
 }
 
+/**
+ * The board to draw the schematic from: a quick look at it (`look`) has none, as it can
+ * take minutes to lay out, so its last build's is drawn (`built`). Null where neither has
+ * one.
+ */
+export function withSchematic(
+  look: Circuit,
+  built: Circuit | null
+): Circuit | null {
+  const drawn = (circuit: Circuit) =>
+    circuit.some((element) => element.type === "schematic_component")
+  return drawn(look) ? look : built && drawn(built) ? built : null
+}
+
 /** Where each part of a board is, and the board itself, in a line: the same while none has moved. */
 function placings(circuit: Circuit): string {
   const names = new Map(
@@ -156,12 +170,18 @@ export type Routed = "as built" | "not" | null
  * A board as tscircuit has it, for as long as it is wanted: null until it is loaded, and
  * while there is nothing built of it. While it is built again, the one before stays. A
  * quick look at it, newer than its build, is drawn with the build's routing, where that
- * still holds (see `withRouting`).
+ * still holds (see `withRouting`), and its schematic is the build's (`schematic`: null
+ * where there is none yet).
  */
 export function useCircuit(
   projectId: string,
   board: BoardSummary | null
-): { circuit: Circuit | null; trouble: string | null; routed: Routed } {
+): {
+  circuit: Circuit | null
+  schematic: Circuit | null
+  trouble: string | null
+  routed: Routed
+} {
   // a quick look at it as it is being written, where there is one newer than its build
   const url = !board
     ? null
@@ -180,6 +200,7 @@ export function useCircuit(
     of: string
     board: string | null
     circuit: Circuit | null
+    schematic: Circuit | null
     trouble: string | null
     routed: Routed
   } | null>(null)
@@ -187,16 +208,29 @@ export function useCircuit(
     if (!url) return
     let over = false
     void loadCircuit(url)
-      .then(async (circuit): Promise<{ circuit: Circuit; routed: Routed }> => {
-        if (!builtUrl) return { circuit, routed: null }
+      .then(async (look) => {
         // (a build that will not load leaves the quick look as it is)
-        const built = await loadCircuit(builtUrl).catch(() => null)
-        return built ? withRouting(circuit, built) : { circuit, routed: null }
+        const built = builtUrl
+          ? await loadCircuit(builtUrl).catch(() => null)
+          : null
+        const { circuit, routed } = built
+          ? withRouting(look, built)
+          : { circuit: look, routed: null }
+        // (its own where it has one: the same object, for it not to be drawn twice)
+        const from = withSchematic(look, built)
+        return { circuit, schematic: from === look ? circuit : from, routed }
       })
       .then(
-        ({ circuit, routed }) => {
+        ({ circuit, schematic, routed }) => {
           if (!over)
-            setHad({ of: url, board: id, circuit, trouble: null, routed })
+            setHad({
+              of: url,
+              board: id,
+              circuit,
+              schematic,
+              trouble: null,
+              routed,
+            })
         },
         (error: unknown) => {
           if (!over)
@@ -204,6 +238,7 @@ export function useCircuit(
               of: url,
               board: id,
               circuit: null,
+              schematic: null,
               trouble: error instanceof Error ? error.message : String(error),
               routed: null,
             })
@@ -213,17 +248,19 @@ export function useCircuit(
       over = true
     }
   }, [url, builtUrl, id])
-  if (!url) return { circuit: null, trouble: null, routed: null }
+  const none = { circuit: null, schematic: null, trouble: null, routed: null }
+  if (!url) return none
   // the board as it was before, while it is built again or looked at as it is being
   // written: but not another board's
   const same = had && had.board === id
   return same
     ? {
         circuit: had.circuit,
+        schematic: had.schematic,
         trouble: had.of === url ? had.trouble : null,
         routed: had.routed,
       }
-    : { circuit: null, trouble: null, routed: null }
+    : none
 }
 
 /** How big a board is, as it is said under its name: "40 × 25 mm". */

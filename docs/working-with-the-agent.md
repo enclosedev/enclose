@@ -241,7 +241,8 @@ opens in PCB mode by itself the first time it is built. A detailed board is buil
 steps: its parts placed, then connected, then routed. Each build shows
 as it comes in, and as the agent writes the board the app makes a quick look at it by itself, unrouted,
 so that its parts appear as they are put on it: even while what is written breaks
-tscircuit's rules, as a board half written does. While it is built, the foot of PCB mode
+tscircuit's rules, as a board half written does. Its schematic, which takes longer to lay
+out, stays as last built until it is built again. While it is built, the foot of PCB mode
 shows how far: **Laying out**, **Routing** (its phase and how far it has got) and
 **Finishing** (which of its files it is making: the STEP and 3D files, the Gerbers, the
 3D board, the parts' 3D models, or the checks it is ordered by). While it is routed, the technical view has what the router is
@@ -295,7 +296,8 @@ A board is kept in `pcb/` at the top of the project: its tscircuit file
 (`pcb/main.circuit.tsx`), a small file with its name and whether it is finished, and in
 `pcb/build/` what is built of it, which the agent builds with the app's
 [`kit/board.mjs`](../kit/board.mjs). That needs [Node.js](https://nodejs.org), and
-fetches tscircuit the first time. The parts on it come with their makers' own 3D models,
+fetches tscircuit the first time. (It runs a little faster with [Bun](https://bun.sh),
+which it uses where you have it.) The parts on it come with their makers' own 3D models,
 which the build fetches, so that the board in the model is the board as it will be made. [`kit/pcb.md`](../kit/pcb.md) says how a board is
 written and fitted into the model, and is what the agent reads before it makes one.
 

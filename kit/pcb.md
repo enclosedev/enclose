@@ -30,8 +30,9 @@ pcb/
     main.gerbers.zip    what a board house makes it from, which the user saves from
                         PCB mode or the list of boards: Gerbers, drill files, a BOM and
                         where each part goes
-    main.preview.json   a quick look at it, unrouted, which the app makes by itself as
-                        you write it, for the user to see it come together: leave it be
+    main.preview.json   a quick look at it, unrouted and without its schematic, which the
+                        app makes by itself as you write it, for the user to see it come
+                        together: leave it be
     main.pcb.png        pictures of it, for you to check it by
     main.schematic.png
     main.3d.png
@@ -64,6 +65,8 @@ built by itself: there is nothing to tell it. Do not copy the script into the pr
 
 - It needs Node.js 18 or later (`node --version`). Where there is none, say that the
   boards need Node.js, and offer to install it (`brew install node`, or nodejs.org).
+- tscircuit is run by Bun where there is one, and by Node.js where there is none: the
+  script sees to that, so run it with `node` either way.
 - The first build fetches tscircuit itself, some hundreds of megabytes, once, and takes
   a minute or two. Later builds take seconds, and longer for a board with much to route.
 - It prints tscircuit's errors and warnings. On an error the build fails and what was

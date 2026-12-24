@@ -232,7 +232,8 @@ there. It also says how far behind tscircuit's newest
 release the version boards are built with is (`TSCIRCUIT` in `kit/board.mjs`). That is
 kept at one version so that boards build alike from day to day, and moved on by hand when
 there is a reason to: a fix or a better router that is wanted, or about once a month.
-Build a few boards again with it before a release.
+Build a few boards again with it before a release, one of them with no Bun on the PATH:
+the script runs tscircuit with Node.js there, which is what most people have.
 
 What it does, a step at a time, which can also be done by hand:
 

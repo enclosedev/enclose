@@ -31,11 +31,12 @@
 // trying, as tscircuit's router draws that of itself: the app draws it over the board.
 // Both are gone when the build is over, however it ended.
 //
-// With --preview it builds only a quick look at the board, unrouted and with nothing
-// else made of it, into main.preview.json: the app does that by itself each time the
-// board's file is written while an agent is at work on it, so that the board can be
-// seen coming together, even while it still breaks tscircuit's rules. A preview is in a
-// folder of its own, and leaves the board's real build as it is.
+// With --preview it builds only a quick look at the board, unrouted, without its schematic
+// (which can take minutes to lay out on a big board, where the rest takes seconds) and
+// with nothing else made of it, into main.preview.json: the app does that by itself each
+// time the board's file is written while an agent is at work on it, so that the board can
+// be seen coming together, even while it still breaks tscircuit's rules. A preview is in
+// a folder of its own, and leaves the board's real build as it is.
 //
 // It is built in a folder of its own, out of the project, so that nothing of tscircuit's
 // is left in the project but what it made. Anything after the board's file is handed on
@@ -43,7 +44,9 @@
 // built before is left as it was, and it says why.
 //
 // It needs Node.js 18 or later, and the internet the first time, for tscircuit itself.
-import { execFileSync, spawn } from "node:child_process"
+// tscircuit is made to run under Bun, and is run so where there is one; where there is
+// none it is run under Node.js, with tsx for it to read a board's TypeScript by.
+import { execFileSync, spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
@@ -55,6 +58,9 @@ import { letteringOf } from "./board-lettering.mjs"
 
 /** The tscircuit it builds with: the one the app is known to work with. */
 const TSCIRCUIT = "tscircuit@0.0.3313"
+
+/** What has Node.js read a board's TypeScript, where there is no Bun to run tscircuit. */
+const TSX = "tsx@4.20.6"
 
 /**
  * What tscircuit is run with. All of it comes from npm's registry, none from git, so
@@ -164,59 +170,89 @@ function over() {
     fs.rmSync(path.join(built, `${name}.routing.json`), { force: true })
   }
 }
+/** What is being run of tscircuit's now: ended with this, and not left to go on alone. */
+const running = new Set()
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
   process.on(signal, () => {
+    // (at once: the router is busy, and hears nothing gentler until it is done)
+    for (const child of running) child.kill("SIGKILL")
     over()
     process.exit(1)
   })
 
-/**
- * Resolve the cached `tsci` CLI script from `.tscircuit.json` when available, so repeat
- * invocations run directly under Node instead of paying `npx` startup overhead each time.
- */
-let cachedCli
-function tsciCli() {
-  if (cachedCli !== undefined) return cachedCli
-  const kept = path.join(work, ".tscircuit.json")
+/** What has been asked of npx, kept in the work folder for the builds after. */
+const KEPT = path.join(work, ".tscircuit.json")
+function kept() {
   try {
-    const was = JSON.parse(fs.readFileSync(kept, "utf8"))
-    if (was.version === TSCIRCUIT && was.cli && fs.existsSync(was.cli)) {
-      cachedCli = was.cli
-      return cachedCli
-    }
-    if (was.version === TSCIRCUIT && was.entry && fs.existsSync(was.entry)) {
-      const cli = findCliNear(was.entry)
-      if (cli) {
-        cachedCli = cli
-        return cachedCli
-      }
-    }
+    const was = JSON.parse(fs.readFileSync(KEPT, "utf8"))
+    return was.version === TSCIRCUIT ? was : {}
   } catch {
-    // not cached yet
+    // nothing asked yet
+    return {}
   }
-  return null
+}
+const keepAsked = (more) =>
+  fs.writeFileSync(
+    KEPT,
+    JSON.stringify({ ...kept(), version: TSCIRCUIT, ...more })
+  )
+
+/**
+ * Where npx keeps a package, `spec`, fetched first where it is not there: its folder, or
+ * null where it cannot be had.
+ */
+function fetchedPackage(spec) {
+  // npx puts the folder of what it runs first on the PATH: the package is beside it
+  const find = `const p = require("path"), f = require("fs")
+for (const bin of (process.env.PATH ?? "").split(p.delimiter)) {
+  const at = p.join(bin, "..", ${JSON.stringify(spec.slice(0, spec.lastIndexOf("@")))})
+  if (f.existsSync(p.join(at, "package.json"))) { process.stdout.write(at); break }
+}`
+  try {
+    const at = execFileSync("npx", ["--yes", "-p", spec, "node", "-e", find], {
+      cwd: work,
+      env: TSCI_ENV,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      shell: process.platform === "win32",
+    }).trim()
+    return at && fs.existsSync(at) ? at : null
+  } catch {
+    return null
+  }
 }
 
-function findCliNear(entry) {
-  const parts = entry.split(path.sep)
-  const at = parts.lastIndexOf("node_modules")
-  if (at < 0) return null
-  const modules = parts.slice(0, at + 1).join(path.sep)
-  for (const pkgName of ["tscircuit", "@tscircuit/cli"]) {
-    const pkgDir = path.join(modules, ...pkgName.split("/"))
-    try {
-      const pkg = JSON.parse(
-        fs.readFileSync(path.join(pkgDir, "package.json"), "utf8")
-      )
-      const bin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin?.tsci
-      if (!bin) continue
-      const full = path.resolve(pkgDir, bin)
-      if (fs.existsSync(full)) return full
-    } catch {
-      // try next package
-    }
+/** A package's own account of itself, by the folder it is in. */
+const packageAt = (at) =>
+  JSON.parse(fs.readFileSync(path.join(at, "package.json"), "utf8"))
+
+/**
+ * What tscircuit's command line is run by, with what to give it before anything else:
+ * Bun, which it is made for, or Node.js with tsx. Node.js alone cannot read a board's
+ * .tsx file. Null where neither can be had. Worked out once.
+ */
+let runs
+function runner() {
+  if (runs !== undefined) return runs
+  runs = null
+  const entry = realTscircuit()
+  const cli = entry && path.join(tscircuitAt(entry), "cli.mjs")
+  if (!cli || !fs.existsSync(cli)) return runs
+  // (this script may itself be run by Bun)
+  const bun = process.versions.bun
+    ? process.execPath
+    : spawnSync("bun", ["--version"], { stdio: "ignore" }).status === 0
+      ? "bun"
+      : null
+  if (bun) return (runs = [bun, cli])
+  let { tsx } = kept()
+  if (!tsx || !fs.existsSync(tsx)) {
+    const at = fetchedPackage(TSX)
+    tsx = at && path.join(at, "dist", "loader.mjs")
+    if (!tsx || !fs.existsSync(tsx)) return runs
+    keepAsked({ tsx })
   }
-  return null
+  return (runs = [process.execPath, "--import", pathToFileURL(tsx).href, cli])
 }
 
 /**
@@ -226,19 +262,16 @@ function findCliNear(entry) {
  */
 function tsci(args, each = () => {}, quiet = false) {
   return new Promise((resolve) => {
-    const cli = tsciCli()
-    const child = cli
-      ? spawn(process.execPath, [cli, ...args], {
-          cwd: work,
-          stdio: ["ignore", "pipe", "pipe"],
-          env: TSCI_ENV,
-        })
-      : spawn("npx", ["--yes", "-p", TSCIRCUIT, "tsci", ...args], {
-          cwd: work,
-          stdio: ["ignore", "pipe", "pipe"],
-          env: TSCI_ENV,
-          shell: process.platform === "win32",
-        })
+    const by = runner()
+    // (where it cannot be found, npx is left to say why)
+    const [command, ...before] = by ?? ["npx", "--yes", "-p", TSCIRCUIT, "tsci"]
+    const child = spawn(command, [...before, ...args], {
+      cwd: work,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: TSCI_ENV,
+      shell: !by && process.platform === "win32",
+    })
+    running.add(child)
     for (const [stream, to] of [
       [child.stdout, process.stdout],
       [child.stderr, process.stderr],
@@ -251,9 +284,49 @@ function tsci(args, each = () => {}, quiet = false) {
         for (const line of lines) each(line.replace(/\x1b\[[0-9;]*m/g, ""))
       })
     }
-    child.on("error", (error) => resolve({ status: null, error }))
-    child.on("close", (status) => resolve({ status, error: null }))
+    child.on("error", (error) => {
+      running.delete(child)
+      resolve({ status: null, error })
+    })
+    child.on("close", (status) => {
+      running.delete(child)
+      resolve({ status, error: null })
+    })
   })
+}
+
+// What the router is trying, as it routes. tscircuit's command line makes the board with
+// the RootCircuit of the tscircuit it finds in the folder it builds in, or else its own:
+// so the work folder is given one of its own, which is tscircuit itself but for a
+// RootCircuit that also writes down what the router draws of its work as it goes (its
+// debug graphics, a few times a second), for the app to draw over the board. Where the
+// tscircuit npx keeps cannot be found, there is none, and the board builds as it would.
+// A preview's own tscircuit has its schematic left out instead: it has no routing.
+const routing = path.join(built, `${name}.routing.json`)
+if (!preview) fs.rmSync(routing, { force: true })
+const real = realTscircuit()
+if (real) {
+  // (with a node_modules of its own, the folder is looked in for all that the board
+  // imports, React with it, and no longer has it fetched: so it has the rest of what
+  // npx keeps beside tscircuit, as links)
+  const kept = real.slice(0, real.lastIndexOf(`${path.sep}tscircuit${path.sep}`))
+  const modules = path.join(work, "node_modules")
+  fs.mkdirSync(modules, { recursive: true })
+  for (const entry of fs.readdirSync(kept))
+    if (entry !== "tscircuit" && !entry.startsWith("."))
+      fs.symlinkSync(path.join(kept, entry), path.join(modules, entry), "junction")
+  const own = path.join(modules, "tscircuit")
+  fs.mkdirSync(own, { recursive: true })
+  fs.writeFileSync(
+    path.join(own, "package.json"),
+    JSON.stringify({ name: "tscircuit", type: "module", main: "index.mjs" })
+  )
+  fs.writeFileSync(
+    path.join(own, "index.mjs"),
+    preview
+      ? withoutSchematic(pathToFileURL(real).href)
+      : watchingRouter(pathToFileURL(real).href, routing)
+  )
 }
 
 if (preview) {
@@ -285,77 +358,31 @@ if (preview) {
   process.exit(0)
 }
 
-// What the router is trying, as it routes. tscircuit's command line makes the board with
-// the RootCircuit of the tscircuit it finds in the folder it builds in, or else its own:
-// so the work folder is given one of its own, which is tscircuit itself but for a
-// RootCircuit that also writes down what the router draws of its work as it goes (its
-// debug graphics, a few times a second), for the app to draw over the board. Where the
-// tscircuit npx keeps cannot be found, there is none, and the board builds as it would.
-const routing = path.join(built, `${name}.routing.json`)
-fs.rmSync(routing, { force: true })
-if (!preview) {
-  const real = realTscircuit()
-  if (real) {
-    // (with a node_modules of its own, the folder is looked in for all that the board
-    // imports, React with it, and no longer has it fetched: so it has the rest of what
-    // npx keeps beside tscircuit, as links)
-    const kept = real.slice(0, real.lastIndexOf(`${path.sep}tscircuit${path.sep}`))
-    const modules = path.join(work, "node_modules")
-    fs.mkdirSync(modules, { recursive: true })
-    for (const entry of fs.readdirSync(kept))
-      if (entry !== "tscircuit" && !entry.startsWith("."))
-        fs.symlinkSync(path.join(kept, entry), path.join(modules, entry), "junction")
-    const own = path.join(modules, "tscircuit")
-    fs.mkdirSync(own, { recursive: true })
-    fs.writeFileSync(
-      path.join(own, "package.json"),
-      JSON.stringify({ name: "tscircuit", type: "module", main: "index.mjs" })
-    )
-    fs.writeFileSync(
-      path.join(own, "index.mjs"),
-      watchingRouter(pathToFileURL(real).href, routing)
-    )
-  }
-}
-
 /**
  * Where the tscircuit that npx keeps for TSCIRCUIT is, as a file to import: asked of npx
  * once, and kept in the work folder for the builds after. Null where it cannot be found.
  */
 function realTscircuit() {
-  const kept = path.join(work, ".tscircuit.json")
-  try {
-    const was = JSON.parse(fs.readFileSync(kept, "utf8"))
-    if (was.version === TSCIRCUIT && fs.existsSync(was.entry)) return was.entry
-  } catch {
-    // not asked yet
-  }
-  // npx puts the folder of what it runs first on the PATH: tscircuit is beside it
-  const find = `const p = require("path"), f = require("fs")
-for (const bin of (process.env.PATH ?? "").split(p.delimiter)) {
-  const at = p.join(bin, "..", "tscircuit")
-  if (!f.existsSync(p.join(at, "package.json"))) continue
-  const pkg = JSON.parse(f.readFileSync(p.join(at, "package.json"), "utf8"))
+  const { entry: had } = kept()
+  if (had && fs.existsSync(had)) return had
+  const at = fetchedPackage(TSCIRCUIT)
+  if (!at) return null
+  const pkg = packageAt(at)
   const dot = pkg.exports?.["."]
-  const entry = (typeof dot === "string" ? dot : dot?.import ?? dot?.default) ?? pkg.module ?? pkg.main
-  if (entry) { process.stdout.write(p.join(at, entry)); break }
-}`
-  try {
-    const entry = execFileSync("npx", ["--yes", "-p", TSCIRCUIT, "node", "-e", find], {
-      cwd: work,
-      env: TSCI_ENV,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      shell: process.platform === "win32",
-    }).trim()
-    if (!entry || !fs.existsSync(entry)) return null
-    const cli = findCliNear(entry)
-    if (cli) cachedCli = cli
-    fs.writeFileSync(kept, JSON.stringify({ version: TSCIRCUIT, entry, cli }))
-    return entry
-  } catch {
-    return null
-  }
+  const named =
+    (typeof dot === "string" ? dot : (dot?.import ?? dot?.default)) ??
+    pkg.module ??
+    pkg.main
+  const entry = named && path.join(at, named)
+  if (!entry || !fs.existsSync(entry)) return null
+  keepAsked({ entry })
+  return entry
+}
+
+/** tscircuit's own folder, by the file in it that is imported. */
+function tscircuitAt(entry) {
+  const inside = `${path.sep}node_modules${path.sep}tscircuit`
+  return entry.slice(0, entry.lastIndexOf(inside + path.sep) + inside.length)
 }
 
 /** The folder of packages the tscircuit that npx keeps for TSCIRCUIT is in, or null. */
@@ -365,6 +392,25 @@ function modulesOfTscircuit() {
   const parts = entry.split(path.sep)
   const at = parts.lastIndexOf("node_modules")
   return at < 0 ? null : parts.slice(0, at + 1).join(path.sep)
+}
+
+/**
+ * The tscircuit a preview's work folder has: the real one at `real` (a file URL), but for
+ * a RootCircuit that leaves the schematic out, whatever the board says.
+ */
+function withoutSchematic(real) {
+  return `// Written by Enclose's kit/board.mjs for this preview alone: tscircuit itself, but for a
+// RootCircuit that leaves the schematic out.
+import { RootCircuit as Root } from ${JSON.stringify(real)}
+export * from ${JSON.stringify(real)}
+
+export class RootCircuit extends Root {
+  constructor(...args) {
+    super(...args)
+    this.schematicDisabled = true
+  }
+}
+`
 }
 
 /**
@@ -492,7 +538,7 @@ try {
   )
   if (ran.error)
     stop(
-      `Could not run npx: ${ran.error.message}. tscircuit needs Node.js 18 or later.`
+      `Could not run tscircuit: ${ran.error.message}. It needs Node.js 18 or later.`
     )
   if (ran.status !== 0) {
     console.error(

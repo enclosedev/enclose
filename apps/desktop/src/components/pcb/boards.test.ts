@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vitest"
 
 import type { BoardSummary, ConversationSummary } from "@shared/api"
-import { AT_BOARD_MS, boardAtWork, sizeSaid, withRouting } from "./boards"
+import {
+  AT_BOARD_MS,
+  boardAtWork,
+  sizeSaid,
+  withRouting,
+  withSchematic,
+} from "./boards"
 
 // the window's store, which the hooks beside it read: sizeSaid needs none of it
 vi.mock("@/lib/store", () => ({ useStore: () => null }))
@@ -138,5 +144,23 @@ describe("withRouting", () => {
   it("says nothing where the build was not routed either", () => {
     const unrouted = [board, ...part(5), trace("written")]
     expect(withRouting(look, unrouted)).toEqual({ circuit: look, routed: null })
+  })
+})
+
+describe("withSchematic", () => {
+  const bare = [{ type: "pcb_board" }]
+  const drawn = [...bare, { type: "schematic_component" }]
+
+  it("draws the last build's schematic, where a quick look has none", () => {
+    expect(withSchematic(bare, drawn)).toBe(drawn)
+  })
+
+  it("draws its own where it has one", () => {
+    expect(withSchematic(drawn, [...drawn])).toBe(drawn)
+  })
+
+  it("has none before the board is first built", () => {
+    expect(withSchematic(bare, null)).toBeNull()
+    expect(withSchematic(bare, bare)).toBeNull()
   })
 })
