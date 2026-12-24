@@ -3,7 +3,7 @@
 // the project folder, resuming the conversation it belongs to, and turns what it
 // reports into the items the window shows. A project can have had any number of
 // conversations, and all of them are kept; only one of them is carried on at a time.
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 
@@ -62,6 +62,7 @@ import { MATERIALS, materialSaid } from "../shared/materials"
 import { pictureMark, pictureName } from "../shared/pictures"
 import { replyOf } from "../shared/reply"
 import { Following, findBoards } from "./boards"
+import { endLeftovers, JOB_MARK } from "./leftovers"
 import { relink } from "./map"
 import type { Changes } from "./changes"
 import {
@@ -3539,10 +3540,13 @@ export class Threads {
         (fitting) => job.fitting.push(fitting)
       ),
     }
+    // (all it starts is known by the mark, to be ended with it: see leftovers.ts)
+    const mark = randomUUID()
+    const launch = this.deps.launch(provider) ?? { path: "", args: [], env: {} }
     const turn: Turn = {
       cwd: project.path,
       ownSettings: this.deps.projects.goesByOwnSettings(projectId),
-      launch: this.deps.launch(provider) ?? { path: "", args: [], env: {} },
+      launch: { ...launch, env: { ...launch.env, [JOB_MARK]: mark } },
       manner,
       content: jobAsked(board, name, brief),
       guide: told,
@@ -3662,6 +3666,9 @@ export class Threads {
       finish()
       job.notes.end()
       for (const settle of [...job.pending.values()]) settle("deny")
+      // what it left running goes with it, however it ended: before what it changed is
+      // looked at, so that nothing is still being written
+      await endLeftovers(mark).catch(() => 0)
       // (a change of its conversation's, where the folder is that one's alone: one that
       // is no conversation's would cut what can be taken back in every one)
       if (pending && this.books.get(projectId) === book)

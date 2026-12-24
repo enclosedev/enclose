@@ -3856,7 +3856,10 @@ if (!app.requestSingleInstanceLock()) {
       },
       // (how long it took, how far it got and how much is on it: nothing of what the
       // board is or is called)
-      onBoardMade: (_, made) =>
+      onBoardMade: (projectId, made) => {
+        // (one that was stopped is looked at no more, unless its conversation is at work)
+        if (made.outcome === "stopped" && !threads?.working(projectId))
+          previews.stop(projectId)
         analytics?.record("board made", {
           ...mannerSaid(made.manner),
           outcome: made.outcome,
@@ -3876,7 +3879,8 @@ if (!app.requestSingleInstanceLock()) {
           vias: made.made?.vias ?? null,
           layers: made.made?.layers ?? null,
           artwork: made.made?.artwork ?? null,
-        }),
+        })
+      },
       onSignedOut: (id) => providers.signedOut(id),
     })
     drafts = new Drafts({

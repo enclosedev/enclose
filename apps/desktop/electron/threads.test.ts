@@ -820,6 +820,9 @@ function talking(
 ) {
   const flag = path.join(dir, "go")
   const heard = path.join(dir, "heard.jsonl")
+  // where there is such a file, each turn starts something on its own, that would go on
+  // after it, and writes down there which process it is
+  const leaves = path.join(dir, "leaves")
   // how full the thread is said to be at the end of a turn, and once it is compacted:
   // nothing is said of it where there is no file of it
   const full = path.join(dir, "full.json")
@@ -829,12 +832,18 @@ function talking(
     false,
     `
 import fs from "node:fs"
+import { spawn } from "node:child_process"
 let ticking = null
 on("initialize", () => ({}))
 on("thread/start", () => ({ thread: { id: "thread-1" } }))
 on("thread/resume", () => ({ thread: { id: "thread-1" } }))
 on("turn/start", (params) => {
   fs.appendFileSync(${JSON.stringify(heard)}, JSON.stringify(params.input.map((piece) => piece.text ?? "").join("\\n")) + "\\n")
+  if (fs.existsSync(${JSON.stringify(leaves)})) {
+    const left = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { detached: true, stdio: "ignore" })
+    left.unref()
+    fs.appendFileSync(${JSON.stringify(leaves)}, left.pid + "\\n")
+  }
   ticking = setInterval(() => {
     if (!fs.existsSync(${JSON.stringify(flag)})) return
     clearInterval(ticking)
@@ -1398,6 +1407,39 @@ describe("a board made in the background", () => {
     expect(made[0].steps.placing).toBeGreaterThanOrEqual(0)
     hold()
   })
+
+  it.skipIf(process.platform === "win32")(
+    "ends what its agent left running when it is stopped, and not what a turn did",
+    async () => {
+      const { threads, say, go, hold, make, made } = talking(dir, {
+        each: true,
+      })
+      const leaves = path.join(dir, "leaves")
+      const left = () =>
+        fs.readFileSync(leaves, "utf8").split("\n").filter(Boolean).map(Number)
+      const alive = (pid: number) => {
+        try {
+          return process.kill(pid, 0)
+        } catch {
+          return false
+        }
+      }
+      fs.writeFileSync(leaves, "")
+      say("Make the board in detail", null)
+      await make("main", "A clock board.")
+      go()
+      await until(() => threads.jobOf(ID) !== null && left().length === 2)
+      const [turns, jobs] = left()
+      try {
+        threads.stopJob(ID)
+        await until(() => made.length === 1)
+        expect([turns, jobs].map(alive)).toEqual([true, false])
+      } finally {
+        for (const pid of [turns, jobs]) if (alive(pid)) process.kill(pid)
+        hold()
+      }
+    }
+  )
 
   it("is stopped when its project is taken off the list", async () => {
     const { threads, say, go, hold, make, made } = talking(dir, { each: true })

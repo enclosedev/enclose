@@ -1,8 +1,8 @@
 // A quick look at a circuit board as it is being written. While an agent is at work in a
 // project, each time it writes one of the project's boards the app builds it again by
-// itself, unrouted and with nothing else made of it (kit/board.mjs --preview), so that
-// the board is seen coming together in PCB mode as the agent writes it, and not only
-// when it builds it. A board that is being built for real is left to that.
+// itself, unrouted, without its schematic and with nothing else made of it (kit/board.mjs
+// --preview), so that the board is seen coming together in PCB mode as the agent writes
+// it, and not only when it builds it. A board that is being built for real is left to that.
 import { spawn, type ChildProcess } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
@@ -79,6 +79,19 @@ export class Previews {
       if (this.again.delete(key) && this.deps.working(projectId))
         this.make(key, projectId, root, board)
     })
+  }
+
+  /** The work on a project was stopped: no more is looked at of its boards. */
+  stop(projectId: string) {
+    const its = (key: string) => key.startsWith(`${projectId}:`)
+    for (const [key, timer] of this.timers)
+      if (its(key)) {
+        clearTimeout(timer)
+        this.timers.delete(key)
+      }
+    for (const key of this.again) if (its(key)) this.again.delete(key)
+    // (the script ends what it is running of tscircuit's with itself)
+    for (const [key, child] of this.running) if (its(key)) child.kill()
   }
 
   close() {
