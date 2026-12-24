@@ -91,6 +91,7 @@ const top = path.join(
   `${createHash("sha1").update(folder).digest("hex").slice(0, 12)}-tries-${name}`
 )
 const kept = path.join(top, "best")
+const keptRoutes = path.join(kept, "routes")
 fs.mkdirSync(kept, { recursive: true })
 
 // One at a time: two of these at once would be four boards routed at once.
@@ -177,9 +178,34 @@ function leftOff() {
 }
 
 function bestSaid() {
-  return past.best
-    ? `The best of them, ${past.best.label}: ${past.best.said}\n(It is kept in ${path.join(kept, `${name}${ENDING}`)}.)\n\n`
+  if (!past.best) return ""
+  return `The best of them, ${past.best.label}: ${past.best.said}\n(It is kept in ${path.join(kept, `${name}${ENDING}`)}.${routesSaid()})\n\n`
+}
+
+/** Where what the best one's finished phases laid is, if any of it was saved. */
+function routesSaid() {
+  return fs.existsSync(keptRoutes)
+    ? ` What its finished phases laid is in ${keptRoutes}.`
     : ""
+}
+
+/**
+ * Keep the routes of each phase that was finished, which tscircuit leaves in its own
+ * folder as a phase takes them (`pcbTracePaths`), by which phase it was: phase-0.json.
+ */
+function keepRoutes(own) {
+  fs.rmSync(keptRoutes, { recursive: true, force: true })
+  const left = path.join(own, "autorouting-artifacts")
+  if (!fs.existsSync(left)) return
+  for (const file of fs.readdirSync(left, { recursive: true })) {
+    const of = /-phase-(\w+)-order-\d+(-stage-\d+)?\.pcb-trace-paths\.json$/.exec(file)
+    if (!of) continue
+    fs.mkdirSync(keptRoutes, { recursive: true })
+    fs.copyFileSync(
+      path.join(left, file),
+      path.join(keptRoutes, `phase-${of[1]}${of[2] ?? ""}.json`)
+    )
+  }
 }
 
 /** All that is in the board's folder but its own file and what was built, as one hash. */
@@ -361,6 +387,7 @@ async function tried(slot, { label, source }, minutes) {
     fs.writeFileSync(path.join(kept, `${name}${ENDING}`), source)
     if (circuit) fs.copyFileSync(made, path.join(kept, `${name}.circuit.json`))
     else fs.rmSync(path.join(kept, `${name}.circuit.json`), { force: true })
+    keepRoutes(own)
   }
   // (what it made is some megabytes: it is not left lying there until the next)
   fs.rmSync(path.join(work, "dist"), { recursive: true, force: true })
@@ -415,7 +442,7 @@ remember()
 
 if (good)
   console.log(
-    `\nIt routes: ${path.join(kept, `${name}${ENDING}`)}\nMake that the board's file, and build it.`
+    `\nIt routes: ${path.join(kept, `${name}${ENDING}`)}\nMake that the board's file, and build it.${routesSaid()}`
   )
 else if (round.tries.length >= TRIES || minutesLeft() < 1)
   console.log(`\n${spent()}`)

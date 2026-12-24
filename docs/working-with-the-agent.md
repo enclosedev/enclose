@@ -250,7 +250,8 @@ trying drawn over the board as it goes, a few times a second: the ways it is try
 amber, the places it is going between, and the room it has cut the board into. A crowded board is first tried out ([`kit/board-try.mjs`](../kit/board-try.mjs)), two ways
 at once at the most: after ten tries, or 45 minutes, the agent has to change something
 about the board (more layers, say) to go on, and after the third time it stops and says
-what is left, for you to choose. A board made in detail in the background has
+what is left, for you to choose. Wires the router laid well can be kept as they are, in the
+project's `pcb/routes/`. A board made in detail in the background has
 its steps at the foot of PCB mode instead, in a row: **Placing parts**, **Connecting**,
 **Routing** and **Checking**, each with how long it took, how long it has been going,
 or that it has not started yet; and small, on its card in the conversation, how far it

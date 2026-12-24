@@ -394,6 +394,59 @@ follows it as it routes. Help it where it needs help:
 
 (https://docs.tscircuit.com/elements/fanout and /elements/autoroutingphase have more.)
 
+### Planes of ground and power
+
+On a board of four layers or more, ground and power are poured over inner layers of their
+own, and the pins that want them go straight down to them. Two things make that work:
+
+```tsx
+<copperpour connectsTo="net.GND" layer="inner1" clearance="0.2mm" boardEdgeMargin="0.5mm" />
+<copperpour connectsTo="net.V3_3" layer="inner2" clearance="0.2mm" boardEdgeMargin="0.5mm" />
+<autoroutingphase phaseIndex={0} autorouter="fanout" fanoutPourNetMap={{ inner1: ["GND"], inner2: ["V3_3"] }} />
+<trace from=".C1 > .pin2" to="net.GND" routingPhaseIndex={0} />
+```
+
+- Give each pin of those nets its own via to the plane, in a phase before the rest: the
+  `fanout` phase above, with every trace to one of those nets in it
+  (`routingPhaseIndex`). A plane that nothing of its net comes down to is left off the
+  board, and neither the router nor the checks say so.
+- Do not set `unbroken` on a pour that covers the board. It is meant to keep signals out
+  of the plane, but the router then hardly changes layers any more, not even to one that
+  is free: tried on crowded boards of four and six layers, every one with even a single
+  plane set so came out with faults, and every one without it came out clean. Moving
+  parts does not mend that. Over a small area it does no harm: under a part whose
+  current or noise wants whole copper, say (an `outline`). A `<keepout>` over a plane is
+  no way round it, and a `<bus>`'s `pcbAllowedLayers` is not heeded.
+- So signals may cross the planes, and a wire across one cuts it. Once it routes, look at
+  the planes in `pcb/build/<name>.circuit.json`: each has its `pcb_copper_pour`, by
+  layer and net, in one piece, or in pieces that are joined; every pin of its net reaches
+  it; and no long slot runs under a fast signal, or across the way the current goes. Say
+  in your reply how they came out.
+
+### Keeping what a phase laid
+
+A phase can be given its routes, in place of having them worked out: tscircuit saves
+those of each phase it finishes, and `board-try.mjs` keeps the best try's, by phase, in
+the `routes/` folder it names (`phase-0.json`). Copy one into `pcb/routes/`, and hand it
+to the phase it is of, which keeps its connections:
+
+```tsx
+import power from "./routes/power.json"
+
+<autoroutingphase phaseIndex={0} connections={["U1.pin1", "J1.pin2"]} pcbTracePaths={power as any} />
+```
+
+- It is for wires that came out as they should be and are not to change: power, a motor's
+  wires, a short run beside a crystal.
+- It does not make the rest easier to route. The router can move what an earlier phase
+  laid to make way for a later one, and cannot move these. Keep few of them, and where
+  a later phase stops beside one, let the router have it again.
+- Not every phase is saved: one that moved wires of a phase before it has no file.
+- They hold for the parts where they are. Move a part they go to, and the build stops
+  with "Saved phase path … must end at another connection endpoint": take the routes off
+  that phase, and have it routed again.
+- Hand a phase only what the router laid, and never paths a script of yours worked out.
+
 ### Trying a routing out
 
 A crowded board can take the router many minutes, and seldom routes the first time. Try

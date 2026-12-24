@@ -59,6 +59,12 @@ for (const line of fs.readFileSync("main.circuit.tsx", "utf8").split("\\n")) {
     made([{ type: "pcb_autorouting_error", message: "No path" }])
     process.exitCode = 1
   }
+  if (line.startsWith("saves")) {
+    const [, phase, what] = line.split(" ")
+    const at = ".tscircuit/autorouting-artifacts/main-circuit-tsx-1a2b"
+    fs.mkdirSync(at, { recursive: true })
+    fs.writeFileSync(at + "/subcircuit_0-phase-" + phase + "-order-0.pcb-trace-paths.json", what)
+  }
   if (line === "overlaps") { made([{ type: "pcb_placement_error", message: "R3 overlaps R4" }]); process.exitCode = 1 }
 }
 log("ended")
@@ -133,6 +139,28 @@ describe.skipIf(process.platform === "win32")("board-try.mjs", () => {
       "main.circuit.tsx",
       "parts",
     ])
+  })
+
+  it("keeps what the best one's finished phases laid, and no other's", async () => {
+    const routes = () => path.join(tries(), "best/routes")
+    const [saves, worse, good] = ways({
+      saves: "saves 0 [1]\nsaves 1 [2]\njams 2\n",
+      worse: "saves 0 [3]\njams 9\n",
+      good: "routes\n",
+    })
+    const first = await run([saves])
+    expect(first.said).toContain(routes())
+    expect(fs.readdirSync(routes()).sort()).toEqual([
+      "phase-0.json",
+      "phase-1.json",
+    ])
+    await run([worse])
+    expect(fs.readFileSync(path.join(routes(), "phase-0.json"), "utf8")).toBe(
+      "[1]"
+    )
+    const last = await run([good])
+    expect(last.said).not.toContain(routes())
+    expect(fs.existsSync(routes())).toBe(false)
   })
 
   it("routes two at once at the most, in the same folders, and leaves no copies", async () => {
