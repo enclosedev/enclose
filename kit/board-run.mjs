@@ -11,6 +11,8 @@ import fs from "node:fs"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 
+import { NOTING_POURS } from "./board-planes.mjs"
+
 /** The tscircuit boards are built with: the one the app is known to work with. */
 export const TSCIRCUIT = "tscircuit@0.0.3313"
 
@@ -240,6 +242,6 @@ export class RootCircuit extends Root {
     super(...args)
     this.schematicDisabled = true
   }
-}
+${NOTING_POURS}}
 `
 }

@@ -409,7 +409,7 @@ own, and the pins that want them go straight down to them. Two things make that 
 - Give each pin of those nets its own via to the plane, in a phase before the rest: the
   `fanout` phase above, with every trace to one of those nets in it
   (`routingPhaseIndex`). A plane that nothing of its net comes down to is left off the
-  board, and neither the router nor the checks say so.
+  board, and tscircuit does not say so: the trials and the checks do.
 - Do not set `unbroken` on a pour that covers the board. It is meant to keep signals out
   of the plane, but the router then hardly changes layers any more, not even to one that
   is free: tried on crowded boards of four and six layers, every one with even a single
@@ -417,11 +417,11 @@ own, and the pins that want them go straight down to them. Two things make that 
   parts does not mend that. Over a small area it does no harm: under a part whose
   current or noise wants whole copper, say (an `outline`). A `<keepout>` over a plane is
   no way round it, and a `<bus>`'s `pcbAllowedLayers` is not heeded.
-- So signals may cross the planes, and a wire across one cuts it. Once it routes, look at
-  the planes in `pcb/build/<name>.circuit.json`: each has its `pcb_copper_pour`, by
-  layer and net, in one piece, or in pieces that are joined; every pin of its net reaches
-  it; and no long slot runs under a fast signal, or across the way the current goes. Say
-  in your reply how they came out.
+- So signals may cross the planes, and a wire across one cuts it. The trials and the
+  checks say where a net that is poured is left in pieces that nothing joins, and which
+  pins are cut off. What they cannot judge, look at yourself: that no long slot runs
+  under a fast signal, or across the way the current goes. Say in your reply how the
+  planes came out.
 
 ### Keeping what a phase laid
 
@@ -551,8 +551,10 @@ your reply how each came out:
 5. Up to date: the Gerbers' zip is of the board as its file is now. Only a build makes
    it, so build again after any change; never edit the zip by hand, which the next
    build writes over.
-6. tscircuit's checks: no shorts, a whole netlist, and parts placed clear of each other.
-7. What the assembly costs, for the user to know: the parts through the board and those
+6. Planes: every pour the board asks for is on it, and each net that is poured is all one
+   piece, with every pin of it joined (see Planes of ground and power).
+7. tscircuit's checks: no shorts, a whole netlist, and parts placed clear of each other.
+8. What the assembly costs, for the user to know: the parts through the board and those
    on the underside (see Choosing parts).
 
 A check that could not be run, offline or turned away, is not a pass: say which, and

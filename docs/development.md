@@ -604,7 +604,8 @@ address in `ENCLOSE_SERVER` for its app.
   [`kit/board-try.mjs`](../kit/board-try.mjs), which tries out how it routes (both run
   tscircuit by [`kit/board-run.mjs`](../kit/board-run.mjs)), and
   [`kit/board-check.mjs`](../kit/board-check.mjs), which checks it before it is
-  ordered from JLCPCB and mends its BOM and placement file.
+  ordered from JLCPCB and mends its BOM and placement file. Its planes of ground and
+  power are checked by [`kit/board-planes.mjs`](../kit/board-planes.mjs), in a trial too.
 - The inspiration board:
   [`shared/inspiration-format.ts`](../apps/desktop/shared/inspiration-format.ts).
 - A firmware: [`shared/firmware-format.ts`](../apps/desktop/shared/firmware-format.ts),

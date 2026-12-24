@@ -287,7 +287,8 @@ it needs. A finished board is checked as it would be ordered each time it is bui
 the agent says how the checks came out: every part has a JLCPCB number of a part in stock,
 sits on its pads as JLCPCB turns it, and has a 3D model; its lettering is in capitals,
 reads upright and runs into nothing; the zip is of the board as it is
-now; tscircuit finds no shorts and no parts in each other's way; and which parts cost
+now; its planes of ground and power are all there, and none is cut into pieces that
+leave a pin joined to nothing; tscircuit finds no shorts and no parts in each other's way; and which parts cost
 more to assemble, through the board or on its underside. The agent can print artwork on
 a board too: your logo, from an SVG, PNG or JPEG file you give it, or something it draws
 ([`kit/board-art.mjs`](../kit/board-art.mjs)). An SVG dropped on your message is printed

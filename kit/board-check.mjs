@@ -14,10 +14,11 @@
 //   3. each part has a 3D model, for the board in 3D;
 //   4. the lettering and artwork printed on it read as they should (board-lettering.mjs);
 //   5. the Gerbers' zip is of the board as its file is now;
-//   6. and, for the user to know, which parts cost more to have assembled: those
+//   6. its planes of ground and power are on it, and whole (board-planes.mjs);
+//   7. and, for the user to know, which parts cost more to have assembled: those
 //      through the board, and those on its underside.
 //
-// It ends with 0 when the first five pass, and 1 when any does not, or could not be
+// It ends with 0 when the first six pass, and 1 when any does not, or could not be
 // checked (offline, say). The build uses it too: what it can mend in the zip, the BOM's
 // columns and the placement file's, it mends as it builds (`mendOrder`).
 //
@@ -31,6 +32,7 @@ import { pathToFileURL } from "node:url"
 import zlib from "node:zlib"
 
 import { letteringOf } from "./board-lettering.mjs"
+import { planesOf } from "./board-planes.mjs"
 
 /** How far a pad of JLCPCB's footprint can be from the board's own and be on it, mm. */
 const ON_PAD = 0.2
@@ -870,7 +872,23 @@ export async function checkBoard(folder, name, keep = FOOTPRINTS) {
     checks.push({ title: "Up to date", passed, lines })
   }
 
-  // 6. what the assembly costs
+  // 6. the planes, and what else is poured
+  {
+    const wrong = planesOf(circuit)
+    checks.push({
+      title: "Planes",
+      passed: wrong.length === 0,
+      lines: wrong.length
+        ? wrong
+        : [
+            circuit.some((one) => one.type === "pcb_copper_pour")
+              ? "Every pour the board asks for is on it, and each net that is poured is all one piece."
+              : "Nothing is poured on it.",
+          ],
+    })
+  }
+
+  // 7. what the assembly costs
   {
     const lines = []
     const through = parts.filter((part) => part.throughHole)

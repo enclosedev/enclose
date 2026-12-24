@@ -32,6 +32,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 
+import { planesOf } from "./board-planes.mjs"
 import { endRunning, tscircuitIn, withoutSchematic } from "./board-run.mjs"
 
 /** How many are tried, and for how long all told, before the board has to change, min. */
@@ -272,6 +273,9 @@ function faultsOf(circuit) {
 function outcomeOf({ heard, circuit, late, minutes }) {
   const { phase, phases, routed, share, stopped } = heard
   const faults = circuit ? faultsOf(circuit) : []
+  // (its planes too, which tscircuit says nothing of: once it has all of its wires)
+  if (circuit && phase > 0 && stopped === null && !late)
+    faults.push(...planesOf(circuit).map((said) => ({ type: "planes", said })))
   const list = (some) =>
     some
       .slice(0, SAID)

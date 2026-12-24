@@ -54,6 +54,7 @@ import { pathToFileURL } from "node:url"
 
 import { checkBoard, mendOrder, passedAll, said } from "./board-check.mjs"
 import { letteringOf } from "./board-lettering.mjs"
+import { NOTING_POURS } from "./board-planes.mjs"
 import { endRunning, tscircuitIn, withoutSchematic } from "./board-run.mjs"
 
 /** What a board's file is called: its name, as the app knows the board by it, and this. */
@@ -274,7 +275,7 @@ export class RootCircuit extends Root {
       }
     })
   }
-}
+${NOTING_POURS}}
 `
 }
 
