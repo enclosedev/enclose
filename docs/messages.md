@@ -72,6 +72,14 @@ A message that was sent shows its pictures over what it said. They are kept with
 app's own state, not in the project's folder, for as long as the project is on the list.
 Grok and opencode cannot see them: they get your words, and the conversation says so.
 
+## A message again
+
+With the message box empty, the up arrow brings back the last message you wrote in the
+conversation, to change or to send again. Up again goes to the one before it, and down
+comes back, to the empty box in the end. Once you move the caret or change a word, the
+arrows move through the text as they always do. Only the words come back, not the
+pictures or what was said of parts.
+
 ## While the agent is at work
 
 More can be said in a conversation the agent is at work in. It waits its turn, marked

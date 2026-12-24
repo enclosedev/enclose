@@ -66,6 +66,7 @@ import { useInspiration } from "@/lib/inspiration"
 import { matching, nearness, putIn, tokenAt } from "@/lib/mentions"
 import { isPicture } from "@/lib/pictures"
 import { inLine } from "@/lib/quotes"
+import { saidIn, stepIn, type Recalled } from "@/lib/recall"
 import {
   answering,
   barred,
@@ -905,7 +906,13 @@ export const Composer = React.memo(function Composer({
     found && (found.kind === "part" || answers === "claude") ? found : null
   const naming = token ? `${token.kind}:${token.from}` : null
   if (shut !== null && shut !== naming) setShut(null)
-  const calling = token !== null && naming !== shut ? token : null
+  // A message brought back with the up arrow (see `recall`), for as long as nothing in it
+  // is changed. The names in it are written already: none of them brings up the list,
+  // which would take the arrows and Enter.
+  const [brought, setBrought] = React.useState<Recalled | null>(null)
+  const recalled = brought?.text === text ? brought : null
+  const calling =
+    token !== null && naming !== shut && recalled === null ? token : null
   const kind = calling?.kind ?? null
   const projectId = project?.id ?? null
   const has = useStore((state) =>
@@ -985,8 +992,12 @@ export const Composer = React.memo(function Composer({
   // the caret goes after a name that was put in, once the box holds it
   const caretTo = React.useRef<number | null>(null)
   React.useLayoutEffect(() => {
+    const at = box.current
     if (caretTo.current === null) return
-    box.current?.setSelectionRange(caretTo.current, caretTo.current)
+    at?.setSelectionRange(caretTo.current, caretTo.current)
+    // (which does not bring it into sight, where there is more than the box shows)
+    if (at && caretTo.current === at.value.length)
+      at.scrollTop = at.scrollHeight
     caretTo.current = null
   }, [text])
   const pick = (choice: Choice) => {
@@ -998,6 +1009,25 @@ export const Composer = React.memo(function Composer({
     setCaret(put.caret)
   }
   const follow = (at: HTMLTextAreaElement) => setCaret(at.selectionStart)
+
+  // In an empty box the up arrow brings back the last message, and again the one before
+  // it; down goes the other way, to the empty box in the end. Once the caret has been
+  // moved, or a word changed, the arrows are the writing's own. Whether it did.
+  const recall = (at: HTMLTextAreaElement, by: -1 | 1) => {
+    const atEnd =
+      at.selectionStart === text.length && at.selectionEnd === text.length
+    if (!open || !(text === "" ? by < 0 : recalled && atEnd)) return false
+    const said = saidIn(useStore.getState().items[open.id] ?? [], open.queued)
+    const next = stepIn(said, recalled?.id ?? null, by)
+    // (before the first there is nothing, and up goes to the top of what is written)
+    if (!next && by < 0) return false
+    const put = next?.text ?? ""
+    setBrought(next)
+    caretTo.current = put.length
+    setText(put)
+    setCaret(put.length)
+    return true
+  }
 
   // A picture that is pasted goes on the message, and its mark goes into what is being
   // written, where the caret is: so that the words can say which picture they mean.
@@ -1193,6 +1223,18 @@ export const Composer = React.memo(function Composer({
               pictures.length > 0 &&
               !event.nativeEvent.isComposing &&
               unmark(event.currentTarget, event.key)
+            ) {
+              event.preventDefault()
+              return
+            }
+            if (
+              (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+              !event.shiftKey &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.altKey &&
+              !event.nativeEvent.isComposing &&
+              recall(event.currentTarget, event.key === "ArrowUp" ? -1 : 1)
             ) {
               event.preventDefault()
               return

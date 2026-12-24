@@ -118,6 +118,7 @@ settings follows what they are set to.
 |---|---|
 | Enter | In the box at a part: keep what you wrote for the next message |
 | Cmd+Enter | In the box at a part: send at once, with everything gathered |
+| Up | In an empty message box: [your last message](messages.md#a-message-again), and again for the one before it. Down goes back |
 | @ | [A part by name, or a picture of the inspiration board](messages.md#parts-skills-and-commands-by-name) |
 | $ | A skill by name, where it is Claude that answers |
 | / | A command, at the start of a message, where it is Claude that answers |
