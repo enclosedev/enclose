@@ -229,7 +229,7 @@ published it waits for GitHub to put the Linux installers on it, and is not done
 every one of them is there. `-- --dry` only sees that everything is ready. If it stops
 after the version was committed, run it again with that version and it goes on from
 there. It also says how far behind tscircuit's newest
-release the version boards are built with is (`TSCIRCUIT` in `kit/board.mjs`). That is
+release the version boards are built with is (`TSCIRCUIT` in `kit/board-run.mjs`). That is
 kept at one version so that boards build alike from day to day, and moved on by hand when
 there is a reason to: a fix or a better router that is wanted, or about once a month.
 Build a few boards again with it before a release, one of them with no Bun on the PATH:
@@ -600,7 +600,9 @@ address in `ENCLOSE_SERVER` for its app.
   [`kit/assembly.md`](../kit/assembly.md) for how one is worked out.
 - A circuit board: [`shared/board-format.ts`](../apps/desktop/shared/board-format.ts),
   [`kit/pcb.md`](../kit/pcb.md) for how one is made, and
-  [`kit/board.mjs`](../kit/board.mjs), which builds it, and
+  [`kit/board.mjs`](../kit/board.mjs), which builds it,
+  [`kit/board-try.mjs`](../kit/board-try.mjs), which tries out how it routes (both run
+  tscircuit by [`kit/board-run.mjs`](../kit/board-run.mjs)), and
   [`kit/board-check.mjs`](../kit/board-check.mjs), which checks it before it is
   ordered from JLCPCB and mends its BOM and placement file.
 - The inspiration board:

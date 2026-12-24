@@ -394,10 +394,40 @@ follows it as it routes. Help it where it needs help:
 
 (https://docs.tscircuit.com/elements/fanout and /elements/autoroutingphase have more.)
 
-Where the router still cannot route everything, change the board rather than the
-router: give the parts more room, move or turn the ones whose connections cross, take a
-part whose pins are further apart, or use four layers. If it still cannot be routed,
-say which connections are left and what would free them, and leave it unfinished.
+### Trying a routing out
+
+A crowded board can take the router many minutes, and seldom routes the first time. Try
+it out before you build it, with the script beside `board.mjs`:
+
+```
+node "<the app's kit>/board-try.mjs" pcb/main.circuit.tsx
+```
+
+It routes the board as its file is, with none of the rest that a build makes, and says
+whether it routed, and if not, which connection the router stopped at. To try other ways
+the board might be, write each as a whole file of its own, out of the project, and give
+them after it (`... pcb/main.circuit.tsx /tmp/turned.tsx /tmp/wider.tsx`): each is tried in
+the place of the board's own file, with the rest of `pcb/` beside it. It can take many
+minutes: run it in the background where you can, and wait for it to end. When one routes,
+make it the board's file, and build.
+
+- Try a routing in no other way: never run `tsci` yourself, copy the board's folder for
+  each try, start several at once, or change tscircuit's own code. The script sees to all
+  of that: it routes no more than two at once, for the user is at work on the same
+  computer, and uses the same folders each time, where copies of a board fill a disk.
+- Before each try, look at where the last one stopped and what is in the way there, and
+  change that. Do not nudge parts about at random and see what comes of it.
+- The board has 10 tries, or 45 minutes of routing, and then the script tries it no more
+  as it is. That is the sign that it wants something other than another try: change the
+  board rather than the router. More layers (four in place of two, or six in place of
+  four: say in your reply that it has them, as it costs more to make), a bigger board
+  where the thing has the room, a part whose pins are further apart, other pins of the
+  controller for the same job where they can be chosen, or parts moved well apart. Then
+  try it again with what changed: `--changed "six layers, not four"`.
+- It can be changed so twice. If it still does not route, stop: leave the board
+  unfinished, and say in your reply which connections are left, what you tried, and what
+  would free them, for the user to choose from. A board left so after an hour or two is
+  worth more to them than one still being tried at the end of the day.
 
 ## A rough board, and a detailed one
 
@@ -431,7 +461,7 @@ it in steps, and build after each one, rather than once at the end:
 
 1. placing: its outline, holes and every part, placed where it goes;
 2. connecting: every connection, still unrouted, which the drawing shows as straight lines;
-3. routing: routed, by the build;
+3. routing: tried out until it routes (see Trying a routing out), and then built;
 4. checking: the checks it is ordered by (see Before it is ordered), and putting right
    what they find.
 

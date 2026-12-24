@@ -657,6 +657,13 @@ describe("wiring", () => {
     expect(told).toContain("<board> block")
   })
 
+  it("has a board's routing tried out with the app's script alone, and left where it will not do", () => {
+    const told = wiring(claude, "/app/kit/enclose.py", true).join("\n")
+    expect(told).toContain('node "/app/kit/board-try.mjs" pcb/<id>.circuit.tsx')
+    expect(told).toMatch(/never by running tscircuit yourself/)
+    expect(told).toMatch(/or stop: a board left unfinished/)
+  })
+
   it("has a board checked before it is ordered, with the app's script", () => {
     const told = wiring(claude, "/app/kit/enclose.py", true).join("\n")
     expect(told).toContain(

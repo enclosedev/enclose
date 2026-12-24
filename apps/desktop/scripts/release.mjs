@@ -337,12 +337,12 @@ async function publishMac() {
   )
 
   // How far behind tscircuit's own releases the one boards are built with is: it is kept
-  // at one version (kit/board.mjs), so that boards build alike from one day to the next,
+  // at one version (kit/board-run.mjs), so that boards build alike from one day to the next,
   // and moved on by hand, when there is a reason to, with a few boards built again to see.
   // Only said: it stops nothing.
   {
     const board = fs.readFileSync(
-      path.join(ROOT, "..", "..", "kit", "board.mjs"),
+      path.join(ROOT, "..", "..", "kit", "board-run.mjs"),
       "utf8"
     )
     const kept = /const TSCIRCUIT = "tscircuit@([^"]+)"/.exec(board)?.[1]

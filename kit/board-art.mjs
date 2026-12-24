@@ -31,6 +31,8 @@ import { createRequire } from "node:module"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 
+import { TSCIRCUIT } from "./board-run.mjs"
+
 /** Dots to the millimetre it is drawn at, and the most dots along a side. */
 const DOTS = 20
 const MOST_DOTS = 4000
@@ -90,23 +92,20 @@ function jpegSize(data) {
 
 /**
  * The tscircuit that boards are built with, as a way to require its packages: the
- * version board.mjs keeps, fetched by npx where it has not been.
+ * version board-run.mjs keeps, fetched by npx where it has not been.
  */
 function tscircuitPackages() {
-  const build = fs.readFileSync(path.join(import.meta.dirname, "board.mjs"), "utf8")
-  const version = /const TSCIRCUIT = "([^"]+)"/.exec(build)?.[1]
-  if (!version) throw new Error("board.mjs does not say which tscircuit it builds with.")
   const find = `const p = require("path"), f = require("fs")
 for (const bin of (process.env.PATH ?? "").split(p.delimiter)) {
   const at = p.join(bin, "..", "tscircuit", "package.json")
   if (f.existsSync(at)) { process.stdout.write(at); break }
 }`
-  const found = execFileSync("npx", ["--yes", "-p", version, "node", "-e", find], {
+  const found = execFileSync("npx", ["--yes", "-p", TSCIRCUIT, "node", "-e", find], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
     shell: process.platform === "win32",
   }).trim()
-  if (!found) throw new Error(`${version} could not be found, or fetched.`)
+  if (!found) throw new Error(`${TSCIRCUIT} could not be found, or fetched.`)
   return createRequire(found)
 }
 
