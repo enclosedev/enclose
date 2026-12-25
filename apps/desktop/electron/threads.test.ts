@@ -1328,6 +1328,8 @@ describe("a board made in the background", () => {
       manner,
       outcome: "done",
       builds: 1,
+      tries: { rounds: 0, tries: 0, took: 0, routed: false },
+      left: 0,
       rough: false,
       finished: false,
       made: {
@@ -1441,6 +1443,7 @@ describe("a board made in the background", () => {
         threads.stopJob(ID)
         await until(() => made.length === 1)
         expect([turns, jobs].map(alive)).toEqual([true, false])
+        expect(made[0].left).toBeGreaterThan(0)
       } finally {
         for (const pid of [turns, jobs]) if (alive(pid)) process.kill(pid)
         hold()

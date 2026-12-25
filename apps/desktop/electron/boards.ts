@@ -2,6 +2,7 @@
 // folder, with what has been built of each (see shared/board-format.ts). They are built
 // there by an agent, with the app's kit/board.mjs: the app only reads them.
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 
 import type { BoardSummary } from "../shared/api"
@@ -208,6 +209,55 @@ function lastBuilt(
   const file = path.join(root, BOARD_FOLDER, builtOf(id).circuit)
   const built = statOf(file)
   return built ? { at: built.mtimeMs, made: readAt(file, built).made } : null
+}
+
+/** How the ways of routing a board that an agent tried out went, all told. */
+export type Tries = {
+  /** how many times the board was tried, or tried afresh once it had been changed */
+  rounds: number
+  /** how many ways were tried, and how long that took, in ms */
+  tries: number
+  took: number
+  /** one of them routed, with nothing wrong */
+  routed: boolean
+}
+
+/**
+ * How the ways of routing a board that the agent of one job (`job`: its mark, see
+ * leftovers.ts) tried out went, as the app's kit/board-try.mjs keeps count of them, in
+ * the temporary folder (`temp`): none where it tried none.
+ */
+export function triesOf(id: string, job: string, temp = os.tmpdir()): Tries {
+  const none = { rounds: 0, tries: 0, took: 0, routed: false }
+  const folder = path.join(temp, "enclose-boards")
+  let names: string[]
+  try {
+    names = fs.readdirSync(folder)
+  } catch {
+    return none
+  }
+  for (const name of names) {
+    if (!name.endsWith(`-tries-${id}`)) continue
+    try {
+      const kept = JSON.parse(
+        fs.readFileSync(path.join(folder, name, "tries.json"), "utf8")
+      ) as {
+        job: string | null
+        rounds: { took: number; tries: { routed: boolean }[] }[]
+      }
+      if (kept.job !== job) continue
+      const tries = kept.rounds.flatMap((round) => round.tries)
+      return {
+        rounds: kept.rounds.length,
+        tries: tries.length,
+        took: kept.rounds.reduce((sum, round) => sum + round.took, 0),
+        routed: tries.some((one) => one.routed),
+      }
+    } catch {
+      // nothing was kept there, or it does not read
+    }
+  }
+  return none
 }
 
 /**

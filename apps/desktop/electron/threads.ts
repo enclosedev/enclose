@@ -61,7 +61,7 @@ import { COLOURS_FILE } from "../shared/colours-format"
 import { MATERIALS, materialSaid } from "../shared/materials"
 import { pictureMark, pictureName } from "../shared/pictures"
 import { replyOf } from "../shared/reply"
-import { Following, findBoards } from "./boards"
+import { Following, findBoards, triesOf, type Tries } from "./boards"
 import { endLeftovers, JOB_MARK } from "./leftovers"
 import { relink } from "./map"
 import type { Changes } from "./changes"
@@ -262,6 +262,10 @@ export type BoardMade = {
   /** how many things the agent did, and how many times the board was built */
   did: number
   builds: number
+  /** how the ways of routing it that were tried out went */
+  tries: Tries
+  /** how many programs its agent left running, which the app ended */
+  left: number
   /** it was made in detail from a rough board already built */
   rough: boolean
   /** its own file says it is finished: every check it is ordered by passed */
@@ -3670,7 +3674,7 @@ export class Threads {
       for (const settle of [...job.pending.values()]) settle("deny")
       // what it left running goes with it, however it ended: before what it changed is
       // looked at, so that nothing is still being written
-      await endLeftovers(mark).catch(() => 0)
+      const left = await endLeftovers(mark).catch(() => 0)
       // (a change of its conversation's, where the folder is that one's alone: one that
       // is no conversation's would cut what can be taken back in every one)
       if (pending && this.books.get(projectId) === book)
@@ -3754,6 +3758,8 @@ export class Threads {
         back: wentBack(following.gone),
         did: job.item.items.filter((one) => one.kind === "tool").length,
         builds: following.builds,
+        tries: triesOf(board, mark),
+        left,
         rough: following.rough,
         finished: toBeMade,
         made: following.made,

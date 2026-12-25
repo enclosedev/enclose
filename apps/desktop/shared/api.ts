@@ -1067,6 +1067,7 @@ export const FEATURES = [
   "kept-model",
   "loaded-ahead",
   "kept-off",
+  "recalled",
 ] as const
 export type Feature = (typeof FEATURES)[number]
 

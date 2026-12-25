@@ -3,7 +3,7 @@ import { REPOSITORY } from '../../shell/Header'
 
 export default function Privacy() {
   return (
-    <Legal page="privacy" title="Privacy Policy" updated="14 December 2026">
+    <Legal page="privacy" title="Privacy Policy" updated="24 December 2026">
       <p>
         Enclose is an open-source project maintained by Glauber. This page says what the
         Enclose app and this website send anywhere, and what they do not. In short: the app
@@ -55,7 +55,9 @@ export default function Privacy() {
         <li>
           that a circuit board made in detail in the background was done, stopped or failed:
           the agent, its model, the effort and the permissions, how long it took and how long
-          it was at each of its steps, and how many parts, nets, connections, vias, layers of
+          it was at each of its steps, how many ways of routing it were tried, how long that
+          took and whether one worked, how many programs its agent left running, and how many
+          parts, nets, connections, vias, layers of
           copper and pieces of artwork it has;
         </li>
         <li>
@@ -83,9 +85,10 @@ export default function Privacy() {
           own tools, a circuit board, the inspiration board, the project map) and how a circuit board was
           looked at (its technical view, its schematic, a layer of its copper, on a hand),
           and that the model was drawn in Render, a part given a material, the sounds
-          turned off, the projects listed by when they were made or in your own order, or
-          a project that was not on screen drawn off screen for its agent to see, once for
-          a run of the app;
+          turned off, the projects listed by when they were made or in your own order,
+          a project that was not on screen drawn off screen for its agent to see, a project
+          opened at once from the models kept in memory, or none kept there, or a message
+          brought back with the up arrow, never what it says, once for a run of the app;
         </li>
         <li>
           that an agent was switched on or off, installed, signed in to or updated, that a

@@ -5,6 +5,8 @@ import path from "node:path"
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
+import { triesOf } from "./boards"
+
 // How the kit's board-try.mjs goes about its tries, with a stand-in for tscircuit whose
 // board says how it is to come out.
 const SCRIPT = path.join(import.meta.dirname, "../../../kit/board-try.mjs")
@@ -123,6 +125,24 @@ const jams = (count: number, from = 0) =>
   )
 
 describe.skipIf(process.platform === "win32")("board-try.mjs", () => {
+  it("keeps count of a job's tries as the app reads them", async () => {
+    const none = { rounds: 0, tries: 0, took: 0, routed: false }
+    expect(triesOf("main", "a job", dir)).toEqual(none)
+    await run(jams(2))
+    expect(triesOf("main", "a job", dir)).toMatchObject({
+      rounds: 1,
+      tries: 2,
+      routed: false,
+    })
+    await run(["--changed", "more room", ...ways({ good: "routes\n" })])
+    const had = triesOf("main", "a job", dir)
+    expect(had).toMatchObject({ rounds: 2, tries: 3, routed: true })
+    expect(had.took).toBeGreaterThan(0)
+    // (and not another job's, nor another board's)
+    expect(triesOf("main", "another job", dir)).toEqual(none)
+    expect(triesOf("power", "a job", dir)).toEqual(none)
+  })
+
   it("says where the router stopped, and keeps the way that routed", async () => {
     const [near, good] = ways({ near: "jams 1\n", good: "routes\n" })
     const first = await run()

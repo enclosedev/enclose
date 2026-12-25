@@ -1022,6 +1022,7 @@ export const Composer = React.memo(function Composer({
     // (before the first there is nothing, and up goes to the top of what is written)
     if (!next && by < 0) return false
     const put = next?.text ?? ""
+    if (next) window.cad.analytics.used("recalled")
     setBrought(next)
     caretTo.current = put.length
     setText(put)

@@ -663,6 +663,7 @@ type BoardWay = Exclude<
   | "kept-model"
   | "loaded-ahead"
   | "kept-off"
+  | "recalled"
 >
 
 /**
