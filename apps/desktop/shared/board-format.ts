@@ -35,6 +35,8 @@ export const builtOf = (id: string) => ({
   preview: `${BUILT_FOLDER}/${id}.preview.json`,
   // and while it is routed, what the router is trying (see readRouting)
   routing: `${BUILT_FOLDER}/${id}.routing.json`,
+  // what it costs to have made, as kit/board-cost.mjs reckons it (see readCost)
+  cost: `${BUILT_FOLDER}/${id}.cost.json`,
 })
 
 /**
@@ -472,3 +474,132 @@ export const wentBack = (gone: StepsGone): number =>
       index > 0 &&
       MAKING_STEPS.indexOf(step) < MAKING_STEPS.indexOf(gone[index - 1].step)
   ).length
+
+/** A line of what a board costs to have made: its part of the whole, in US dollars. */
+export type CostLine = {
+  /** what tscircuit calls it ("fabrication", "parts", "shipping") */
+  key: string
+  /** what tscircuit says it is, in full ("Shipping, DHL Express (DDP) (2.028kg)") */
+  label: string
+  total: number
+  /** how little and how much it may come to, where tscircuit is not sure of it */
+  low: number
+  high: number
+  /** what it comes to for each board: null where tscircuit does not say */
+  each: number | null
+  /** what more tscircuit says of it, in a line: null where nothing */
+  note: string | null
+}
+
+/** A part the board needs more of than JLCPCB has. */
+export type CostShort = {
+  /** its names on the board (U1, U2) */
+  names: string[]
+  /** its JLCPCB number */
+  number: string | null
+  stock: number
+  needed: number
+}
+
+/**
+ * What a board costs to have made at JLCPCB, as kit/board-cost.mjs reckons it with
+ * tscircuit: so many boards, all of them assembled, and shipped to the United States
+ * with the duties paid.
+ */
+export type BoardCost = {
+  /** when what it was reckoned from was built (ms): the board's `built`, if it is of that */
+  of: number
+  /** when it was reckoned (ms) */
+  at: number
+  /** how many boards, all assembled */
+  quantity: number
+  /** the day of the prices it was reckoned with ("2026-11-12"): null where not said */
+  prices: string | null
+  /** its lines, one after another, and all of them together */
+  lines: CostLine[]
+  total: CostLine
+  short: CostShort[]
+  /** the parts it leaves out of what the parts cost, by their names on the board */
+  left: string[]
+  /** what tscircuit warned of as it reckoned it */
+  warnings: string[]
+}
+
+const money = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? value
+    : null
+
+function costLine(row: unknown): CostLine | null {
+  if (!isObject(row)) return null
+  const total = money(row.total)
+  if (total === null || typeof row.label !== "string") return null
+  return {
+    key: typeof row.key === "string" ? row.key : row.label,
+    label: row.label,
+    total,
+    low: money(row.lowTotal) ?? total,
+    high: money(row.highTotal) ?? total,
+    each: money(row.perBoard),
+    note: typeof row.note === "string" && row.note.trim() ? row.note : null,
+  }
+}
+
+const said = (warning: unknown): string | null =>
+  typeof warning === "string"
+    ? warning
+    : isObject(warning) && typeof warning.message === "string"
+      ? warning.message
+      : null
+
+/** What a board costs, from what kit/board-cost.mjs wrote: null where it is not that. */
+export function readCost(written: unknown): BoardCost | null {
+  if (!isObject(written) || !isObject(written.estimate)) return null
+  const { of, at, quantity, estimate } = written
+  if (typeof of !== "number" || typeof at !== "number") return null
+  if (typeof quantity !== "number" || !(quantity >= 1)) return null
+  const summary = isObject(estimate.summary) ? estimate.summary : null
+  const total = costLine(summary?.grandTotal)
+  if (!summary || !total || !Array.isArray(summary.rows)) return null
+  const lines = summary.rows
+    .map(costLine)
+    .filter((line): line is CostLine => line !== null)
+  const short: CostShort[] = []
+  for (const line of Array.isArray(estimate.bom) ? estimate.bom : []) {
+    if (!isObject(line) || !isObject(line.part)) continue
+    const stock = line.part.stock
+    const each = typeof line.quantity === "number" ? line.quantity : 0
+    if (typeof stock !== "number" || stock >= each * quantity) continue
+    short.push({
+      names: Array.isArray(line.designators)
+        ? line.designators.filter((name) => typeof name === "string")
+        : [],
+      number: typeof line.part.lcsc === "string" ? line.part.lcsc : null,
+      stock,
+      needed: each * quantity,
+    })
+  }
+  const left = (
+    Array.isArray(estimate.excludedBomLines) ? estimate.excludedBomLines : []
+  ).flatMap((line: unknown) =>
+    isObject(line) && Array.isArray(line.designators)
+      ? line.designators.filter((name) => typeof name === "string")
+      : []
+  )
+  return {
+    of,
+    at,
+    quantity,
+    prices:
+      typeof estimate.priceTableVersion === "string"
+        ? estimate.priceTableVersion
+        : null,
+    lines,
+    total,
+    short,
+    left,
+    warnings: (Array.isArray(estimate.warnings) ? estimate.warnings : [])
+      .map(said)
+      .filter((warning): warning is string => !!warning),
+  }
+}

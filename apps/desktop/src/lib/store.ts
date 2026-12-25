@@ -732,6 +732,8 @@ type State = {
   boardsOpen: boolean
   /** whether the list of what is on the board in PCB mode is up, in the same place */
   boardPartsOpen: boolean
+  /** whether what the board in PCB mode costs to have made is up, in the same place */
+  boardCostOpen: boolean
   /**
    * The parts of the board in PCB mode that the camera is to be brought to, by the
    * names they have on it (C1, U1), and when that was asked: null once it is done.
@@ -1060,6 +1062,7 @@ type State = {
   setToolsOpen(open: boolean): void
   setBoardsOpen(open: boolean): void
   setBoardPartsOpen(open: boolean): void
+  setBoardCostOpen(open: boolean): void
   /** Bring the camera to these parts of the board in PCB mode, seen in 3D for it. */
   focusBoardParts(names: string[]): void
   /** The camera has been brought to the parts it was asked to be. */
@@ -1466,6 +1469,7 @@ export const useStore = create<State>()((set, get) => ({
   toolsOpen: false,
   boardsOpen: false,
   boardPartsOpen: false,
+  boardCostOpen: false,
   boardFocus: null,
   boardHover: null,
   boardPicked: null,
@@ -1535,6 +1539,7 @@ export const useStore = create<State>()((set, get) => ({
       toolsOpen: false,
       boardsOpen: false,
       boardPartsOpen: false,
+      boardCostOpen: false,
       boardFocus: null,
       boardHover: null,
       boardPicked: null,
@@ -1676,6 +1681,7 @@ export const useStore = create<State>()((set, get) => ({
         entered: enteredNow(view, state.entered),
         ...(view.board !== state.view.board && {
           boardPartsOpen: false,
+          boardCostOpen: false,
           boardFocus: null,
           boardHover: null,
           boardPicked: null,
@@ -2213,6 +2219,7 @@ export const useStore = create<State>()((set, get) => ({
             referenceOpen: false,
             toolsOpen: false,
             boardPartsOpen: false,
+            boardCostOpen: false,
           }
         : { boardsOpen }
     )
@@ -2222,8 +2229,17 @@ export const useStore = create<State>()((set, get) => ({
     // (in the place the list of boards has, which PCB mode is gone on from)
     set(
       boardPartsOpen
-        ? { boardPartsOpen, boardsOpen: false }
+        ? { boardPartsOpen, boardsOpen: false, boardCostOpen: false }
         : { boardPartsOpen }
+    )
+  },
+
+  setBoardCostOpen(boardCostOpen) {
+    // (in the same place)
+    set(
+      boardCostOpen
+        ? { boardCostOpen, boardsOpen: false, boardPartsOpen: false }
+        : { boardCostOpen }
     )
   },
 
@@ -2340,6 +2356,7 @@ export const useStore = create<State>()((set, get) => ({
       toolsOpen,
       boardsOpen,
       boardPartsOpen,
+      boardCostOpen,
       entered,
       setView,
     } = get()
@@ -2360,7 +2377,8 @@ export const useStore = create<State>()((set, get) => ({
       referenceOpen ||
       toolsOpen ||
       boardsOpen ||
-      boardPartsOpen
+      boardPartsOpen ||
+      boardCostOpen
     ) {
       set({
         partsOpen: false,
@@ -2368,6 +2386,7 @@ export const useStore = create<State>()((set, get) => ({
         toolsOpen: false,
         boardsOpen: false,
         boardPartsOpen: false,
+        boardCostOpen: false,
       })
       return true
     }

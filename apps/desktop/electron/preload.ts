@@ -96,6 +96,14 @@ const api: CadApi = {
         from
       ),
     part: (number) => ipcRenderer.invoke(CHANNEL.boardsPart, number),
+    cost: (projectId, boardId, quantity, from) =>
+      ipcRenderer.invoke(
+        CHANNEL.boardsCost,
+        projectId,
+        boardId,
+        quantity,
+        from
+      ),
   },
   secrets: {
     list: (projectId) => ipcRenderer.invoke(CHANNEL.secretsList, projectId),

@@ -135,6 +135,7 @@ const board = (id: string): BoardSummary => ({
   building: null,
   preview: null,
   trouble: null,
+  cost: null,
 })
 const firmware = (name: string, on: string | null): MapFirmware => ({
   name,

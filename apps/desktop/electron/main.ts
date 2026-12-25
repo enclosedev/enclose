@@ -103,6 +103,7 @@ import { Devices, findPython } from "./devices"
 import { Ignored } from "./ignored"
 import { mapOf } from "./map"
 import { jlcpcbParts } from "./jlcpcb"
+import { Costing } from "./board-cost"
 import { Drafts } from "./drafts"
 import { Previews } from "./previews"
 import { changeLog } from "./gist"
@@ -404,6 +405,12 @@ function countFirmware(projectId: string) {
         decision: one.decision as Decision,
       })
 }
+
+/** what the boards cost to have made, reckoned as the window asks */
+const costing = new Costing({ script: path.join(TOP, "kit", "board-cost.mjs") })
+
+/** How many boards a board's cost may be reckoned for at the most. */
+const MOST_COSTED = 100_000
 
 /** quick looks at the boards an agent writes, as it writes them */
 const previews = new Previews({
@@ -2522,6 +2529,34 @@ function wire() {
   const jlcpcbPart = jlcpcbParts()
   ipcMain.handle(CHANNEL.boardsPart, (_, number: string) =>
     jlcpcbPart(String(number))
+  )
+  ipcMain.handle(
+    CHANNEL.boardsCost,
+    async (
+      _,
+      id: string,
+      boardId: string,
+      quantity: number,
+      from: unknown
+    ): Promise<string | null> => {
+      const project = projects.get(String(id))
+      const board =
+        project && boardsIn(project.path).find((one) => one.id === boardId)
+      if (!project || !board) return "There is no such board."
+      if (board.built === null) return "The board has not been built yet."
+      const many = Math.round(Number(quantity))
+      if (!(many >= 1 && many <= MOST_COSTED))
+        return "That is not a number of boards."
+      const started = Date.now()
+      const why = await costing.cost(project.id, project.path, board.id, many)
+      analytics?.record("board cost reckoned", {
+        from: from === "regenerated" || from === "quantity" ? from : "opened",
+        quantity: many,
+        done: why === null,
+        seconds: Math.round((Date.now() - started) / 1000),
+      })
+      return why
+    }
   )
   ipcMain.handle(CHANNEL.assemblyRead, (_, id: string): GuideSummary[] => {
     const project = projects.get(String(id))

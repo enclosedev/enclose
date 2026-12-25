@@ -5,6 +5,7 @@ import {
   HandIcon,
   BookOpenIcon,
   BoxesIcon,
+  CircleDollarSignIcon,
   DownloadIcon,
   DraftingCompassIcon,
   ExpandIcon,
@@ -836,6 +837,8 @@ export function Tools({
   const setBoardsOpen = useStore((state) => state.setBoardsOpen)
   const boardPartsOpen = useStore((state) => state.boardPartsOpen)
   const setBoardPartsOpen = useStore((state) => state.setBoardPartsOpen)
+  const boardCostOpen = useStore((state) => state.boardCostOpen)
+  const setBoardCostOpen = useStore((state) => state.setBoardCostOpen)
   const finding = useStore((state) => state.finding !== null)
   const find = useStore((state) => state.find)
   const notesShown = useInspiration((state) => state.notesShown)
@@ -997,6 +1000,15 @@ export function Tools({
         onChange={() => setBoardPartsOpen(!boardPartsOpen)}
       >
         <BoxesIcon />
+      </Switch>
+      <Switch
+        label="Cost"
+        shortcut="C"
+        opens="board-cost"
+        on={boardCostOpen}
+        onChange={() => setBoardCostOpen(!boardCostOpen)}
+      >
+        <CircleDollarSignIcon />
       </Switch>
       {/* (what is on the board is looked for as it is drawn, and in 3D) */}
       {view.boardAs !== "schematic" && (

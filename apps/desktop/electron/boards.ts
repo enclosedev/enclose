@@ -23,8 +23,10 @@ import {
   partsOf,
   readBoard,
   readBuilding,
+  readCost,
   sizeOf,
   unsourcedOf,
+  type BoardCost,
   type Building,
   type MadeOf,
   type MakingStep,
@@ -63,7 +65,7 @@ export function boardsWritten(root: string): string {
   const folder = path.join(root, BOARD_FOLDER)
   return findBoards(root)
     .map((id) => {
-      const { circuit, model, building, preview } = builtOf(id)
+      const { circuit, model, building, preview, cost } = builtOf(id)
       const files = [
         `${id}.circuit.tsx`,
         boardFileOf(id),
@@ -71,6 +73,7 @@ export function boardsWritten(root: string): string {
         model,
         building,
         preview,
+        cost,
       ]
       const stamps = files.map((file) => {
         const stat = statOf(path.join(folder, file))
@@ -120,6 +123,24 @@ function readAt(file: string, stat: fs.Stats): Read {
     }
   reads.set(file, { at: stat.mtimeMs, read })
   return read
+}
+
+/** What a board costs, as last reckoned (see kit/board-cost.mjs): read once each time. */
+const costs = new Map<string, { at: number; cost: BoardCost | null }>()
+function costAt(file: string): BoardCost | null {
+  const stat = statOf(file)
+  if (!stat) return null
+  const had = costs.get(file)
+  if (had?.at === stat.mtimeMs) return had.cost
+  let cost: BoardCost | null = null
+  if (stat.size <= MOST_CIRCUIT_BYTES)
+    try {
+      cost = readCost(JSON.parse(fs.readFileSync(file, "utf8")))
+    } catch {
+      // half written: it is read again when it is whole
+    }
+  costs.set(file, { at: stat.mtimeMs, cost })
+  return cost
 }
 
 /** How far a board's build has got, where it is being built (see kit/board.mjs). */
@@ -180,6 +201,7 @@ export function boardsIn(root: string): BoardSummary[] {
       building: buildingAt(path.join(folder, files.building)),
       preview: looked ? Math.round(preview.mtimeMs) : null,
       trouble,
+      cost: costAt(path.join(folder, files.cost)),
     }
   })
 }

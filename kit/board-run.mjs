@@ -1,5 +1,6 @@
 // Runs tscircuit for Enclose's kit (https://enclose.dev): for board.mjs, which builds a
-// board, and board-try.mjs, which tries out how one routes, beside this.
+// board, board-try.mjs, which tries out how one routes, and board-cost.mjs, which says
+// what one costs to have made, beside this.
 //
 // This file belongs to Enclose, and is of no use by itself: do not copy it into a project.
 //
@@ -151,32 +152,49 @@ for (const bin of (process.env.PATH ?? "").split(p.delimiter)) {
 
   /**
    * Run tscircuit's command line in the work folder: what it prints goes on to whoever
-   * ran this, line by line, and to `each`; or only to `each`, `quiet`. `started` is given
-   * the process. Resolves to how it ended.
+   * ran this, line by line, and to `each`, with which of its outputs it came on ("out" or
+   * "err"); or only to `each`, `quiet`. `started` is given the process. Where `outTo`
+   * names a file, what it prints on its output goes there instead, whole: it can end
+   * before a long output has gone through a pipe. Resolves to how it ended.
    */
-  function tsci(args, each = () => {}, quiet = false, started = () => {}) {
+  function tsci(
+    args,
+    each = () => {},
+    quiet = false,
+    started = () => {},
+    outTo = null
+  ) {
     return new Promise((resolve) => {
       const by = runner()
       // (where it cannot be found, npx is left to say why)
       const [command, ...before] = by ?? ["npx", "--yes", "-p", TSCIRCUIT, "tsci"]
+      const out = outTo === null ? "pipe" : fs.openSync(outTo, "w")
       const child = spawn(command, [...before, ...args], {
         cwd: work,
-        stdio: ["ignore", "pipe", "pipe"],
+        stdio: ["ignore", out, "pipe"],
         env: TSCI_ENV,
         shell: !by && process.platform === "win32",
       })
+      // (the child has the file of its own now)
+      if (out !== "pipe") fs.closeSync(out)
       running.add(child)
       started(child)
-      for (const [stream, to] of [
-        [child.stdout, process.stdout],
-        [child.stderr, process.stderr],
+      for (const [stream, to, on] of [
+        [child.stdout, process.stdout, "out"],
+        [child.stderr, process.stderr, "err"],
       ]) {
+        if (!stream) continue
         let left = ""
         stream.on("data", (chunk) => {
           if (!quiet) to.write(chunk)
           const lines = (left + chunk).split("\n")
           left = lines.pop() ?? ""
-          for (const line of lines) each(line.replace(/\x1b\[[0-9;]*m/g, ""))
+          for (const line of lines) each(line.replace(/\x1b\[[0-9;]*m/g, ""), on)
+        })
+        // (and the last line, where it ends with none)
+        stream.on("end", () => {
+          if (left) each(left.replace(/\x1b\[[0-9;]*m/g, ""), on)
+          left = ""
         })
       }
       child.on("error", (error) => {

@@ -61,6 +61,11 @@ export default function Privacy() {
           copper and pieces of artwork it has;
         </li>
         <li>
+          that what a circuit board costs to have made was worked out: whether as its Cost
+          panel was opened or because you asked, for how many boards, whether it was done,
+          and how long it took, never the board nor what it costs;
+        </li>
+        <li>
           that an assembly guide was asked for, written, opened, saved or removed, and how
           many steps it has;
         </li>
@@ -326,8 +331,10 @@ export default function Privacy() {
         by its JLCPCB number, in tscircuit’s copy of JLCPCB’s catalogue and, for a part that
         copy does not have, in JLCPCB’s own parts search; the app does the same for a part
         you pick out on a board’s schematic, and an agent looking for a part may ask
-        tscircuit’s search of JLCPCB’s stock. Those see what is asked for and the address it
-        comes from, not the board. tscircuit’s own usage counting is switched off when the
+        tscircuit’s search of JLCPCB’s stock. Working out what a board costs to have made,
+        in PCB mode, looks its parts up in tscircuit’s copy as well; the rest of that is
+        reckoned on your machine. Those see what is asked for and the address it comes
+        from, not the board. tscircuit’s own usage counting is switched off when the
         app builds with it.
       </p>
 

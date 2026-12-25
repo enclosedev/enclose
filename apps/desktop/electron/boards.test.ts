@@ -4,7 +4,7 @@ import path from "node:path"
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
-import { boardsIn, findBoards, Following } from "./boards"
+import { boardsIn, boardsWritten, findBoards, Following } from "./boards"
 import { Projects } from "./projects"
 
 let root: string
@@ -81,8 +81,32 @@ describe("boardsIn", () => {
         building: null,
         preview: null,
         trouble: null,
+        cost: null,
       },
     ])
+  })
+
+  it("has what a board costs, as kit/board-cost.mjs wrote it, and is watched for it", () => {
+    write("pcb/main.circuit.tsx", "")
+    write("pcb/build/main.circuit.json", BOARD)
+    const before = boardsWritten(root)
+    write(
+      "pcb/build/main.cost.json",
+      JSON.stringify({
+        of: 1,
+        at: 2,
+        quantity: 10,
+        estimate: {
+          summary: {
+            rows: [{ key: "parts", label: "Parts", total: 3 }],
+            grandTotal: { key: "grand_total", label: "Total", total: 9 },
+          },
+        },
+      })
+    )
+    expect(boardsWritten(root)).not.toBe(before)
+    const [board] = boardsIn(root)
+    expect(board.cost).toMatchObject({ quantity: 10, total: { total: 9 } })
   })
 
   it("says how far a build has got, while one is under way and saying so", () => {

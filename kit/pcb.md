@@ -555,7 +555,13 @@ your reply how each came out:
    piece, with every pin of it joined (see Planes of ground and power).
 7. tscircuit's checks: no shorts, a whole netlist, and parts placed clear of each other.
 8. What the assembly costs, for the user to know: the parts through the board and those
-   on the underside (see Choosing parts).
+   on the underside (see Choosing parts). What the whole board costs to have made at
+   JLCPCB, assembled, is worked out by `board-cost.mjs`, beside `board.mjs`, from the
+   board as it was last built: `node "<the app's kit>/board-cost.mjs"
+   pcb/main.circuit.tsx --quantity 5`. It is tscircuit's estimate, with shipping and
+   taxes for the United States only. The app shows it in PCB mode's Cost panel and works
+   it out by itself there, so run it only where the user asks what the board costs, or to
+   weigh one part against another by what it does to the total.
 
 A check that could not be run, offline or turned away, is not a pass: say which, and
 run the checks again (the script) before you call the board finished.

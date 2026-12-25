@@ -6,6 +6,7 @@ import {
   calledFrom,
   madeOf,
   readBoard,
+  readCost,
   sizeOf,
   stepsTook,
   partsOf,
@@ -297,5 +298,81 @@ describe("copperLayerOf", () => {
     ])
     expect(copperLayerOf(2, 2)).toBe("bottom")
     expect(copperLayerOf(1, 1)).toBe("top")
+  })
+})
+
+describe("readCost", () => {
+  const row = (key: string, total: number, more = {}) => ({
+    key,
+    label: `${key} in full`,
+    total,
+    lowTotal: total * 0.9,
+    highTotal: total * 1.1,
+    perBoard: total / 10,
+    ...more,
+  })
+  const written = {
+    of: 1000,
+    at: 2000,
+    quantity: 10,
+    estimate: {
+      priceTableVersion: "2026-11-12",
+      summary: {
+        rows: [
+          row("fabrication", 23.79),
+          row("assembly", 86.89, { note: "Economic PCBA is not available" }),
+          { key: "broken", label: "no total" },
+        ],
+        grandTotal: row("grand_total", 284.75),
+      },
+      bom: [
+        {
+          designators: ["U1"],
+          quantity: 1,
+          part: { lcsc: "C609652", stock: 4 },
+        },
+        {
+          designators: ["R1", "R2"],
+          quantity: 2,
+          part: { lcsc: "C1", stock: 20 },
+        },
+        { designators: ["R3"], quantity: 2, part: { lcsc: "C2", stock: 19 } },
+      ],
+      excludedBomLines: [{ designators: ["J9"] }],
+      warnings: ["one", { message: "two" }, 3],
+    },
+  }
+
+  it("reads its lines, what is short, and what tscircuit warned of", () => {
+    const cost = readCost(written)!
+    expect(cost.of).toBe(1000)
+    expect(cost.quantity).toBe(10)
+    expect(cost.prices).toBe("2026-11-12")
+    expect(cost.lines.map((line) => line.key)).toEqual([
+      "fabrication",
+      "assembly",
+    ])
+    expect(cost.lines[1]).toMatchObject({
+      total: 86.89,
+      each: 8.689,
+      note: "Economic PCBA is not available",
+    })
+    expect(cost.total.total).toBe(284.75)
+    expect(cost.total.low).toBeCloseTo(256.275)
+    expect(cost.short).toEqual([
+      { names: ["U1"], number: "C609652", stock: 4, needed: 10 },
+      { names: ["R3"], number: "C2", stock: 19, needed: 20 },
+    ])
+    expect(cost.left).toEqual(["J9"])
+    expect(cost.warnings).toEqual(["one", "two"])
+  })
+
+  it("is null where it is not what kit/board-cost.mjs writes", () => {
+    expect(readCost(null)).toBeNull()
+    expect(readCost({ ...written, of: "then" })).toBeNull()
+    expect(readCost({ ...written, quantity: 0 })).toBeNull()
+    expect(
+      readCost({ ...written, estimate: { summary: { rows: [] } } })
+    ).toBeNull()
   })
 })

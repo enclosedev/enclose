@@ -3,7 +3,7 @@ import { REPOSITORY } from '../../shell/Header'
 
 export default function Terms() {
   return (
-    <Legal page="terms" title="Terms of Use" updated="14 December 2026">
+    <Legal page="terms" title="Terms of Use" updated="24 December 2026">
       <p>
         Enclose is an open-source project maintained by Glauber. These terms cover this
         website, the Enclose app as it is downloaded from the project’s releases, and the
@@ -113,7 +113,9 @@ export default function Terms() {
       <p>
         So is a circuit board. Its drawings, its Gerbers and its STEP file are no promise
         that the board works, meets a board house’s rules, or is safe to power. Check it
-        before you order one. What you order from a board house is between you and them.
+        before you order one. What the app says a board costs to have made is tscircuit’s
+        estimate, not a board house’s quote: the price is the one the board house gives
+        you. What you order from a board house is between you and them.
       </p>
       <p>
         So is a firmware. Flashing one to a board, or running its tests there, can leave the

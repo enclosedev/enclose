@@ -1628,6 +1628,9 @@ function Model({ project }: { project: Project }) {
       } else if (view.board !== null && letter === "p") {
         const { boardPartsOpen, setBoardPartsOpen } = useStore.getState()
         setBoardPartsOpen(!boardPartsOpen)
+      } else if (view.board !== null && letter === "c") {
+        const { boardCostOpen, setBoardCostOpen } = useStore.getState()
+        setBoardCostOpen(!boardCostOpen)
       } else if (
         view.assembly ||
         view.board !== null ||

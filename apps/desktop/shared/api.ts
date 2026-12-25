@@ -1,7 +1,7 @@
 // What the Electron side and the window say to each other. Both import this file, so a
 // change here is checked on both ends.
 
-import type { Building, StepsGone } from "./board-format"
+import type { BoardCost, Building, StepsGone } from "./board-format"
 import type { PartColours, PartMaterials } from "./colours-format"
 import type { BenchEnd, BenchLine } from "./bench-format"
 import type { PluggedBoard } from "./devices-format"
@@ -928,6 +928,11 @@ export type BoardSummary = {
   preview: number | null
   /** why what says what it is did not read, in a line: null where it did, or there is none */
   trouble: string | null
+  /**
+   * What it costs to have made, as last reckoned (see kit/board-cost.mjs): null where it
+   * has not been. Of the board as it was built then: see its `of`
+   */
+  cost: BoardCost | null
 }
 
 /**
@@ -1411,6 +1416,18 @@ export type CadApi = {
      * such. Rejects where it cannot be looked up.
      */
     part(number: string): Promise<JlcpcbPart | null>
+    /**
+     * Reckon what a board costs to have made, as it was last built: so many of it, all
+     * assembled (see kit/board-cost.mjs). It shows in the board's `cost` once it is done.
+     * Resolves to why it could not be, in a line, or null where it was.
+     */
+    cost(
+      projectId: string,
+      boardId: string,
+      quantity: number,
+      /** what asked: the panel opened on none, or one older than the build; or a person */
+      from: "opened" | "regenerated" | "quantity"
+    ): Promise<string | null>
   }
   secrets: {
     /**
@@ -1922,6 +1939,7 @@ export const CHANNEL = {
   boardsRead: "boards:read",
   boardsSave: "boards:save",
   boardsPart: "boards:part",
+  boardsCost: "boards:cost",
   firmwareRead: "firmware:read",
   firmwareDecide: "firmware:decide",
   mapRead: "map:read",

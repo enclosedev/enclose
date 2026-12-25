@@ -98,6 +98,7 @@ import { drawnOf } from "./schematic-part"
 import { BoardMenu, XRay, type Clicked } from "./board-menu"
 import { connectionSaid } from "./xray"
 import { placeOf } from "./place"
+import { BoardCostPanel } from "./cost-panel"
 import { BoardPartsPanel } from "./parts-panel"
 import { TurningBoard } from "./turning-board"
 import {
@@ -1975,6 +1976,7 @@ export function BoardMode({
     as === "pcb" && !turned && board.building?.stage === "routing"
   )
   const partsOpen = useStore((state) => state.boardPartsOpen)
+  const costOpen = useStore((state) => state.boardCostOpen)
 
   // What is looked for on the board (Cmd+F): lit as it is drawn, and in 3D. Enter goes
   // to it, and the box stays up, with it lit, until Esc.
@@ -2101,6 +2103,14 @@ export function BoardMode({
           board={board}
           circuit={circuit}
           // where the list of boards goes, beside the buttons
+          className="absolute top-1/2 right-17.5 max-h-[80%] max-w-[calc(100%-5.5rem)] -translate-y-1/2"
+        />
+      )}
+      {costOpen && (
+        <BoardCostPanel
+          projectId={projectId}
+          board={board}
+          // (in the same place)
           className="absolute top-1/2 right-17.5 max-h-[80%] max-w-[calc(100%-5.5rem)] -translate-y-1/2"
         />
       )}
