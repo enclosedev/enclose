@@ -14,7 +14,7 @@ import { pathToFileURL } from "node:url"
 import { NOTING_POURS } from "./board-planes.mjs"
 
 /** The tscircuit boards are built with: the one the app is known to work with. */
-export const TSCIRCUIT = "tscircuit@0.0.3313"
+export const TSCIRCUIT = "tscircuit@0.0.3389"
 
 /** What has Node.js read a board's TypeScript, where there is no Bun to run tscircuit. */
 const TSX = "tsx@4.20.6"
