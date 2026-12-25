@@ -5,7 +5,7 @@
 // quantity is chosen, or it is asked to.
 import * as React from "react"
 import { cn } from "cn"
-import { ChevronDownIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react"
+import { ChevronDownIcon, RefreshCwIcon } from "lucide-react"
 
 import type { BoardSummary } from "@shared/api"
 import type { BoardCost, CostLine } from "@shared/board-format"
@@ -117,13 +117,8 @@ export function BoardCostPanel({
         className
       )}
     >
-      <div className="flex items-start justify-between gap-3 px-5 pt-4.25 pb-4">
-        <div className="min-w-0">
-          <h2 className="text-[17px]/6 font-medium">Cost</h2>
-          <p className="text-sm text-muted-foreground">
-            JLCPCB, assembled, shipped to the US
-          </p>
-        </div>
+      <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3">
+        <h2 className="min-w-0 text-[17px]/6 font-medium">Cost</h2>
         {built !== null && (
           <Quantity
             value={quantity}
@@ -149,17 +144,19 @@ export function BoardCostPanel({
           )
         ) : (
           <>
-            <dl
+            <div
               className={cn(
                 "px-5 transition-opacity",
                 reckoning !== null && "opacity-50"
               )}
             >
-              {cost.lines.map((line) => (
-                <Row key={line.key} line={line} />
-              ))}
-              <Row line={cost.total} label="Total" whole />
-            </dl>
+              <Total cost={cost} />
+              <dl>
+                {cost.lines.map((line) => (
+                  <Row key={line.key} line={line} />
+                ))}
+              </dl>
+            </div>
             {failed && <Failed why={failed.why} />}
             <Notes cost={cost} />
           </>
@@ -198,39 +195,53 @@ export function BoardCostPanel({
   )
 }
 
-/** A line of the cost: what, and at the far side, all of it and what one board's is. */
-function Row({
-  line,
-  label,
-  whole = false,
-}: {
-  line: CostLine
-  label?: string
-  whole?: boolean
-}) {
+/** What all of it comes to, first and large, and what one board's is. */
+function Total({ cost }: { cost: BoardCost }) {
+  const { total } = cost
   return (
     <div
-      className={cn(
-        "flex items-start justify-between gap-4 border-t border-foreground/10 py-3",
-        whole && "border-foreground/20"
-      )}
+      className="pb-4"
+      title={[total.label, total.note].filter(Boolean).join("\n")}
     >
-      <dt
-        className={cn("min-w-0", whole && "font-medium")}
-        // (tscircuit's own word for it, and what more it says of it)
-        title={[line.label, line.note].filter(Boolean).join("\n")}
-      >
-        {label ?? SHORT[line.key] ?? line.label}
-      </dt>
-      <dd className="flex shrink-0 flex-col items-end">
-        <span className={cn("font-mono tabular-nums", whole && "font-medium")}>
-          {dollars(line.total)}
-        </span>
-        {line.each !== null && (
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {dollars(line.each)} each
-          </span>
+      <div className="flex items-center gap-3">
+        <p className="font-machine text-[28px]/9 tracking-tight tabular-nums">
+          {dollars(total.total)}
+        </p>
+        {total.each !== null && (
+          <p className="flex shrink-0 flex-col items-start text-muted-foreground">
+            <span className="font-machine text-sm/4 tabular-nums">
+              {dollars(total.each)}
+            </span>
+            <span className="text-xs/4">/board</span>
+          </p>
         )}
+      </div>
+      <p className="mt-3 text-xs text-muted-foreground">
+        JLCPCB, assembled, shipped to the US
+      </p>
+    </div>
+  )
+}
+
+/** A line of what it comes to: what, and at the far side, all of it. */
+function Row({ line }: { line: CostLine }) {
+  return (
+    <div
+      className="flex items-baseline justify-between gap-4 border-t border-foreground/10 py-2.5 text-sm"
+      // (tscircuit's own word for it, what more it says of it, and one board's)
+      title={[
+        line.label,
+        line.note,
+        line.each !== null ? `${dollars(line.each)}/board` : null,
+      ]
+        .filter(Boolean)
+        .join("\n")}
+    >
+      <dt className="min-w-0 text-muted-foreground">
+        {SHORT[line.key] ?? line.label}
+      </dt>
+      <dd className="shrink-0 font-machine tabular-nums">
+        {dollars(line.total)}
       </dd>
     </div>
   )
@@ -257,10 +268,13 @@ function Notes({ cost }: { cost: BoardCost }) {
           {warnings.map((warning) => (
             <li
               key={warning}
-              className="flex gap-3 border-t border-foreground/10 py-3 text-unfinished"
+              className="flex items-center gap-2.5 border-t border-foreground/10 py-3 text-xs text-unfinished"
             >
-              <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
-              <span className="select-text">{warning}</span>
+              <Mark />
+              <span className="text-balance select-text">
+                {/* ("6-layer" kept whole at the end of a line) */}
+                {warning.replace(/(\d)-(?=\p{L})/gu, "$1\u2011")}
+              </span>
             </li>
           ))}
         </ul>
@@ -277,10 +291,27 @@ function Notes({ cost }: { cost: BoardCost }) {
 
 function Failed({ why }: { why: string }) {
   return (
-    <div className="flex gap-3 px-5 pb-4 text-sm text-unfinished">
-      <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
-      <span className="min-w-0 select-text">{why}</span>
+    <div className="flex items-center gap-2.5 px-5 pb-4 text-xs text-unfinished">
+      <Mark />
+      <span className="min-w-0 text-balance select-text">{why}</span>
     </div>
+  )
+}
+
+/** What marks a warning: an exclamation mark in a ring of its colour, two lines high. */
+function Mark() {
+  return (
+    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-unfinished/15">
+      <svg
+        viewBox="0 0 24 24"
+        aria-hidden
+        className="size-3 fill-none stroke-current [stroke-linecap:round]"
+      >
+        {/* (a width of their own: the icons over the view are drawn thin, these not) */}
+        <line x1="12" x2="12" y1="4" y2="14" strokeWidth="4" />
+        <line x1="12" x2="12.01" y1="20" y2="20" strokeWidth="4" />
+      </svg>
+    </span>
   )
 }
 
