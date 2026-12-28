@@ -328,6 +328,11 @@ let secrets: Secrets
 let saving: SaveFolder
 /** the Blender files of each project's model being made, or last made (see makeBlend) */
 const blends = new Map<string, BlendMaking>()
+// where a Blender file may be put: what the app offered, or the user picked, and no
+// other place the window might name
+const blendPlaces = new Set<string>()
+/** The endings of the files Go to folder is offered for, as counted. */
+const SHOWN_ENDINGS = new Set(["step", "stl", "obj", "zip", "blend", "glb"])
 /** the agents on this machine: Claude Code, Codex, Antigravity CLI, Grok, opencode */
 let providers: Providers
 let python: Python
@@ -2900,10 +2905,11 @@ function wire() {
     const blender = findBlender() !== null
     if (projects.get(String(id)))
       analytics?.record("blender file asked for", { blender })
-    return {
-      at: saving.offer(called.endsWith(".blend") ? called : `${called}.blend`),
-      blender,
-    }
+    const at = saving.offer(
+      called.endsWith(".blend") ? called : `${called}.blend`
+    )
+    blendPlaces.add(at)
+    return { at, blender }
   })
   ipcMain.handle(CHANNEL.modelPickBlend, async (_, at: unknown) => {
     if (!win || typeof at !== "string") return null
@@ -2912,9 +2918,11 @@ function wire() {
       filters: [{ name: "Blender file", extensions: ["blend"] }],
     })
     if (picked.canceled || !picked.filePath) return null
-    return picked.filePath.endsWith(".blend")
+    const chosen = picked.filePath.endsWith(".blend")
       ? picked.filePath
       : `${picked.filePath}.blend`
+    blendPlaces.add(chosen)
+    return chosen
   })
   ipcMain.handle(
     CHANNEL.modelMakeBlend,
@@ -2923,6 +2931,7 @@ function wire() {
       if (!project?.manifest) return "There is no model to export."
       if (
         typeof at !== "string" ||
+        !blendPlaces.has(at) ||
         !path.isAbsolute(at) ||
         !at.endsWith(".blend") ||
         !fs.existsSync(path.dirname(at))
@@ -3010,6 +3019,11 @@ function wire() {
   )
   ipcMain.handle(CHANNEL.modelReveal, (_, at: unknown) => {
     if (typeof at !== "string" || !saving.wasSaved(at)) return
+    // (what kind of file, by its ending, of those the app saves: a folder has none)
+    const ending = path.extname(at).slice(1).toLowerCase()
+    analytics?.record("saved file shown", {
+      as: SHOWN_ENDINGS.has(ending) ? ending : "folder",
+    })
     if (fs.existsSync(at)) shell.showItemInFolder(at)
     else if (fs.existsSync(path.dirname(at)))
       void shell.openPath(path.dirname(at))
