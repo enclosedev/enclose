@@ -19,6 +19,27 @@ export function dated(name: string, on: Date = new Date()): string {
 export const savedAs = (name: string): string =>
   usePreferences.getState().datedFiles ? dated(name) : name
 
+/** What a file or a folder is called, at the end of where it is. */
+const lastOf = (at: string) => at.split(/[\\/]/).pop() || at
+
+/**
+ * Say that something was saved, where it was (`at`, from one of the app's saves, which
+ * gives null where nothing was), with a button to go to it: as `text` says, or by what
+ * it is called.
+ */
+export async function toldSaved(
+  saving: Promise<string | null>,
+  text?: string
+): Promise<string | null> {
+  const at = await saving
+  if (at) {
+    // (the store would bring the whole window into what only works out a name)
+    const { useStore } = await import("@/lib/store")
+    useStore.getState().say(text ?? `Saved ${lastOf(at)}`, undefined, at)
+  }
+  return at
+}
+
 /** A name as a page's address has it: small letters, figures and dashes. */
 export const webName = (name: string): string =>
   name
@@ -88,7 +109,7 @@ export function savingParts(
 ): {
   files: number
   bytes: number | null
-  save: () => Promise<boolean>
+  save: () => Promise<unknown>
 } | null {
   if (parts.length === 0) return null
   // (for a page, one file of them together, however many they are)
@@ -116,21 +137,23 @@ export function savingParts(
       files: sets.length,
       bytes: null,
       save: () =>
-        sets.length === 1
-          ? window.cad.model.saveMeshes(
-              projectId,
-              format,
-              sets,
-              "file",
-              savedAs(sets[0].name)
-            )
-          : window.cad.model.saveMeshes(
-              projectId,
-              format,
-              sets,
-              "folder",
-              savedAs(folder)
-            ),
+        toldSaved(
+          sets.length === 1
+            ? window.cad.model.saveMeshes(
+                projectId,
+                format,
+                sets,
+                "file",
+                savedAs(sets[0].name)
+              )
+            : window.cad.model.saveMeshes(
+                projectId,
+                format,
+                sets,
+                "folder",
+                savedAs(folder)
+              )
+        ),
     }
   }
   const files = [
@@ -146,16 +169,18 @@ export function savingParts(
     files: files.length,
     bytes: files.reduce((sum, file) => sum + file.bytes, 0),
     save: () =>
-      files.length === 1
-        ? window.cad.model.saveCopy(
-            projectId,
-            files[0].file,
-            savedAs(files[0].name)
-          )
-        : window.cad.model.saveCopies(
-            projectId,
-            files.map(({ file, name }) => ({ file, name })),
-            savedAs(folder)
-          ),
+      toldSaved(
+        files.length === 1
+          ? window.cad.model.saveCopy(
+              projectId,
+              files[0].file,
+              savedAs(files[0].name)
+            )
+          : window.cad.model.saveCopies(
+              projectId,
+              files.map(({ file, name }) => ({ file, name })),
+              savedAs(folder)
+            )
+      ),
   }
 }

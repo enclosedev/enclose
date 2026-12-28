@@ -47,6 +47,8 @@ Each thing counted is an event: its name, and a few words and numbers that say w
 | `versions cleared` | Of **Clear now** in the settings: how many saved copies of versions and how many turns that could be undone were cleared |
 | `change turned back` | Whether it was undone or redone |
 | `model saved` | Whether as CAD files or as drawings; for STL, OBJ or the web, which; and how many. For the web, how many tools went with it, and whether the folder or the page was opened |
+| `blender file asked for` | That the Blender dialog was opened from the Download menu, and whether Blender was found on the computer |
+| `blender file made` | The agent, its model, the effort and the permissions; whether the file was made, stopped or went wrong; and how long it took, in seconds. Never where it went |
 | `assembly guide asked for` | The agent, its model, the effort and the permissions; whether it was of the whole model |
 | `assembly guide written` | How many steps |
 | `assembly guide opened` | |

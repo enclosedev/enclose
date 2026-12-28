@@ -25,6 +25,7 @@ import { Logo } from "@/components/mark"
 import { atWork } from "@/lib/steps"
 import { duration, useNow } from "@/lib/time"
 import { PartsPanel } from "@/components/parts-panel"
+import { BlendAtWork } from "@/components/blend-export"
 import { BoardAtWork } from "@/components/pcb/at-work"
 import { BoardMode } from "@/components/pcb/board-mode"
 import { BoardSteps } from "@/components/pcb/board-steps"
@@ -407,35 +408,69 @@ function useChanging(project: Project): string[] {
 
 /** How long the app's saying something stays at the foot of the view, ms. */
 const SAID_FOR_MS = 3200
+/** And a file saved, which has a button to go to it: unless the pointer is on it. */
+const SAVED_FOR_MS = 6000
 /** The keys that are only held, with another: pressed alone, nothing is done. */
 const HELD = new Set(["Meta", "Control", "Shift", "Alt", "CapsLock"])
 
 /**
  * At the foot of the view, for a moment: what the app has to say of something just done
- * that would otherwise go unsaid. What Cmd+Z took back, or why it could not.
+ * that would otherwise go unsaid. What Cmd+Z took back, or why it could not. Of a file
+ * saved, with Go to folder, which shows it picked out in its folder: it stays while the
+ * pointer is on it, and goes once that is pressed.
  */
 function Saying() {
   const saying = useStore((s) => s.saying)
+  // (which one the pointer is on, by its key: the next is not held by it)
+  const [heldKey, setHeldKey] = React.useState<number | null>(null)
+  const held = saying !== null && heldKey === saying.key
   React.useEffect(() => {
-    if (!saying) return
+    if (!saying || held) return
     const over = setTimeout(
       () =>
         useStore.setState((state) =>
           state.saying === saying ? { saying: null } : {}
         ),
-      saying.ms ?? SAID_FOR_MS
+      saying.ms ?? (saying.at ? SAVED_FOR_MS : SAID_FOR_MS)
     )
     return () => clearTimeout(over)
-  }, [saying])
+  }, [saying, held])
   if (!saying) return null
+  const { at } = saying
+  if (!at)
+    return (
+      <Floating
+        key={saying.key}
+        role="status"
+        className="max-w-[min(34rem,calc(100%-22rem))] truncate px-5 py-2.5"
+        title={saying.text}
+      >
+        {saying.text}
+      </Floating>
+    )
   return (
     <Floating
       key={saying.key}
       role="status"
-      className="max-w-[min(34rem,calc(100%-22rem))] truncate px-5 py-2.5"
-      title={saying.text}
+      onPointerEnter={() => setHeldKey(saying.key)}
+      onPointerLeave={() => setHeldKey(null)}
+      className="pointer-events-auto flex max-w-[min(34rem,calc(100%-22rem))] items-center gap-2.5 py-1.5 pr-1.5 pl-5"
     >
-      {saying.text}
+      <span className="mr-1 truncate" title={saying.text}>
+        {saying.text}
+      </span>
+      <Button
+        size="sm"
+        className="shrink-0 rounded-full px-3.5"
+        onClick={() => {
+          void window.cad.model.reveal(at)
+          useStore.setState((state) =>
+            state.saying === saying ? { saying: null } : {}
+          )
+        }}
+      >
+        Go to folder
+      </Button>
     </Floating>
   )
 }
@@ -2163,6 +2198,7 @@ function Model({ project }: { project: Project }) {
                 <NotingHint projectId={project.id} />
               </>
             )}
+            <BlendAtWork project={project} />
             <Saying />
             {!assembly && !board && !flat && (
               <AddToChat

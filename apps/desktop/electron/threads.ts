@@ -73,6 +73,7 @@ import {
   takenIn,
 } from "./claude"
 import { runAntigravity } from "./antigravity"
+import { findBlender } from "./blender"
 import { runCodex } from "./codex"
 import { GIST_FROM, gistOf, plain } from "./gist"
 import { runGrok } from "./grok"
@@ -1198,6 +1199,32 @@ const recolouring = (kit: string) =>
   `- To recolor the model is to bring it to the app's colours as they are now, and only that: change no shape, part, name or group. Copy the app's exporter in again first (cp "${kit}" enclose.py): an older copy does not mark the part a circuit board is put in as one, and the board is not drawn in green. Where the model is built some other way, have its build write "board" on each part that is a board, as the manifest format has it. Then go through every colour the model's script names. A part that is a board takes none. A part that is not one and is named green, or a colour drawn as green: where that was to match another part, name the colour that part is drawn in now (a group that was green by its turn is indigo now); otherwise leave its colour out. Do the same where one of the project's tools (${TOOLS_FOLDER}/) colours such a part green. Keep every other colour as it is. Build the model, take a screenshot, see that each board is green and nothing else is, and say in a few words what you changed.`
 
 /**
+ * What an agent is asked, in a session of its own apart from the project's conversations,
+ * to make a Blender file of the model: what the Download menu's Blender asks for. The file
+ * is made at `file`, in the project's build folder; the app moves it to where the user
+ * picked once it is done. Where Blender is, where the app finds it.
+ */
+export function blendAsked(
+  file: string,
+  tool: (set: string, name: string) => string
+): string {
+  const blender = findBlender()
+  return [
+    `Make a Blender file of this project's model at ${file}, from the top of the project's folder, for the user to render and work in. They asked for it with a button in the app, and see what you do as it goes, but they are not there to answer anything: decide for yourself, and say what you decided. Change nothing of the project's own files for it: work only in ${path.posix.dirname(file)}/, which the build leaves alone and the project's history leaves out.`,
+    "",
+    "The file has a part in it for each of the model's, meshed far finer than the view draws it, in the model's colours and materials, and arranged as the model is.",
+    "",
+    blender
+      ? `Blender is at ${blender}.`
+      : "Find Blender: on a Mac it is /Applications/Blender.app/Contents/MacOS/Blender, on Linux blender on the PATH, or a snap or a flatpak. Where it is not on the computer, say so, and that it is had from blender.org, and do no more.",
+    "",
+    "1. Mesh each part again from the same shapes model.py builds (import them from it, or have a script of your own build them as it does), where the manifest places them, in millimetres with Z up, within 0.005 mm of every curve and 0.1 radians from one face to the next (build123d's export_stl or export_gltf, with tolerance and angular_tolerance): the view's meshes, and the STL and OBJ the app saves, are much coarser. A part made of a mesh (mesh: true) is its own file, as it is. Parts that are one shape, placed more than once (the screws, the feet, the keys), are meshed once.",
+    `2. Write a Python script for Blender that makes the file, and run it with Blender in the background (blender -b --factory-startup --python make.py). In it: the scene in millimetres (unit scale 0.001, lengths shown in mm) and every mesh brought in at its real size; each part an object named as the app names it, with ${tool(VIEWPORT, "parts")} giving the labels, groups, colours and materials the user sees; the parts of a shape placed more than once linked duplicates of one mesh, each where it is placed, so that a change to one is a change to all; each group a collection, nested as the groups are, with an empty at its middle that its parts are parented to, so that a group moves as one; every part shaded smooth by angle (30°), with its sharp edges kept sharp, and its origin at its own middle without moving it; one material for each colour and material there is, shared by the parts that have it (a Principled BSDF as near to it as can be made: a metal metallic, a plastic a little glossy, oak or felt in its colour and roughness; a part that is glass, by its finish in the manifest or its material, clear glass that lets what is behind it be seen, with transmission and no roughness, and frosted or translucent ones likewise; an emissive one giving light), a circuit board in the green the app draws it in; and a camera looking at the whole model from the front, above and to one side, with soft light on it and a plain world, so that a render shows the model as it is at once. Save it compressed (bpy.ops.wm.save_as_mainfile(filepath=..., compress=True)) at ${file}.`,
+    "3. Check it: render a small picture of it with Blender in the background, look at it, and see that every part is there, in its place and colour. Leave the file where it is: the app takes it to where the user wants it. Say in a few words what the file has in it (parts, collections, materials).",
+  ].join("\n")
+}
+
+/**
  * What an agent is told of the project's history, where the app keeps it in git: that
  * the app commits, and the agent leaves git to it.
  */
@@ -1870,6 +1897,14 @@ export class Threads {
   private underway = new Set<Promise<void>>()
   /** the app is being quit: nothing more is begun */
   private closing = false
+  /** the Blender files being made, by project: one at a time in each */
+  private blends = new Map<
+    string,
+    {
+      abort: AbortController
+      pending: Map<string, (answer: PermissionAnswer) => void>
+    }
+  >()
 
   constructor(deps: ThreadsDeps) {
     this.deps = deps
@@ -2328,9 +2363,11 @@ export class Threads {
 
   answer(projectId: string, permissionId: string, answer: PermissionAnswer) {
     const { run, job } = this.book(projectId)
-    ;(run?.pending.get(permissionId) ?? job?.pending.get(permissionId))?.(
-      answer
-    )
+    ;(
+      run?.pending.get(permissionId) ??
+      job?.pending.get(permissionId) ??
+      this.blends.get(projectId)?.pending.get(permissionId)
+    )?.(answer)
   }
 
   /** Answer what Claude asked: one thing said to each question, or null to leave them. */
@@ -2711,6 +2748,179 @@ export class Threads {
         ),
       assembly: true,
     })
+  }
+
+  /** Whether a Blender file of a project's model is being made. */
+  blending(projectId: string): boolean {
+    return this.blends.has(projectId)
+  }
+
+  /** Stop making a project's Blender file. */
+  stopBlend(projectId: string) {
+    this.blends.get(projectId)?.abort.abort()
+  }
+
+  /**
+   * Have a Blender file of a project's model made at `file` (from the top of its folder,
+   * in its build folder), by an agent of the kind `manner` says, in a session of its own:
+   * apart from the project's conversations, which say nothing of it, as it was asked for
+   * with a button and not in words. What it does and says is shown as it comes (`show`),
+   * with what it asks leave for, which is answered as any is. It changes nothing of the
+   * project, so nothing of it is kept as a change. Resolves to how it went.
+   */
+  async makeBlend(
+    projectId: string,
+    file: string,
+    manner: Manner,
+    show: (items: ThreadItem[]) => void
+  ): Promise<"done" | "stopped" | "failed"> {
+    const project = this.deps.projects.get(projectId)
+    if (!project || this.blends.has(projectId) || this.closing) return "failed"
+    const blend = {
+      abort: new AbortController(),
+      pending: new Map<string, (answer: PermissionAnswer) => void>(),
+    }
+    this.blends.set(projectId, blend)
+    let finish = () => {}
+    const finished = new Promise<void>((resolve) => (finish = resolve))
+    let items: ThreadItem[] = []
+    const putIn = (inner: ThreadItem) => {
+      const index = items.findIndex((one) => one.id === inner.id)
+      items =
+        index < 0
+          ? [...items, inner]
+          : items.map((one, at) => (at === index ? inner : one))
+      show(items)
+    }
+    const { provider } = manner
+    const told = guide(
+      provider,
+      project.path,
+      project.manifest,
+      project.build,
+      this.deps.kit,
+      this.deps.scenes,
+      project.name ?? null,
+      false,
+      // nobody is there to answer what it asks, and it makes no tools of the project's
+      false,
+      false,
+      this.deps.projects.hasMeshes(projectId),
+      this.deps.history(projectId)
+    )
+    const tools: Record<string, AppTool[]> = {
+      [VIEWPORT]: viewportTools(
+        (wanted) => this.deps.viewport(projectId, wanted),
+        false
+      ),
+    }
+    // (all it starts is known by the mark, to be ended with it: see leftovers.ts)
+    const mark = randomUUID()
+    const launch = this.deps.launch(provider) ?? { path: "", args: [], env: {} }
+    const turn: Turn = {
+      cwd: project.path,
+      ownSettings: this.deps.projects.goesByOwnSettings(projectId),
+      launch: { ...launch, env: { ...launch.env, [JOB_MARK]: mark } },
+      manner,
+      content: blendAsked(file, knownAs(provider)),
+      guide: told,
+      guideChanged: false,
+      sessionId: null,
+      session: () => {},
+      signal: blend.abort.signal,
+      put: putIn,
+      notice: (tone, text) =>
+        putIn({
+          kind: "notice",
+          id: `note-${++this.counter}-${Date.now()}`,
+          at: Date.now(),
+          tone,
+          text,
+        }),
+      doing: () => {},
+      context: () => {},
+      compacted: () => {},
+      ask: (wanted, signal) =>
+        new Promise<PermissionAnswer>((resolve) => {
+          const id = `ask-${++this.counter}-${Date.now()}`
+          const item = {
+            kind: "permission" as const,
+            id,
+            at: Date.now(),
+            ...wanted,
+          }
+          const settle = (answer: PermissionAnswer) => {
+            if (!blend.pending.delete(id)) return
+            putIn({ ...item, state: answer === "deny" ? "denied" : "allowed" })
+            resolve(answer)
+          }
+          blend.pending.set(id, settle)
+          for (const ending of [blend.abort.signal, signal])
+            ending?.addEventListener("abort", () => settle("deny"), {
+              once: true,
+            })
+          putIn({ ...item, state: "pending" })
+        }),
+      touched: () => {},
+      tools,
+      served: {},
+      lookOver: false,
+      noQuestions: true,
+      describe: (name, input) => describeTool(name, input, project.path),
+      id: (kind) => `${kind}-${++this.counter}-${Date.now()}`,
+    }
+    let serving: Serving | null = null
+    let failed = false
+    try {
+      if (!this.deps.launch(provider))
+        throw new Error(
+          `${AGENTS[provider]} was not found on this machine, or is switched off in the settings.`
+        )
+      await fs.promises.mkdir(path.join(project.path, path.dirname(file)), {
+        recursive: true,
+      })
+      if (provider === "claude")
+        await this.claude(
+          turn,
+          projectId,
+          project.path,
+          {
+            abort: blend.abort,
+            finish,
+            pending: new Map(),
+            asked: new Map(),
+            waiting: null,
+            away: 0,
+          },
+          finished
+        )
+      else {
+        serving = await this.deps.tools.serve(tools)
+        const served = { ...turn, served: serving.urls }
+        await (provider === "codex"
+          ? runCodex(served)
+          : provider === "antigravity"
+            ? runAntigravity(served)
+            : provider === "grok"
+              ? runGrok(served)
+              : runOpencode(served))
+      }
+    } catch (error) {
+      if (!blend.abort.signal.aborted) {
+        failed = true
+        turn.notice(
+          "error",
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    } finally {
+      serving?.stop()
+      finish()
+      for (const settle of [...blend.pending.values()]) settle("deny")
+      await endLeftovers(mark).catch(() => 0)
+      this.blends.delete(projectId)
+    }
+    return blend.abort.signal.aborted ? "stopped" : failed ? "failed" : "done"
   }
 
   /** Whether an assembly guide is being made for a project, asked for from the view. */
@@ -3638,7 +3848,6 @@ export class Threads {
           projectId,
           project.path,
           {
-            conversation,
             abort: job.abort,
             finish,
             pending: new Map(),
@@ -3953,7 +4162,7 @@ export class Threads {
     turn: Turn,
     projectId: string,
     root: string,
-    run: Pick<Run, "conversation" | "abort" | "finish"> & Waits,
+    run: Pick<Run, "abort" | "finish"> & Waits,
     finished: Promise<void>
   ) {
     const { abort, finish } = run
@@ -4369,10 +4578,12 @@ export class Threads {
       book.run?.abort.abort()
       book.job?.abort.abort()
     }
+    for (const blend of this.blends.values()) blend.abort.abort()
     await Promise.allSettled([...this.underway])
   }
 
   close() {
+    for (const blend of this.blends.values()) blend.abort.abort()
     for (const [projectId, book] of this.books) {
       book.run?.abort.abort()
       book.job?.abort.abort()

@@ -18,20 +18,39 @@ sight.
 
 ## Saving the model
 
-- **Download**, at the top of the right-hand edge, brings up the two ways there are to
-  have the whole model. **Full model** saves it as one file, with every part in its
-  place. **Zip with parts** saves one zip archive with a file of each part in it. A
-  model of a single part has only the first.
-- At the top of it, choose what they are saved as:
-  - **STEP**, for CAD programs: the files the build wrote, with how big each is. The size
-    given for the zip is what the files in it come to; the archive is smaller.
+- **Download**, at the top of the right-hand edge, brings up the ways there are to have
+  the whole model. At the top, choose how much: **Full model** saves it as one file, with
+  every part in its place; **Zip with parts** saves one zip archive with a file of each
+  part in it. A model of a single part has only the first.
+- Under that, each format saves it at once:
+  - **STEP**, for CAD programs: the files the build wrote, with how big they are. The size
+    given for the zip is what the files in it come to; the archive is smaller. A model
+    made of a mesh, or built without STEP files, has none.
   - **STL**, for a slicer: one mesh of all that is saved, in millimetres with Z up.
   - **OBJ**, for a 3D program: each part an object of its own, under its name, in
     millimetres with Z up.
-  - **Web**, for a web page: the model as one GLB file, as three.js or `<model-viewer>`
-    takes it, in the colours and materials it has in the app. It goes into the project
-    itself, in its `web` folder, under the model's name, and not where you choose. The
-    whole model is saved with two more files beside it:
+  - **Blender** (Full model only): a `.blend` file to render and work in, which your
+    agent makes. A dialog comes up with where it goes (the folder you last saved
+    into; **Change…** to pick another) and **Export**. The agent then works in a
+    session of its own, not in the conversation, and the dialog shows what it does as
+    it goes, with **Stop**. It meshes every part again far finer than the view draws
+    it, and builds the file with Blender itself: each part an object under its name,
+    each group a collection whose parts move together, parts of one shape placed more
+    than once sharing one mesh, a material for each colour and material the model has,
+    and a camera and light, so a render shows the model at once. It is made in the
+    project's `build/blender` folder, and the app moves it to where you chose once it
+    is done: the dialog goes, and the foot of the view says so, with **Go to folder**.
+    **Hide** puts the dialog away while it goes on: meanwhile a ring goes round the
+    Download button, and a pill at the foot of the view says it is exporting, with **Show**
+    to bring the dialog back and **Stop**. Blender in the menu brings it back too.
+    It uses the agent and model picked for a new conversation, and is not begun while
+    the agent is at work in the project. Blender has to be on the computer (from
+    blender.org; on Linux, on the PATH, or as a snap or flatpak): where it is not, the
+    dialog says so, with **Get Blender**.
+  - **Web**, for a web page (Full model only): the model as one GLB file, as three.js or
+    `<model-viewer>` takes it, in the colours and materials it has in the app. It goes
+    into the project itself, in its `web` folder, under the model's name, and not where
+    you choose. The whole model is saved with two more files beside it:
     - `web/table-clock.glb`: the model. Each part is a node named by its id under a
       node for its group, in metres with Y up, as glTF has it; the name each goes by is
       in its extras. A material's grain (oak, felt) is left out: the part is the
@@ -44,7 +63,7 @@ sight.
       see the model at work as a site would show it, and to take from for a page of
       your own.
 
-    **Full model** saves them and opens Finder, or the file manager, on them. **Preview**
+    **Web** saves them and opens Finder, or the file manager, on them. **Web preview**
     saves them and opens the page in your browser: the app serves the folder to this
     machine for that, since a browser will not run the page opened as a file. Each save
     writes over what was saved under that name before, so a page that has them from
@@ -53,8 +72,8 @@ sight.
   STL and OBJ are made of what the view draws, which keeps within a fiftieth of a
   millimetre of every curve, and every part has them. A part made of a mesh has no STEP
   file (see [Meshes](projects.md#meshes)).
-  What is chosen stays chosen, for every project, and is what every other download
-  button saves too: the Download button has it written under it; its
+  The format last saved in stays chosen, for every project, and is what every other
+  download button saves too: the Download button has it written under it; its
   tooltip and those of the arrows below say it (Download part (STEP)); and a group's
   card shows it beside the group's size.
 - The arrow that comes up beside a part's name, in the list, saves that part, in what
@@ -69,6 +88,10 @@ What is saved, other than for the web, has the day it was saved before its name,
 day: `2026_10_11_table-clock.step`. So do the folder a group's files go in, the zip
 archive, and a [blueprint](blueprints.md#saving)'s sheets; the files inside a folder or
 an archive keep their own names. The settings turn this off (General, Downloads).
+
+Once something is saved, the foot of the view says so, with **Go to folder**, which
+shows it picked out in its folder, in Finder or the file manager. So does a board's,
+from PCB mode or its card, and the inspiration board's zip.
 
 Where to save opens in the folder you last saved into, whatever it was (a part, a
 board, an assembly guide, a blueprint), and in Downloads until you have saved anything

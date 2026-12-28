@@ -21,6 +21,8 @@ export class SaveFolder {
   /** where to save until anything has been, or where the last was has gone */
   private readonly otherwise: () => string
   private last: string | null = null
+  /** what has been saved since the app was opened: what the window may have shown */
+  private readonly had = new Set<string>()
 
   constructor(kept: string, otherwise: () => string) {
     this.kept = kept
@@ -40,6 +42,22 @@ export class SaveFolder {
   /** Where a file of this name goes in it: what a dialog that saves one offers. */
   offer(name: string): string {
     return path.join(this.folder(), name)
+  }
+
+  /**
+   * A file, or a folder of files, was saved at `at`, into `folder` (the one it is in,
+   * unless said): the next dialog opens there, and the window may have it shown in its
+   * folder. Gives back where it is.
+   */
+  saved(at: string, folder: string = path.dirname(at)): string {
+    this.had.add(at)
+    this.savedIn(folder)
+    return at
+  }
+
+  /** Whether this was saved since the app was opened: nothing else is shown for the window. */
+  wasSaved(at: string): boolean {
+    return this.had.has(at)
   }
 
   /** Something was saved into this folder: the next dialog opens there. */

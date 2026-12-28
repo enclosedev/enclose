@@ -72,6 +72,16 @@ const api: CadApi = {
       ),
     saveWeb: (projectId, save) =>
       ipcRenderer.invoke(CHANNEL.modelSaveWeb, projectId, save),
+    blendTarget: (projectId, name) =>
+      ipcRenderer.invoke(CHANNEL.modelBlendTarget, projectId, name),
+    pickBlend: (at) => ipcRenderer.invoke(CHANNEL.modelPickBlend, at),
+    makeBlend: (projectId, at, manner) =>
+      ipcRenderer.invoke(CHANNEL.modelMakeBlend, projectId, at, manner),
+    stopBlend: (projectId) =>
+      ipcRenderer.invoke(CHANNEL.modelStopBlend, projectId),
+    blend: (projectId) => ipcRenderer.invoke(CHANNEL.modelBlend, projectId),
+    onBlend: (listener) => on(CHANNEL.modelBlendChanged, listener),
+    reveal: (at) => ipcRenderer.invoke(CHANNEL.modelReveal, at),
     saveDrawing: (name, svg) =>
       ipcRenderer.invoke(CHANNEL.modelSaveDrawing, name, svg),
     saveDrawings: (folder, drawings) =>

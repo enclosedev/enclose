@@ -65,6 +65,7 @@ import {
   type Access,
   type Attached,
   type Commands,
+  type BlendMaking,
   type ConversationSummary,
   type Effort,
   type Feature,
@@ -918,10 +919,15 @@ type State = {
   hidLast: string[]
   /**
    * What the app has to say of something just done that would otherwise go unsaid: what
-   * Cmd+Z took back, or why it could not. It is shown at the foot of the view for a
-   * moment, or as long as `ms` says. `key` tells one such thing from the next.
+   * Cmd+Z took back, or why it could not; a file saved, with where it went (`at`), to go
+   * to. It is shown at the foot of the view for a moment, or as long as `ms` says. `key`
+   * tells one such thing from the next.
    */
-  saying: { text: string; key: number; ms?: number } | null
+  saying: { text: string; key: number; ms?: number; at?: string } | null
+  /** the dialog that makes a Blender file of a project's model, while it is up */
+  blendShown: { projectId: string; name: string } | null
+  /** how making each project's Blender file goes, or last went, as the app says */
+  blends: Record<string, BlendMaking>
   /** bumps to ask the viewport to return to its home view */
   homeRequests: number
   /** bumps to ask the message box to take the typing, after what is written in it */
@@ -1053,7 +1059,8 @@ type State = {
   redo(): Promise<void>
   /** Something else was done since a first Cmd+Z: a second one asks again. */
   letUndoGo(): void
-  say(text: string, ms?: number): void
+  /** Say something at the foot of the view; of a file just saved, with where it went. */
+  say(text: string, ms?: number, at?: string): void
   setThreadOpen(open: boolean): void
   setThreadWidth(width: number): void
   setPartsOpen(open: boolean): void
@@ -1130,6 +1137,18 @@ type State = {
    * conversation the panel shows, the way a message would be.
    */
   rebuildBoard(projectId: string, board: string): void
+  /**
+   * Bring up the dialog that makes a Blender file of a project's model, offered as
+   * `name` (see blend-export.tsx), or put it away (null). It stays up while the file is
+   * being made, and goes once it is.
+   */
+  showBlend(to: { projectId: string; name: string } | null): void
+  /**
+   * Have the agent make the file at `at`, in a session of its own apart from the
+   * project's conversations, as the agent picked for a new one would: null once it is
+   * begun, or why it cannot be.
+   */
+  makeBlend(projectId: string, at: string): Promise<string | null>
   /**
    * Have the agent build one of a project's circuit boards for the first time: laid out,
    * routed, in 3D and as Gerbers. Asked as `rebuildBoard` is.
@@ -1519,6 +1538,8 @@ export const useStore = create<State>()((set, get) => ({
   history: {},
   hidLast: NONE,
   saying: null,
+  blendShown: null,
+  blends: {},
   homeRequests: 0,
   writeRequests: 0,
 
@@ -2152,8 +2173,15 @@ export const useStore = create<State>()((set, get) => ({
     set((state) => (state.saying?.key === key ? { saying: null } : {}))
   },
 
-  say(text, ms) {
-    set({ saying: { text, key: ++said, ...(ms ? { ms } : {}) } })
+  say(text, ms, at) {
+    set({
+      saying: {
+        text,
+        key: ++said,
+        ...(ms ? { ms } : {}),
+        ...(at ? { at } : {}),
+      },
+    })
   },
 
   setThreadOpen(threadOpen) {
@@ -2611,6 +2639,14 @@ export const useStore = create<State>()((set, get) => ({
 
   rebuildBoard(projectId, board) {
     ask(projectId, REBUILD_BOARD, board)
+  },
+
+  showBlend(blendShown) {
+    set({ blendShown })
+  },
+
+  makeBlend(projectId, at) {
+    return window.cad.model.makeBlend(projectId, at, mannerIn(get(), null))
   },
 
   buildBoard(projectId, board) {
@@ -3190,6 +3226,28 @@ export function connect() {
   void cad.cloud.get().then((cloud) => useStore.setState({ cloud }))
   cad.shares.onChange((shares) => useStore.setState({ shares }))
   void cad.shares.get().then((shares) => useStore.setState({ shares }))
+  // A Blender file made is said so, with where it went, and its dialog goes: whether it
+  // was up or not, as it was put away meanwhile.
+  cad.model.onBlend((making) => {
+    useStore.setState((state) => ({
+      blends: { ...state.blends, [making.projectId]: making },
+      ...(making.state === "done" &&
+        state.blendShown?.projectId === making.projectId && {
+          blendShown: null,
+        }),
+    }))
+    // (went wrong out of sight: what went wrong is shown when it is asked for again)
+    if (making.state === "failed" && !useStore.getState().blendShown)
+      useStore.getState().say("The Blender file could not be made", 6000)
+    if (making.state === "done")
+      useStore
+        .getState()
+        .say(
+          `Saved ${making.at.split(/[\\/]/).pop() ?? making.at}`,
+          undefined,
+          making.at
+        )
+  })
 }
 
 // lets a script drive the app when it is being checked without a person at it

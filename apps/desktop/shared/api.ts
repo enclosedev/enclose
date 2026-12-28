@@ -642,6 +642,23 @@ export type Commands = {
  * How a message is to be answered: by whose agent, with which model, thinking how hard,
  * asking how much.
  */
+/**
+ * A Blender file of a project's model, being made by an agent in a session of its own,
+ * apart from the project's conversations, as the Download menu's Blender asks: what it
+ * has done and said, and how it went. Once it is done, the file is where the user picked.
+ */
+export type BlendMaking = {
+  projectId: string
+  /** where it goes, as the user picked it */
+  at: string
+  since: number
+  state: "working" | "done" | "stopped" | "failed"
+  /** what was done and said in making it, in order */
+  items: ThreadItem[]
+  /** when it was over (ms); null while it is being made */
+  ended: number | null
+}
+
 export type Manner = {
   provider: ProviderId
   /** null: the model the agent is set to run */
@@ -1316,8 +1333,15 @@ export type CadApi = {
   }
   model: {
     read(projectId: string): Promise<ModelSource | null>
-    /** save one of the model's files somewhere the user picks */
-    saveCopy(projectId: string, file: string, name: string): Promise<boolean>
+    /**
+     * save one of the model's files somewhere the user picks: where it went, or null
+     * where it was not saved (as for each save here that gives a path)
+     */
+    saveCopy(
+      projectId: string,
+      file: string,
+      name: string
+    ): Promise<string | null>
     /**
      * what a group of parts the user has just made by hand might be called: Claude's
      * answer, or null if there is none to be had
@@ -1331,7 +1355,7 @@ export type CadApi = {
       projectId: string,
       files: { file: string; name: string }[],
       folder: string
-    ): Promise<boolean>
+    ): Promise<string | null>
     /**
      * save several of its files together as one zip archive, somewhere the user picks:
      * `name` is what the archive is called unless they call it something else
@@ -1340,7 +1364,7 @@ export type CadApi = {
       projectId: string,
       files: { file: string; name: string }[],
       name: string
-    ): Promise<boolean>
+    ): Promise<string | null>
     /**
      * save parts of the model as meshes, STL or OBJ, made of what the view draws: each
      * set of parts given is one file, called `name` (one STL keeps no parts apart; an
@@ -1354,7 +1378,7 @@ export type CadApi = {
       sets: { name: string; parts: string[] }[],
       how: "file" | "folder" | "zip",
       called: string
-    ): Promise<boolean>
+    ): Promise<string | null>
     /**
      * save the model for a web page, a GLB the window has made of it (see
      * viewport/web.ts), into the project's own web folder as `name`.glb, over one of
@@ -1365,6 +1389,38 @@ export type CadApi = {
      * project's folder ("web/clock.glb"); null where it could not be saved
      */
     saveWeb(projectId: string, save: WebSave): Promise<string | null>
+    /**
+     * Where a Blender file of the model would go, called `name`, until the user picks
+     * somewhere else: in the folder they last saved into. And whether Blender is on this
+     * computer, which makes it.
+     */
+    blendTarget(
+      projectId: string,
+      name: string
+    ): Promise<{ at: string; blender: boolean }>
+    /** Pick somewhere else for it, in a dialog that opens at `at`: null where none was. */
+    pickBlend(at: string): Promise<string | null>
+    /**
+     * Have the agent make it, at `at`, in a session of its own apart from the project's
+     * conversations (see `BlendMaking`): null once it is begun, or why it cannot be.
+     */
+    makeBlend(
+      projectId: string,
+      at: string,
+      manner: Manner
+    ): Promise<string | null>
+    /** Stop making it. */
+    stopBlend(projectId: string): Promise<void>
+    /** How making a project's Blender file goes, or last went: null where none was asked. */
+    blend(projectId: string): Promise<BlendMaking | null>
+    /** How making one goes, as it changes. */
+    onBlend(listener: (making: BlendMaking) => void): () => void
+    /**
+     * Show something the app saved since it was opened (a part, a zip, a board's
+     * Gerbers: where one of the saves here said it went) picked out in its folder, in
+     * Finder or the file manager. Anything else is not shown.
+     */
+    reveal(at: string): Promise<void>
     /**
      * save a drawing the app has made of a model, an SVG, somewhere the user picks:
      * `name` is what the file is called unless they call it something else
@@ -1410,7 +1466,7 @@ export type CadApi = {
       name: string,
       /** where it was asked for: the board's card, or PCB mode's download menu */
       from: "card" | "menu"
-    ): Promise<boolean>
+    ): Promise<string | null>
     /**
      * A part as JLCPCB lists it now, by its number ("C25804"): null where it lists none
      * such. Rejects where it cannot be looked up.
@@ -1605,8 +1661,11 @@ export type CadApi = {
     stop(projectId: string): Promise<void>
     /** Show a picture's file, by what it is called, picked out in the board's folder. */
     reveal(projectId: string, file: string): Promise<void>
-    /** Save every picture on the board, as one zip archive, somewhere the user picks. */
-    saveArchive(projectId: string): Promise<boolean>
+    /**
+     * Save every picture on the board, as one zip archive, somewhere the user picks:
+     * where it went, or null.
+     */
+    saveArchive(projectId: string): Promise<string | null>
     /** The board changed in the app's own process: the agent said what a picture is, say. */
     onChange(
       listener: (projectId: string, state: InspirationState) => void
@@ -1931,6 +1990,13 @@ export const CHANNEL = {
   modelSaveArchive: "model:save-archive",
   modelSaveMeshes: "model:save-meshes",
   modelSaveWeb: "model:save-web",
+  modelBlendTarget: "model:blend-target",
+  modelPickBlend: "model:pick-blend",
+  modelMakeBlend: "model:make-blend",
+  modelStopBlend: "model:stop-blend",
+  modelBlend: "model:blend",
+  modelBlendChanged: "model:blend-changed",
+  modelReveal: "model:reveal",
   modelSaveDrawing: "model:save-drawing",
   modelSaveDrawings: "model:save-drawings",
   modelNameGroup: "model:name-group",

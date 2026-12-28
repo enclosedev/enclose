@@ -1,6 +1,7 @@
 import * as React from "react"
 import { FolderPlusIcon, ImagePlusIcon, SettingsIcon } from "lucide-react"
 
+import { BlendDialog } from "@/components/blend-export"
 import { Settings } from "@/components/settings"
 import { Sidebar } from "@/components/sidebar"
 import { ThemeCreator } from "@/components/theme-creator/creator"
@@ -267,6 +268,7 @@ export function App() {
         </main>
         {threadOpen && project && <Thread project={project} />}
         {settingsOpen && <Settings />}
+        <BlendDialog />
         {creating && import.meta.env.DEV && (
           <ThemeCreator
             key={`${creating}:${changing?.id ?? ""}`}

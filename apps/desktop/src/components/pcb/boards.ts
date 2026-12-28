@@ -11,7 +11,7 @@ import {
   type Project,
 } from "@shared/api"
 import { builtOf } from "@shared/board-format"
-import { savedAs } from "@/lib/saved"
+import { savedAs, toldSaved } from "@/lib/saved"
 import { useStore } from "@/lib/store"
 import type { BoardJob } from "./making"
 
@@ -279,7 +279,7 @@ const fileNamed = (name: string) =>
 
 /**
  * A board as files, to take elsewhere: its Gerbers' zip, or its STEP file, saved where
- * the user picks, called as the board is. Gerbers saved are said so.
+ * the user picks, called as the board is. Either is said so, with a button to go to it.
  */
 export function saveBoard(
   projectId: string,
@@ -288,18 +288,18 @@ export function saveBoard(
   from: "card" | "menu"
 ): void {
   const called = fileNamed(board.name)
-  void window.cad.boards
-    .save(
+  void toldSaved(
+    window.cad.boards.save(
       projectId,
       board.id,
       what,
       savedAs(what === "gerbers" ? `${called}-gerbers.zip` : `${called}.step`),
       from
-    )
-    .then((saved) => {
-      if (saved && what === "gerbers")
-        useStore.getState().say(`Saved the Gerbers of ${board.name}`)
-    })
+    ),
+    what === "gerbers"
+      ? `Saved the Gerbers of ${board.name}`
+      : `Saved ${board.name} as STEP`
+  )
 }
 
 /** The agent making a board in detail in the background: null while none is. */

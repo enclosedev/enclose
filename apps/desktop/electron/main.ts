@@ -35,6 +35,7 @@ import {
   type GroupAsked,
   type GuideSummary,
   type Looks,
+  type BlendMaking,
   type Manner,
   type Commands,
   type ModelSource,
@@ -90,6 +91,7 @@ import {
 import { Analytics, INGEST, modelSaid } from "./analytics"
 import { LEFT_BEHIND, unpack, type Filed } from "./archive"
 import { fileGuide, guideOf, guidesIn, removeGuide } from "./assembly"
+import { findBlender, moveFile } from "./blender"
 import { boardsIn } from "./boards"
 import {
   decideFlag,
@@ -324,6 +326,8 @@ let settings: SettingsStore
 let secrets: Secrets
 /** where a dialog to save with opens: where the last thing was saved (see saving.ts) */
 let saving: SaveFolder
+/** the Blender files of each project's model being made, or last made (see makeBlend) */
+const blends = new Map<string, BlendMaking>()
 /** the agents on this machine: Claude Code, Codex, Antigravity CLI, Grok, opencode */
 let providers: Providers
 let python: Python
@@ -2272,15 +2276,14 @@ function wire() {
       const manifest = projects.get(id)?.manifest
       const source =
         manifest && resolveInside(path.dirname(manifest), String(file))
-      if (!win || !source || !fs.existsSync(source)) return false
+      if (!win || !source || !fs.existsSync(source)) return null
       const picked = await dialog.showSaveDialog(win, {
         defaultPath: saving.offer(path.basename(String(name))),
       })
-      if (picked.canceled || !picked.filePath) return false
+      if (picked.canceled || !picked.filePath) return null
       await fs.promises.copyFile(source, picked.filePath)
-      saving.savedIn(path.dirname(picked.filePath))
       analytics?.record("model saved", { as: "files", files: 1 })
-      return true
+      return saving.saved(picked.filePath)
     }
   )
   ipcMain.handle(
@@ -2506,24 +2509,23 @@ function wire() {
       const board =
         project && boardsIn(project.path).find((one) => one.id === boardId)
       if (!win || !project || !board || (what !== "gerbers" && what !== "step"))
-        return false
+        return null
       const source = path.join(
         project.path,
         BOARD_FOLDER,
         builtOf(board.id)[what]
       )
-      if (!fs.existsSync(source)) return false
+      if (!fs.existsSync(source)) return null
       const picked = await dialog.showSaveDialog(win, {
         defaultPath: saving.offer(path.basename(String(name))),
       })
-      if (picked.canceled || !picked.filePath) return false
+      if (picked.canceled || !picked.filePath) return null
       await fs.promises.copyFile(source, picked.filePath)
-      saving.savedIn(path.dirname(picked.filePath))
       analytics?.record("board saved", {
         as: what,
         from: from === "card" ? "card" : "menu",
       })
-      return true
+      return saving.saved(picked.filePath)
     }
   )
   const jlcpcbPart = jlcpcbParts()
@@ -2655,7 +2657,7 @@ function wire() {
     CHANNEL.modelSaveCopies,
     async (_, id: string, files: unknown, folder: string) => {
       const manifest = projects.get(id)?.manifest
-      if (!win || !manifest || !Array.isArray(files)) return false
+      if (!win || !manifest || !Array.isArray(files)) return null
       const from = path.dirname(manifest)
       const wanted = (files as { file?: unknown; name?: unknown }[]).flatMap(
         (entry) => {
@@ -2665,7 +2667,7 @@ function wire() {
             : []
         }
       )
-      if (wanted.length === 0) return false
+      if (wanted.length === 0) return null
       const called =
         String(folder)
           .replace(/[\\/:]+/g, "-")
@@ -2677,21 +2679,20 @@ function wire() {
         defaultPath: saving.folder(),
         properties: ["openDirectory", "createDirectory"],
       })
-      if (picked.canceled || !picked.filePaths[0]) return false
+      if (picked.canceled || !picked.filePaths[0]) return null
       // a folder of its own, numbered where the name is taken: nothing is written over
       const into = makeFolder(picked.filePaths[0], called)
       for (const { source, name } of wanted)
         await fs.promises.copyFile(source, path.join(into, name))
-      saving.savedIn(picked.filePaths[0])
       analytics?.record("model saved", { as: "files", files: wanted.length })
-      return true
+      return saving.saved(into, picked.filePaths[0])
     }
   )
   ipcMain.handle(
     CHANNEL.modelSaveArchive,
     async (_, id: string, files: unknown, name: unknown) => {
       const manifest = projects.get(id)?.manifest
-      if (!win || !manifest || !Array.isArray(files)) return false
+      if (!win || !manifest || !Array.isArray(files)) return null
       const from = path.dirname(manifest)
       const wanted = (files as { file?: unknown; name?: unknown }[]).flatMap(
         (entry) => {
@@ -2701,11 +2702,11 @@ function wire() {
             : []
         }
       )
-      if (wanted.length === 0) return false
+      if (wanted.length === 0) return null
       const picked = await dialog.showSaveDialog(win, {
         defaultPath: saving.offer(path.basename(String(name))),
       })
-      if (picked.canceled || !picked.filePath) return false
+      if (picked.canceled || !picked.filePath) return null
       const archive = zipOf(
         await Promise.all(
           wanted.map(async ({ source, name }) => ({
@@ -2715,9 +2716,8 @@ function wire() {
         )
       )
       await fs.promises.writeFile(picked.filePath, archive)
-      saving.savedIn(path.dirname(picked.filePath))
       analytics?.record("model saved", { as: "files", files: wanted.length })
-      return true
+      return saving.saved(picked.filePath)
     }
   )
   ipcMain.handle(
@@ -2738,7 +2738,7 @@ function wire() {
         !Array.isArray(sets) ||
         (how !== "file" && how !== "folder" && how !== "zip")
       )
-        return false
+        return null
       const from = path.dirname(manifest)
       const { parts } = JSON.parse(fs.readFileSync(manifest, "utf8")) as {
         parts: { id: string; label?: string; file: string; matrix?: unknown }[]
@@ -2753,7 +2753,7 @@ function wire() {
         }
       )
       if (wanted.length === 0 || (how === "file" && wanted.length > 1))
-        return false
+        return null
       const name = path.basename(String(called))
       let into: string
       if (how === "folder") {
@@ -2763,18 +2763,20 @@ function wire() {
           defaultPath: saving.folder(),
           properties: ["openDirectory", "createDirectory"],
         })
-        if (picked.canceled || !picked.filePaths[0]) return false
+        if (picked.canceled || !picked.filePaths[0]) return null
         into = picked.filePaths[0]
       } else {
         const picked = await dialog.showSaveDialog(win, {
           defaultPath: saving.offer(name),
         })
-        if (picked.canceled || !picked.filePath) return false
+        if (picked.canceled || !picked.filePath) return null
         into = picked.filePath
       }
       // Made once where it goes is known: what goes wrong on the way is told, as the
       // file is otherwise just not there, with nothing said.
       let saved: number
+      // what was made: the file, the zip, or the folder made in the one picked
+      let made = into
       try {
         const read = new Map<string, Float32Array>()
         const triangles = async (part: (typeof parts)[number]) => {
@@ -2811,6 +2813,7 @@ function wire() {
           const folder = makeFolder(into, name.replace(/^\.+/, "") || "parts")
           for (const file of files)
             await fs.promises.writeFile(path.join(folder, file.name), file.data)
+          made = folder
         }
         saved = files.length
       } catch (error) {
@@ -2822,15 +2825,14 @@ function wire() {
             detail: error instanceof Error ? error.message : String(error),
             buttons: ["OK"],
           })
-        return false
+        return null
       }
-      saving.savedIn(how === "folder" ? into : path.dirname(into))
       analytics?.record("model saved", {
         as: "files",
         format: String(format),
         files: saved,
       })
-      return true
+      return saving.saved(made, how === "folder" ? into : path.dirname(into))
     }
   )
   ipcMain.handle(
@@ -2892,6 +2894,126 @@ function wire() {
       return `${WEB_FOLDER}/${name}.glb`
     }
   )
+  ipcMain.handle(CHANNEL.modelBlendTarget, (_, id: string, name: unknown) => {
+    const called = path.basename(String(name)).replace(/^\.+/, "") || "model"
+    // nothing is asked of the agent that it could not do: Blender makes the file
+    const blender = findBlender() !== null
+    if (projects.get(String(id)))
+      analytics?.record("blender file asked for", { blender })
+    return {
+      at: saving.offer(called.endsWith(".blend") ? called : `${called}.blend`),
+      blender,
+    }
+  })
+  ipcMain.handle(CHANNEL.modelPickBlend, async (_, at: unknown) => {
+    if (!win || typeof at !== "string") return null
+    const picked = await dialog.showSaveDialog(win, {
+      defaultPath: at,
+      filters: [{ name: "Blender file", extensions: ["blend"] }],
+    })
+    if (picked.canceled || !picked.filePath) return null
+    return picked.filePath.endsWith(".blend")
+      ? picked.filePath
+      : `${picked.filePath}.blend`
+  })
+  ipcMain.handle(
+    CHANNEL.modelMakeBlend,
+    async (_, id: string, at: unknown, given: Partial<Manner> | null) => {
+      const project = projects.get(String(id))
+      if (!project?.manifest) return "There is no model to export."
+      if (
+        typeof at !== "string" ||
+        !path.isAbsolute(at) ||
+        !at.endsWith(".blend") ||
+        !fs.existsSync(path.dirname(at))
+      )
+        return "That folder is not there any more. Choose another."
+      if (threads.blending(project.id))
+        return "A Blender file of this model is being made already."
+      // (one agent in the folder at a time: what it reads would be changing under it)
+      if (threads.working(project.id))
+        return "Your agent is at work in this project. Export once it is done."
+      if (!(await mayRun(project.id))) return "Trust the project first."
+      const manner = mannerFrom(given)
+      // made in the project's build folder, which the agent may write in whatever it
+      // is let do, and moved to where the user picked by the app once it is done
+      const file = `build/blender/${path.basename(at)}`
+      const made = path.join(project.path, file)
+      let making: BlendMaking = {
+        projectId: project.id,
+        at,
+        since: Date.now(),
+        state: "working",
+        items: [],
+        ended: null,
+      }
+      // (what the agent says comes many times a second: the window is told at a pace)
+      let telling: ReturnType<typeof setTimeout> | null = null
+      const tell = (now = false) => {
+        blends.set(project.id, making)
+        if (telling) clearTimeout(telling)
+        telling = null
+        if (now) send(CHANNEL.modelBlendChanged, making)
+        else
+          telling = setTimeout(() => {
+            telling = null
+            send(CHANNEL.modelBlendChanged, making)
+          }, 100)
+      }
+      tell(true)
+      void threads
+        .makeBlend(project.id, file, manner, (items) => {
+          making = { ...making, items }
+          tell()
+        })
+        .then(async (outcome) => {
+          let state = outcome
+          if (outcome === "done")
+            try {
+              await moveFile(made, at)
+              saving.saved(at)
+            } catch {
+              state = "failed"
+              making = {
+                ...making,
+                items: [
+                  ...making.items,
+                  {
+                    kind: "notice",
+                    id: `blend-${Date.now()}`,
+                    at: Date.now(),
+                    tone: "error",
+                    text: fs.existsSync(made)
+                      ? `The file was made, but could not be moved to ${at}. It is in the project, at ${file}.`
+                      : "The agent did not make the file.",
+                  },
+                ],
+              }
+            }
+          making = { ...making, state, ended: Date.now() }
+          tell(true)
+          analytics?.record("blender file made", {
+            ...mannerSaid(manner),
+            outcome: state,
+            seconds: Math.round((making.ended! - making.since) / 1000),
+          })
+        })
+      return null
+    }
+  )
+  ipcMain.handle(CHANNEL.modelStopBlend, (_, id: string) =>
+    threads.stopBlend(String(id))
+  )
+  ipcMain.handle(
+    CHANNEL.modelBlend,
+    (_, id: string) => blends.get(String(id)) ?? null
+  )
+  ipcMain.handle(CHANNEL.modelReveal, (_, at: unknown) => {
+    if (typeof at !== "string" || !saving.wasSaved(at)) return
+    if (fs.existsSync(at)) shell.showItemInFolder(at)
+    else if (fs.existsSync(path.dirname(at)))
+      void shell.openPath(path.dirname(at))
+  })
   ipcMain.handle(
     CHANNEL.modelSaveDrawing,
     async (_, name: unknown, svg: unknown) => {
@@ -3019,9 +3141,9 @@ function wire() {
   })
   ipcMain.handle(
     CHANNEL.inspirationSaveArchive,
-    async (_, id: string): Promise<boolean> => {
+    async (_, id: string): Promise<string | null> => {
       const project = projects.get(String(id))
-      if (!win || !project) return false
+      if (!win || !project) return null
       const folder = path.join(project.path, INSPIRATION_FOLDER)
       const { board } = inspiration.read(project.id)
       const taken = new Set<string>()
@@ -3037,7 +3159,7 @@ function wire() {
         taken.add(name.toLowerCase())
         return [{ source, name }]
       })
-      if (wanted.length === 0) return false
+      if (wanted.length === 0) return null
       const picked = await dialog.showSaveDialog(win, {
         defaultPath: saving.offer(
           `${
@@ -3048,7 +3170,7 @@ function wire() {
           }-inspiration.zip`
         ),
       })
-      if (picked.canceled || !picked.filePath) return false
+      if (picked.canceled || !picked.filePath) return null
       const archive = zipOf(
         await Promise.all(
           wanted.map(async ({ source, name }) => ({
@@ -3058,8 +3180,7 @@ function wire() {
         )
       )
       await fs.promises.writeFile(picked.filePath, archive)
-      saving.savedIn(path.dirname(picked.filePath))
-      return true
+      return saving.saved(picked.filePath)
     }
   )
 

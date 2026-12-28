@@ -3,6 +3,7 @@
 // view. The view stays where it is: the board is checked on the way to the model, and
 // it is the model that was asked about. (See boardAtWork.) A board made in detail in
 // the background has the ring too, but no pill: its card in the conversation is that.
+import { AtWorkRing } from "@/components/at-work-ring"
 import { BoardIcon } from "@/components/icons"
 import { Floating } from "@/components/floating"
 import { Button } from "@/components/ui/button"
@@ -13,13 +14,6 @@ import { boardAtWork } from "./boards"
 
 /** Stable while there are none. */
 const NONE: ConversationSummary[] = []
-
-/** How far across the ring round the PCB button is, px: the button, and its own ring. */
-const RING_SIZE = 38
-/** How thick its line is, px: a little more than the ring it goes round. */
-const RING_WEIGHT = 1.5
-/** How much of the way round the length that goes round it is. */
-const RING_ARC = 0.15
 
 /** The board an agent is at just now, of a project's, looked at again every second. */
 function useBoardAtWork(
@@ -60,27 +54,7 @@ export function BoardAtWorkRing({
 }) {
   const atWork = useBoardAtWork(projectId, boards) !== null
   const inDetail = useMadeInDetail(projectId)
-  if (!atWork && !inDetail) return null
-  return (
-    <svg
-      className="pointer-events-none absolute -inset-px animate-[passing_0.9s_linear_infinite] fill-none transition-opacity duration-200 group-data-[away]/tools:opacity-0 motion-reduce:animate-none"
-      width={RING_SIZE}
-      height={RING_SIZE}
-      viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
-      strokeWidth={RING_WEIGHT}
-      aria-hidden
-    >
-      <circle
-        className="stroke-foreground"
-        cx={RING_SIZE / 2}
-        cy={RING_SIZE / 2}
-        r={(RING_SIZE - RING_WEIGHT) / 2}
-        pathLength={1}
-        strokeDasharray={1}
-        strokeDashoffset={1 - RING_ARC}
-      />
-    </svg>
-  )
+  return atWork || inDetail ? <AtWorkRing /> : null
 }
 
 /**

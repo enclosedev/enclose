@@ -28,6 +28,7 @@ import {
 } from "lucide-react"
 
 import { BoardIcon, ReferenceIcon, SectionIcon } from "@/components/icons"
+import { AtWorkRing } from "@/components/at-work-ring"
 import { BoardAtWorkRing } from "@/components/pcb/at-work"
 import { saveBoard } from "@/components/pcb/boards"
 import { Button } from "@/components/ui/button"
@@ -51,7 +52,7 @@ import { useMap } from "@/lib/map"
 import { oneFile, sizeOf } from "@/lib/model"
 import { MAC } from "@/lib/platform"
 import { FORMAT_LABELS, usePreferences, type Format } from "@/lib/preferences"
-import { savedAs, saveForWeb } from "@/lib/saved"
+import { savedAs, saveForWeb, toldSaved } from "@/lib/saved"
 import {
   BOARD_AS,
   BOARD_KEYS,
@@ -210,22 +211,28 @@ export function Switch({
 }
 
 /** What the model's files can be saved as, in the order they are offered. */
-const FORMATS = (["step", "stl", "obj", "web"] as const).map((value) => ({
+const FORMATS = (["step", "stl", "obj"] as const).map((value) => ({
   value,
   label: FORMAT_LABELS[value],
 }))
 
+/** How much of the model is saved: all of it in one file, or a zip of its parts. */
+type Scope = "full" | "parts"
+
 /**
  * The model as files, to take elsewhere: a button that brings up the ways there are to
- * have it. All of it in one file, every part in its place; or its parts, each in a file
- * of its own, in one archive. One part of it, or the parts of one group, are had from
- * the list of parts. Each is had as STEP, for CAD, as the build wrote it; or as a mesh,
- * STL for a slicer or OBJ for a 3D program, made of what the view draws; or for a web
- * page, a GLB in the colours and materials the user sees, which goes into the project's
- * own web folder and not where they pick, as the page that has it is the project's too:
- * with a script that moves it as the project's tools do, and a page of it at work, which
- * Preview opens in a browser.
- * What is chosen here is what the list of parts saves, too.
+ * have it. At the top, how much of it: all of it in one file, every part in its place;
+ * or its parts, each in a file of its own, in one archive. Under that, what it is saved
+ * as, each of which saves it: STEP, for CAD, as the build wrote it; or a mesh, STL for a
+ * slicer or OBJ for a 3D program, made of what the view draws. And of the whole model,
+ * two more: for a web page, a GLB in the colours and materials the user sees, which goes
+ * into the project's own web folder and not where they pick, as the page that has it is
+ * the project's too, with a script that moves it as the project's tools do and a page of
+ * it at work, which Web preview opens in a browser; and a Blender file, which the agent
+ * makes, meshed far finer than the view draws, where the user picks first. While that is
+ * being made, the button has a ring going round it, and the tooltip says so.
+ * One part of it, or the parts of one group, are had from the list of parts: in what was
+ * last saved here, which is written under the button.
  */
 function Downloads({
   loaded,
@@ -235,9 +242,13 @@ function Downloads({
   projectId: string
 }) {
   const [open, setOpen] = React.useState(false)
-  const say = useStore((state) => state.say)
+  const [scope, setScope] = React.useState<Scope>("full")
   const format = usePreferences((state) => state.format)
   const change = usePreferences((state) => state.change)
+  const showBlend = useStore((state) => state.showBlend)
+  const blending = useStore(
+    (state) => state.blends[projectId]?.state === "working"
+  )
   const { downloads, title, parts: every } = loaded.model
   if (loaded.standIn || every.length === 0) return null
   const step = oneFile(downloads)
@@ -247,163 +258,180 @@ function Downloads({
   const called =
     step?.name.replace(/\.[^.]+$/, "") ||
     (title ?? "model").replace(/[^A-Za-z0-9]+/g, "-").toLowerCase()
-  const kind = FORMATS.find((one) => one.value === format)!.label
-  const zipped = (count: number) => (saved: boolean) => {
-    if (saved) say(`Saved ${count} parts as a zip`)
+  const kind = FORMAT_LABELS[format]
+  const said = blending ? "Exporting to Blender" : `Download (${kind})`
+  const zip = every.length > 1 && scope === "parts"
+  const zipped = (count: number) => `Saved ${count} parts as a zip`
+  // what is saved here is what the list of parts saves from then on
+  const saving = (as: Format, save: () => Promise<unknown>) => () => {
+    if (as !== format) change({ format: as })
+    void save()
   }
+  const stepSaving = zip
+    ? apart.length > 0 &&
+      saving("step", () =>
+        toldSaved(
+          window.cad.model.saveArchive(
+            projectId,
+            apart.map(({ file, name }) => ({ file, name })),
+            savedAs(`${called}-parts.zip`)
+          ),
+          zipped(apart.length)
+        )
+      )
+    : step &&
+      saving("step", () =>
+        toldSaved(
+          window.cad.model.saveCopy(projectId, step.file, savedAs(step.name))
+        )
+      )
+  // (what the files in the zip come to: the archive itself is smaller)
+  const stepBytes = zip
+    ? apart.reduce((all, file) => all + file.bytes, 0)
+    : step?.bytes
+  const meshSaving = (as: "stl" | "obj") =>
+    zip
+      ? saving(as, () =>
+          toldSaved(
+            window.cad.model.saveMeshes(
+              projectId,
+              as,
+              every.map((part) => ({
+                name: `${part.id}.${as}`,
+                parts: [part.id],
+              })),
+              "zip",
+              savedAs(`${called}-parts.zip`)
+            ),
+            zipped(every.length)
+          )
+        )
+      : saving(as, () =>
+          toldSaved(
+            window.cad.model.saveMeshes(
+              projectId,
+              as,
+              [
+                {
+                  name: `${called}.${as}`,
+                  parts: every.map((part) => part.id),
+                },
+              ],
+              "file",
+              savedAs(`${called}.${as}`)
+            )
+          )
+        )
   return (
     // what it saves as, written under it: what the list of parts saves as too
     <div className="flex flex-col items-center gap-1">
-      <DropdownMenu open={open} onOpenChange={setOpen}>
-        <Tooltip disableHoverablePopup>
-          <TooltipTrigger
-            render={
-              <DropdownMenuTrigger
-                render={
-                  <Button variant="ghost" size="icon" className={ROUND} />
-                }
-              />
-            }
-          >
-            <DownloadIcon />
-            <span className="sr-only">{`Download (${kind})`}</span>
-          </TooltipTrigger>
-          {!open && (
-            <TooltipContent side="left">{`Download (${kind})`}</TooltipContent>
-          )}
-        </Tooltip>
-        {/* (wide enough for a name and a size on one line) */}
-        <DropdownMenuContent side="left" align="start" className="w-60">
-          <ToggleGroup
-            aria-label="Format"
-            variant="outline"
-            size="sm"
-            spacing={0}
-            className="w-full p-1"
-            value={[format]}
-            // one is always chosen: pressing the chosen one again changes nothing
-            onValueChange={(chosen) => {
-              const next = chosen.find((one) => one !== format) as
-                Format | undefined
-              if (next) change({ format: next })
-            }}
-          >
-            {FORMATS.map((option) => (
-              <ToggleGroupItem
-                key={option.value}
-                value={option.value}
-                className="flex-1 aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/85 aria-pressed:hover:text-primary-foreground"
-              >
-                {option.label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          {format === "web" ? (
-            <DropdownMenuGroup>
-              <DropdownMenuItem
-                onClick={() => void saveForWeb(projectId, loaded, called)}
-              >
-                Full model
-                <Size kind="GLB" />
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() =>
-                  void saveForWeb(projectId, loaded, called, null, "page")
-                }
-              >
-                Preview
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-          ) : format === "step" ? (
-            step || apart.length > 0 ? (
-              <DropdownMenuGroup>
-                {step && (
-                  <DropdownMenuItem
-                    onClick={() =>
-                      void window.cad.model.saveCopy(
-                        projectId,
-                        step.file,
-                        savedAs(step.name)
-                      )
-                    }
-                  >
-                    Full model
-                    <Size kind={kind} bytes={step.bytes} />
-                  </DropdownMenuItem>
-                )}
-                {apart.length > 0 && (
-                  <DropdownMenuItem
-                    onClick={() =>
-                      void window.cad.model
-                        .saveArchive(
-                          projectId,
-                          apart.map(({ file, name }) => ({ file, name })),
-                          savedAs(`${called}-parts.zip`)
-                        )
-                        .then(zipped(apart.length))
-                    }
-                  >
-                    Zip with parts
-                    {/* (what the files in it come to: the archive itself is smaller) */}
-                    <Size
-                      kind={kind}
-                      bytes={apart.reduce((all, file) => all + file.bytes, 0)}
-                    />
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuGroup>
-            ) : (
-              // a model made of a mesh, or built without them
-              <p className="px-2 py-1.5 text-xs text-balance text-muted-foreground">
-                This model has no STEP files. It can be saved as STL or OBJ.
-              </p>
-            )
-          ) : (
-            <DropdownMenuGroup>
-              <DropdownMenuItem
-                onClick={() =>
-                  void window.cad.model.saveMeshes(
-                    projectId,
-                    format,
-                    [
-                      {
-                        name: `${called}.${format}`,
-                        parts: every.map((part) => part.id),
-                      },
-                    ],
-                    "file",
-                    savedAs(`${called}.${format}`)
-                  )
-                }
-              >
-                Full model
-                <Size kind={kind} />
-              </DropdownMenuItem>
-              {every.length > 1 && (
-                <DropdownMenuItem
-                  onClick={() =>
-                    void window.cad.model
-                      .saveMeshes(
-                        projectId,
-                        format,
-                        every.map((part) => ({
-                          name: `${part.id}.${format}`,
-                          parts: [part.id],
-                        })),
-                        "zip",
-                        savedAs(`${called}-parts.zip`)
-                      )
-                      .then(zipped(every.length))
+      <div className="relative">
+        <DropdownMenu open={open} onOpenChange={setOpen}>
+          <Tooltip disableHoverablePopup>
+            <TooltipTrigger
+              render={
+                <DropdownMenuTrigger
+                  render={
+                    <Button variant="ghost" size="icon" className={ROUND} />
                   }
-                >
-                  Zip with parts
-                  <Size kind={kind} />
-                </DropdownMenuItem>
+                />
+              }
+            >
+              <DownloadIcon />
+              <span className="sr-only">{said}</span>
+            </TooltipTrigger>
+            {!open && <TooltipContent side="left">{said}</TooltipContent>}
+          </Tooltip>
+          {/* (wide enough for a name and a size on one line) */}
+          <DropdownMenuContent side="left" align="start" className="w-60">
+            {every.length > 1 && (
+              <ToggleGroup
+                aria-label="What to save"
+                variant="outline"
+                size="sm"
+                spacing={0}
+                className="w-full p-1"
+                value={[scope]}
+                // one is always chosen: pressing the chosen one again changes nothing
+                onValueChange={(chosen) => {
+                  const next = chosen.find((one) => one !== scope) as
+                    Scope | undefined
+                  if (next) setScope(next)
+                }}
+              >
+                {(
+                  [
+                    ["full", "Full model"],
+                    ["parts", "Zip with parts"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <ToggleGroupItem
+                    key={value}
+                    value={value}
+                    className="flex-1 aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/85 aria-pressed:hover:text-primary-foreground"
+                  >
+                    {label}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            )}
+            <DropdownMenuGroup>
+              {FORMATS.map(({ value, label }) =>
+                value === "step" ? (
+                  // a model made of a mesh, or built without them, has none
+                  <DropdownMenuItem
+                    key={value}
+                    disabled={!stepSaving}
+                    onClick={stepSaving || undefined}
+                  >
+                    {label}
+                    {stepSaving && stepBytes !== undefined ? (
+                      <Size bytes={stepBytes} />
+                    ) : (
+                      <Size kind="None in this model" />
+                    )}
+                  </DropdownMenuItem>
+                ) : (
+                  <DropdownMenuItem key={value} onClick={meshSaving(value)}>
+                    {label}
+                    <Size kind={zip ? "Zip" : "Mesh"} />
+                  </DropdownMenuItem>
+                )
+              )}
+              {!zip && (
+                <>
+                  {/* made by the agent, in a dialog that asks where it goes first */}
+                  <DropdownMenuItem
+                    onClick={() =>
+                      showBlend({ projectId, name: savedAs(called) })
+                    }
+                  >
+                    Blender
+                    <Size kind={blending ? "Exporting…" : "High resolution"} />
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={saving("web", () =>
+                      saveForWeb(projectId, loaded, called)
+                    )}
+                  >
+                    Web
+                    <Size kind="GLB" />
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={saving("web", () =>
+                      saveForWeb(projectId, loaded, called, null, "page")
+                    )}
+                  >
+                    Web preview
+                    <Size kind="Browser" />
+                  </DropdownMenuItem>
+                </>
               )}
             </DropdownMenuGroup>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {blending && <AtWorkRing />}
+      </div>
       <span
         aria-hidden
         className="text-[8px] leading-none font-medium tracking-wide text-muted-foreground uppercase transition-opacity duration-200 select-none group-data-[away]/tools:opacity-0"
@@ -514,7 +542,6 @@ function BoardDownloads({
  */
 function InspirationDownloads({ projectId }: { projectId: string }) {
   const [open, setOpen] = React.useState(false)
-  const say = useStore((state) => state.say)
   const count = useInspiration(
     (state) => state.boards[projectId]?.images.length ?? 0
   )
@@ -538,14 +565,10 @@ function InspirationDownloads({ projectId }: { projectId: string }) {
           <DropdownMenuGroup>
             <DropdownMenuItem
               onClick={() =>
-                void window.cad.inspiration
-                  .saveArchive(projectId)
-                  .then((saved) => {
-                    if (saved)
-                      say(
-                        `Saved ${count === 1 ? "the image" : `${count} images`} as a zip`
-                      )
-                  })
+                void toldSaved(
+                  window.cad.inspiration.saveArchive(projectId),
+                  `Saved ${count === 1 ? "the image" : `${count} images`} as a zip`
+                )
               }
             >
               All images
@@ -574,10 +597,10 @@ function partsSaid(parts: string[]): string {
  * What kind of file a way of having the model is, and how big where that is known: at
  * the end of its row. (A mesh is made as it is saved, so how big is not known before.)
  */
-function Size({ kind, bytes }: { kind: string; bytes?: number }) {
+function Size({ kind, bytes }: { kind?: string; bytes?: number }) {
   return (
     <span className="ml-auto shrink-0 pl-4 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-      {kind} {bytes !== undefined && sizeOf(bytes)}
+      {[kind, bytes !== undefined && sizeOf(bytes)].filter(Boolean).join(" ")}
     </span>
   )
 }

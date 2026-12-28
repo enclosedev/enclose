@@ -520,6 +520,49 @@ const Item = React.memo(function Item({
 })
 
 /**
+ * What an agent did and said at work apart from the conversations (a Blender file being
+ * made, say), as a turn is spelled out in them: while it is at it, every step a line of
+ * its own and the last of them the one it is on; once it is over, each stretch of steps
+ * one line, opened with a click. What it asks leave for is asked here, and answered as
+ * in a conversation.
+ */
+export function AtWorkApart({
+  items,
+  working,
+  project,
+}: {
+  items: ThreadItem[]
+  working: boolean
+  project: Project
+}) {
+  const blocks = React.useMemo(() => inBlocks(items), [items])
+  const last = blocks.at(-1)
+  return blocks.map((block) =>
+    block.kind === "steps" ? (
+      working ? (
+        <AtWork
+          key={block.id}
+          stretch={block}
+          live={block === last}
+          doing={null}
+        />
+      ) : (
+        <Steps
+          key={block.id}
+          steps={block.steps}
+          took={block.took}
+          working={false}
+        />
+      )
+    ) : block.kind === "assistant" ? (
+      <Reply key={block.id} item={block} />
+    ) : (
+      <Item key={block.id} item={block} project={project} />
+    )
+  )
+}
+
+/**
  * A circuit board made in detail in the background, beside the conversation: all of it in
  * one card. At its top, what it is at and how long it has been, with what stops it and
  * what shows the board in PCB mode, and once it is made, whether it is ready to be
@@ -1270,7 +1313,9 @@ export function Thread({ project }: { project: Project }) {
         {(elsewhere ||
           (agent &&
             !agent.checking &&
-            (!usable(agent) || signable(agent) || agent.signingIn !== null))) && (
+            (!usable(agent) ||
+              signable(agent) ||
+              agent.signingIn !== null))) && (
           <p className="flex flex-wrap items-center gap-x-1.5 px-1.5 text-xs text-balance text-muted-foreground">
             {elsewhere ? (
               "Another of this project's conversations is still being answered."
