@@ -106,7 +106,7 @@ export default function Home({ headline, description }: { headline: string; desc
               )}
             </h1>
             <p className="home__lede">{description}</p>
-            <Download />
+            <Download place="hero" />
           </div>
           <div className="home__window" suppressHydrationWarning>
             <Window />
@@ -135,7 +135,7 @@ export default function Home({ headline, description }: { headline: string; desc
             <Words>{'\nFree and open source,\nfor macOS and Linux.'}</Words>
           </span>
         </h2>
-        <Download />
+        <Download place="end" />
       </section>
       <Footer />
     </main>

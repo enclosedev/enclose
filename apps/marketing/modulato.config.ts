@@ -29,17 +29,13 @@ export default defineConfig({
       { name: 'twitter:card', content: 'summary_large_image' },
       { name: 'twitter:image', content: 'https://enclose.dev/og.png' },
     ],
-    // How many come to the site, and to which page: counted by Simple Analytics, which
-    // sets no cookie and keeps no address, and so is asked to count a visit whatever
-    // the browser's Do Not Track says. It sees a page changed without a reload by
-    // itself. What it keeps is said on the privacy page, which has to stay true to this.
-    script: [
-      {
-        src: 'https://scripts.simpleanalyticscdn.com/latest.js',
-        async: true,
-        'data-collect-dnt': 'true',
-      },
-    ],
+    // How many come to the site, to which page, and which links and buttons are clicked:
+    // counted by oura (oura.page), which sets no cookie and gives a page a new random id
+    // each time it is opened. It sees a page changed without a reload by itself, and counts
+    // only on enclose.dev, so a local or preview address is left alone. The clicks that
+    // matter are named with data-oura where they are. What it is sent is said on the
+    // privacy page, which has to stay true to this.
+    script: [{ src: 'https://oura.page/s.js', defer: true }],
   },
   // Every page can also be had in Markdown, by asking for text/markdown (agents/middleware.ts),
   // so the HTML too has to say it is one of two, or a cache could hand either to anyone.

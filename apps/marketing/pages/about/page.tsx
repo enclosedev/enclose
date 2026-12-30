@@ -34,16 +34,26 @@ export default function About() {
       <p>
         Enclose is maintained by <a href="https://glauber.org">Glauber</a>, and is mostly one
         person’s work, open to anyone’s contributions. Its code is on{' '}
-        <a href={REPOSITORY}>GitHub</a> under the GNU Affero General Public License, version 3:
+        <a href={REPOSITORY} data-oura="about_github">
+          GitHub
+        </a>{' '}
+        under the GNU Affero General Public License, version 3:
         free to use, change and pass on. It is early days: the app is for macOS 13 or newer and
         for Linux.
       </p>
 
       <h2>Where to go next</h2>
       <p>
-        The <a href={`${REPOSITORY}/blob/main/docs/README.md`}>documentation</a> says how to
+        The{' '}
+        <a href={`${REPOSITORY}/blob/main/docs/README.md`} data-oura="about_docs">
+          documentation
+        </a>{' '}
+        says how to
         install it and how it works, the{' '}
-        <a href={`${REPOSITORY}/releases/latest`}>newest release</a> is on GitHub, and the{' '}
+        <a href={`${REPOSITORY}/releases/latest`} data-oura="about_latest_release">
+          newest release
+        </a>{' '}
+        is on GitHub, and the{' '}
         <a href="/contact">contact page</a> says where to ask a question.
       </p>
     </Legal>

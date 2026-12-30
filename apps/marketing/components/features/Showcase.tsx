@@ -167,7 +167,12 @@ export function Showcase({ group }: { group: Group }) {
               <img src={group.poweredBy.logo} alt="" width={20} height={20} />
               {group.poweredBy.name}
             </span>
-            <a href={group.poweredBy.href} target="_blank" rel="noreferrer">
+            <a
+              href={group.poweredBy.href}
+              target="_blank"
+              rel="noreferrer"
+              data-oura={`${group.id}_powered_by`}
+            >
               Learn more
             </a>
           </p>

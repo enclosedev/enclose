@@ -3,7 +3,7 @@ import { REPOSITORY } from '../../shell/Header'
 
 export default function Privacy() {
   return (
-    <Legal page="privacy" title="Privacy Policy" updated="24 December 2026">
+    <Legal page="privacy" title="Privacy Policy" updated="30 December 2026">
       <p>
         Enclose is an open-source project maintained by Glauber. This page says what the
         Enclose app and this website send anywhere, and what they do not. In short: the app
@@ -356,24 +356,23 @@ export default function Privacy() {
         when.
       </p>
       <p>
-        It counts its visits with{' '}
-        <a href="https://www.simpleanalytics.com">Simple Analytics</a>, which is made to
-        count without knowing who is visiting. It sets no cookie, puts nothing on your
-        device, and keeps no IP address, so there is nothing to tell one visitor from
-        another by.
+        It counts its visits with <a href="https://oura.page">oura</a>, which Glauber also
+        makes, and which is made to count without knowing who is visiting. It sets no cookie
+        and puts nothing on your device, and it gives a page a new random number each time
+        it is opened, rather than one that follows you from page to page or visit to visit.
       </p>
-      <p>What it keeps of a visit:</p>
+      <p>What it is sent of a visit:</p>
       <ul>
         <li>the page looked at, and the page that linked to it;</li>
-        <li>the kind of browser, system and device, and the size of the screen and window;</li>
-        <li>the browser’s language, and a country worked out from its time zone;</li>
-        <li>how long the page was open, and how far down it was scrolled.</li>
+        <li>how long the page was open, and how far down it was scrolled;</li>
+        <li>
+          which links and buttons were clicked: their label, and for a link where it goes.
+        </li>
       </ul>
       <p>
-        Simple Analytics keeps that on servers in the Netherlands, and{' '}
-        <a href="https://docs.simpleanalytics.com/what-we-collect">says more of it</a>{' '}
-        itself. A visit is counted whether or not your browser asks not to be tracked,
-        because nothing that is kept says who you are. A content blocker stops it.
+        It is not sent your browser, system, screen or language. A visit is counted whether
+        or not your browser asks not to be tracked, because nothing that is sent says who
+        you are. A content blocker stops it.
       </p>
       <p>
         To point its download buttons at the newest release, the page asks GitHub which one

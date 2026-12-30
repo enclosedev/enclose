@@ -16,7 +16,7 @@ export function Footer() {
       </p>
       <ul className="footer__links">
         <li>
-          <a href={REPOSITORY} data-native>
+          <a href={REPOSITORY} data-oura="footer_github" data-native>
             Github
           </a>
         </li>

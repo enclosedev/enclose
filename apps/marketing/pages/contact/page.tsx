@@ -12,7 +12,11 @@ export default function Contact() {
 
       <h2>Questions, problems and ideas</h2>
       <p>
-        Open an <a href={`${REPOSITORY}/issues`}>issue on GitHub</a>. For a problem, say what
+        Open an{' '}
+        <a href={`${REPOSITORY}/issues`} data-oura="contact_open_issue">
+          issue on GitHub
+        </a>
+        . For a problem, say what
         you did, what you expected and what happened, with your system and the app’s version
         (Settings shows it). A model that shows the problem helps more than anything, if it is
         one you can share. For an idea, say what you would change and why, with a picture if
@@ -22,7 +26,10 @@ export default function Contact() {
       <h2>Changes to the code</h2>
       <p>
         A small fix needs no asking: open a{' '}
-        <a href={`${REPOSITORY}/pulls`}>pull request</a>. Anything bigger starts as an issue,
+        <a href={`${REPOSITORY}/pulls`} data-oura="contact_pull_request">
+          pull request
+        </a>
+        . Anything bigger starts as an issue,
         so that it is talked over before it is built.{' '}
         <a href={`${REPOSITORY}/blob/main/CONTRIBUTING.md`}>CONTRIBUTING.md</a> says how.
       </p>

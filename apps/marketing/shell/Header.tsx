@@ -45,6 +45,7 @@ export function Header() {
       <a
         className="header__source"
         href={REPOSITORY}
+        data-oura="header_github"
         aria-label={stars === null ? undefined : `Github, ${stars} ${stars === 1 ? 'star' : 'stars'}`}
         data-native
       >

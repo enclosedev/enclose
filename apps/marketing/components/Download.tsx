@@ -115,11 +115,12 @@ async function archOf(): Promise<Arch> {
  * The way to the app, a round button for each system: the disk image for the kind of
  * Mac the page is read on, taken for Apple Silicon where it cannot be told, and the
  * AppImage for the kind of Linux machine. Under them is the version, and while one of
- * them is pointed at, which file it is. The Mac button goes by the site's own way to
+ * them is pointed at, which file it is. `place` says which of the page's two it is, for
+ * the names its clicks are counted by. The Mac button goes by the site's own way to
  * the newest image, which is always right, and the Linux one to the newest release;
  * once GitHub has said which release that is, each goes straight to its file.
  */
-export function Download() {
+export function Download({ place }: { place: 'hero' | 'end' }) {
   const [release, setRelease] = useState<Release | null>(null)
   const [chip, setChip] = useState<Chip>('silicon')
   const [arch, setArch] = useState<Arch>('x86_64')
@@ -159,6 +160,7 @@ export function Download() {
           className="download__button"
           href={release?.[chip] ?? WAY[chip]}
           aria-label={`Download for Mac, ${SAID[chip]}`}
+          data-oura={`${place}_download_mac`}
           data-native
           {...pointing('mac')}
         >
@@ -168,6 +170,7 @@ export function Download() {
           className="download__button"
           href={release?.[arch] ?? RELEASES}
           aria-label={`Download ${SAID[arch]}`}
+          data-oura={`${place}_download_linux`}
           data-native
           {...pointing('linux')}
         >
