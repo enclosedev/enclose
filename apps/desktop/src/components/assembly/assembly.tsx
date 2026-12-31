@@ -307,7 +307,7 @@ function BeingWritten({ alone }: { alone: boolean }) {
       <div
         className={cn(
           PAPERED,
-          "flex items-center justify-center bg-white/55 dark:bg-[#f5f6ec]/45"
+          "flex items-center justify-center bg-foreground/[0.03] ring-1 ring-foreground/10 dark:bg-[#f5f6ec]/45 dark:ring-0"
         )}
       >
         <Spinner className="size-5 text-black/45" />
