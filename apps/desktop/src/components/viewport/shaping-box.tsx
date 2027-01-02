@@ -23,10 +23,17 @@ import {
 
 /**
  * How its edges are drawn: how wide, in pixels, and how strongly, the ones in front and
- * the ones behind the rest of it. Those are broken, into this many strokes for as far
- * as the box is across at its most.
+ * the ones behind the rest of it. Those are dots, a pixel wide: how long each is, and
+ * how far it is to the next, in pixels, however near the box is seen from.
  */
-const DRAWN = { width: 1.25, front: 0.9, behind: 0.4, strokes: 30 }
+const DRAWN = {
+  width: 1.25,
+  front: 0.9,
+  fine: 1,
+  behind: 0.4,
+  dot: 1.5,
+  gap: 4.5,
+}
 /**
  * The light that goes across it. How strongly a side is tinted out of the light, and
  * how much more in it; and how much of an edge's own strength it has out of it. How
@@ -135,7 +142,7 @@ function make(order: number) {
   }
   const line = (dashed: boolean) => {
     const made = new LineMaterial({
-      linewidth: DRAWN.width,
+      linewidth: dashed ? DRAWN.fine : DRAWN.width,
       transparent: true,
       depthWrite: false,
       toneMapped: false,
@@ -314,7 +321,7 @@ export function ShapingBox({
     told: boolean
   } | null>(null)
 
-  useFrame(({ camera }) => {
+  useFrame(({ camera, size: view }) => {
     const group = frame.current
     const made = drawn.current
     if (!group?.parent || !made) return
@@ -380,9 +387,20 @@ export function ShapingBox({
     lengths[3] = size.y
     lengths[5] = size.z
     made.lengths.needsUpdate = true
-    const stroke = Math.max(size.x, size.y, size.z) / DRAWN.strokes
-    made.behind.material.dashSize = stroke
-    made.behind.material.gapSize = stroke * 0.8
+    // How much of the model a pixel is, at the middle of the box: which is what a dot
+    // is as long as, that is to be the same in the view from near and from far.
+    const lens = camera as THREE.PerspectiveCamera
+    const pixel = flat
+      ? ((camera as THREE.OrthographicCamera).top -
+          (camera as THREE.OrthographicCamera).bottom) /
+        camera.zoom /
+        view.height /
+        group.parent.matrixWorld.getMaxScaleOnAxis()
+      : (2 * eye.length() * Math.tan(THREE.MathUtils.degToRad(lens.fov) / 2)) /
+        lens.zoom /
+        view.height
+    made.behind.material.dashSize = pixel * DRAWN.dot
+    made.behind.material.gapSize = pixel * DRAWN.gap
 
     // Where across the box a place in it is, as it is seen: from none at the side of it
     // that is furthest left in the view to 1 at the one furthest right, leaning. And how
