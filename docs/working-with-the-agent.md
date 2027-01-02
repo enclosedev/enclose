@@ -85,13 +85,21 @@ Working colour, with a few words beside it that say what it is doing: "Thinking"
 "Editing model.py", "Building the model". A command is never read out there; the
 conversation has it in full.
 
+While the first model a project has is being made there is none of it to show, so a
+box stands on the empty ground in its place: drawn by its edges alone, in the Working
+colour, and never long the same shape, with the agent's pointer holding a corner of it.
+When the model comes the box closes on where it stands, low, and then comes up to the
+height the model is, with the model there under its lid from the ground up, the way a
+thing is that is being printed: the shape it is, and only as much of it as has been laid
+down ("Sketching it out"). Then the box goes, and the ground with it.
+
 Parts that the agent adds to a model are put in the view a piece at a time. The model
 is built already: it is only how it is shown that is staged, and the app works that out
-from the model, so the agent does nothing for it. Each piece is out of sight until its
-turn. Then it is all light for a moment, where it stands, and a light goes across it,
-once, and leaves it as it is, with the agent's pointer going across it as the light does
-and saying what it is ("Adding Left foot"; "Making Lid", for the first model a project
-has). What is inside comes before the shell that closes it in, in the order the model
+from the model, so the agent does nothing for it. Until its turn each piece is a sketch
+of itself: its lines in the Working colour, and seen through. Then it is all light for a
+moment, where it stands, and a light goes across it, once, and leaves it as it is, with
+the agent's pointer going across it as the light does and saying what it is ("Adding
+Left foot"; "Making Lid", for the first model a project has). What is inside comes before the shell that closes it in, in the order the model
 has its groups. A piece has a second and a half, and all of them fifteen seconds
 between them: in a model of many pieces a few come together. Parts the agent changed
 are pointed at after those, and said of: "Reshaping", "Moving" or "Recoloring". The
@@ -99,8 +107,8 @@ camera goes once to what came, as
 [Space](selecting.md#on-its-own-close-to-out-of-sight) takes it to what is picked out;
 the first model a project has is framed whole instead, as any model is when it opens.
 
-A screenshot the agent takes meanwhile is of the whole model, as it is: it does not
-wait for the pieces, and they go on coming.
+A screenshot the agent takes meanwhile is of the whole model, as it is, with neither
+box nor sketch in it: it does not wait for the pieces, and they go on coming.
 
 At the foot of the view, while the agent is at work, a pill says **Following agent**.
 Its × leaves off following: the camera is yours alone, and the pointer still goes to

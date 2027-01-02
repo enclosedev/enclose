@@ -83,6 +83,7 @@ import {
   type Staged,
 } from "./follow"
 import { marksOf, paceOf, stagesOf, type Marks, type Stage } from "./following"
+import { OPENED } from "./shaping"
 import { AxisGizmo } from "./axis-gizmo"
 import { bridge } from "./bridge"
 import { ExplodeSlider } from "./explode-slider"
@@ -208,6 +209,9 @@ function underList(): number {
  * when the parts are first drawn, which can be a while after they came (see Arrival).
  */
 const LATE = 1000
+
+/** A first model is being made, and there is no box yet that it fills (see ShapingBox). */
+const TAKING_SHAPE = { model: null }
 
 /**
  * What Claude has just made, to be shown coming (see arriving.ts): the parts a model
@@ -1850,12 +1854,31 @@ function Model({ project }: { project: Project }) {
     () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
     []
   )
+  const stagedNow = React.useRef(staged)
+  React.useEffect(() => {
+    stagedNow.current = staged
+  }, [staged])
+  // The first model a project has is opened before any of it is shown coming: the box
+  // that stood in for it closes on it, and it comes up in that, a sketch of itself (see
+  // shaping.ts). The view says when it is up; and should it not, drawn late or not at
+  // all, it is taken to be.
+  const [opened, setOpened] = React.useState<number | null>(null)
+  const opening =
+    staged !== null && staged.first && !still && opened !== staged.at
+  const open = React.useCallback(() => {
+    if (stagedNow.current) setOpened(stagedNow.current.at)
+  }, [])
+  React.useEffect(() => {
+    if (!opening) return
+    const late = setTimeout(open, OPENED * 2 + LATE)
+    return () => clearTimeout(late)
+  }, [opening, open])
   // They come a piece at a time, and the agent's pointer goes across each as it does
   // (see following.ts): the lot that has been got to is shown coming, for as long as it
   // has, or pointed at where it is parts that were changed; and the ones after it are
-  // out of sight until their turn.
-  const step = useStep(staged, still)
-  const stage = staged?.stages[step] ?? null
+  // sketches of themselves until their turn.
+  const step = useStep(opening ? null : staged, still)
+  const stage = opening ? null : (staged?.stages[step] ?? null)
   const lots = staged?.stages.length ?? 0
   const arriving = React.useMemo(
     (): Arriving | null =>
@@ -1872,16 +1895,22 @@ function Model({ project }: { project: Project }) {
   const yet = React.useMemo(
     () =>
       staged?.stages
-        .slice(step + 1)
+        .slice(opening ? 0 : step + 1)
         .flatMap((later) => (later.kind === "new" ? later.parts : [])) ??
       NO_PARTS,
-    [staged, step]
+    [staged, step, opening]
   )
   const pointedAt = stage?.kind === "changed" ? stage.parts : null
-  const stagedNow = React.useRef(staged)
-  React.useEffect(() => {
-    stagedNow.current = staged
-  }, [staged])
+  // The box a first model is made in: there while it is being made, and once it has
+  // come, until it is up and the first of its pieces has been shown.
+  const opens =
+    staged !== null && staged.first && !still && (opening || step <= 0)
+      ? staged.box
+      : null
+  const shaping = React.useMemo(
+    () => (makingFirst ? TAKING_SHAPE : opens ? { model: opens } : null),
+    [makingFirst, opens]
+  )
   // And the camera goes to all that came, once, for whoever is following the agent: but
   // not from the first model a project has, which is framed afresh as it is.
   React.useEffect(() => {
@@ -1896,7 +1925,8 @@ function Model({ project }: { project: Project }) {
     )
     return () => clearTimeout(go)
   }, [came, still])
-  const allShown = !came || !staged || step >= staged.stages.length
+  const allShown =
+    !came || !staged || (!opening && step >= staged.stages.length)
   React.useEffect(() => {
     if (!came || !allShown) return
     const gone = setTimeout(cameAndWent, LATE)
@@ -1904,9 +1934,9 @@ function Model({ project }: { project: Project }) {
   }, [came, allShown, cameAndWent])
 
   // The agent's pointer goes across the lot that is being shown; and with none it is
-  // where it last was, or at what it was asked about, or over the top of the model. Beside it is what
-  // is being shown, or else what the agent is at, in fewer words than the conversation
-  // has for it.
+  // where it last was, or at what it was asked about, or over the top of the model: or
+  // has hold of the box a first model is made in. Beside it is what is being shown, or
+  // else what the agent is at, in fewer words than the conversation has for it.
   const turn = project.conversations.find((c) => c.status !== "idle")
   const turnItems = useStore((s) => (turn ? s.items[turn.id] : undefined))
   const resting = React.useMemo(() => {
@@ -1918,11 +1948,12 @@ function Model({ project }: { project: Project }) {
     // (shownOf reads what is on show as it is: it is asked again as that changes)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, changing, explode, only, hidden])
-  const pointerSays =
-    stage?.says ??
-    (turn
-      ? ((turnItems && atWork(turnItems, turn.doing, inBrief)) ?? "Thinking")
-      : null)
+  const pointerSays = opening
+    ? "Sketching it out"
+    : (stage?.says ??
+      (turn
+        ? ((turnItems && atWork(turnItems, turn.doing, inBrief)) ?? "Thinking")
+        : null))
 
   // what the camera turns about, where it is to turn about what is picked out
   React.useEffect(() => {
@@ -2080,6 +2111,8 @@ function Model({ project }: { project: Project }) {
             }
             arriving={arriving}
             yet={yet}
+            shaping={shaping}
+            onOpened={open}
             reading={lookingOver || makingFirst}
             sweep={sweep}
             hoveredId={hoveredId}

@@ -60,8 +60,9 @@ export function useStep(staged: Staged | null, still: boolean): number {
 }
 
 /**
- * How the pointer moves. How long it takes to get most of the way to where it is going,
- * s: it sets off gently and slows as it comes in. How far it wanders about the place it
+ * How the pointer moves. How long it takes to get most of the way to somewhere else it
+ * is to be, s: it sets off gently and slows as it comes in. (Where the place it is at
+ * moves, with the view or as what it has hold of does, it is there with it at once.) How far it wanders about the place it
  * is at, px, and how fast, so that it is seen to be at something. And how near the edges
  * of the view it is kept from, px: left and top, and right and bottom, where its words
  * need room.
@@ -108,7 +109,9 @@ function inView(box: THREE.Box3) {
  * The agent's pointer, over the view: an arrow, and beside it what the agent is doing.
  * It is at `over`, a box in the model's frame, and goes there from wherever it was as
  * that changes; with none given it stays where it last was, or at `rest`, having been
- * nowhere yet. It turns with the model, since it is at a place on it.
+ * nowhere yet. It turns with the model, since it is at a place on it. While the first
+ * model a project has is being made, and as it comes up, it has hold of a corner of the
+ * box that stands in for it instead, and goes where that goes (see ShapingBox).
  *
  * Where what is in the box is being put in the view (`drawing`: for how long, ms, begun
  * as `since` changes), the pointer goes across it with the light that does it (see
@@ -153,9 +156,14 @@ export function AgentPointer({
   )
 
   React.useEffect(() => {
-    // where it is in the view, px, and how fast it is going; nowhere, before it is first put
+    // Where it is in the view, px; nowhere, before it is first put. That is where it is
+    // to be, and how far it still is from there, having been somewhere else: which is
+    // what comes to nothing by degrees, and how fast it is doing so.
     let here: { x: number; y: number } | null = null
+    const off = { x: 0, y: 0 }
     const speed = { x: 0, y: 0 }
+    // which thing it was last at: another, and it has the way from the one to go
+    let was: number | null = null
     let last = performance.now()
     let frame = 0
     /** Where it is to be this instant, px: across what it is drawing, or at the middle of it. */
@@ -180,8 +188,11 @@ export function AgentPointer({
       last = now
       const view = layer.current
       const arrow = pointer.current
-      const found = aim(now)
+      // (what it has hold of comes before what it was last sent to)
+      const held = bridge.held
+      const found = held ? (bridge.place?.(held) ?? null) : aim(now)
       if (!view || !arrow || !found) return
+      const at = held ? HELD : goal.current.began
       const to = {
         x: THREE.MathUtils.clamp(
           found.x,
@@ -194,19 +205,27 @@ export function AgentPointer({
           Math.max(KEPT_IN.near, view.clientHeight - KEPT_IN.bottom)
         ),
       }
-      if (!here || still) here = to
-      else {
-        // (it is drawn towards where it is going as by a spring that never overshoots)
+      if (!here || still) {
+        here = to
+        off.x = off.y = speed.x = speed.y = 0
+      } else {
+        // sent somewhere else, it is as far from there as it is from where it was
+        if (at !== was) {
+          off.x = here.x - to.x
+          off.y = here.y - to.y
+        }
+        // (and that comes to nothing as by a spring that never overshoots)
         const pull = 2 / FLIGHT
         const eased = pull * dt
         const drag = 1 / (1 + eased + 0.48 * eased ** 2 + 0.235 * eased ** 3)
         for (const axis of ["x", "y"] as const) {
-          const off = here[axis] - to[axis]
-          const carried = (speed[axis] + pull * off) * dt
+          const carried = (speed[axis] + pull * off[axis]) * dt
           speed[axis] = (speed[axis] - pull * carried) * drag
-          here[axis] = to[axis] + (off + carried) * drag
+          off[axis] = (off[axis] + carried) * drag
         }
+        here = { x: to.x + off.x, y: to.y + off.y }
       }
+      was = at
       const wander = still
         ? { x: 0, y: 0 }
         : {
@@ -257,6 +276,9 @@ export function AgentPointer({
     </div>
   )
 }
+
+/** What it is at, where that is what it has hold of: nothing it was ever sent to. */
+const HELD = -1
 
 /** The pointer's arrow, its tip at the top left of a box of 18 by 20. */
 const ARROW = "M1.6 1.4 L15.6 8.3 L9.4 10.3 L6.5 16.8 Z"

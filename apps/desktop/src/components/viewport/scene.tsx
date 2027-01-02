@@ -41,6 +41,8 @@ import { passSize } from "./passes"
 import { groundOf, Reference, setIn, type LoadedReference } from "./reference"
 import { FOV, MODEL_TO_WORLD, REACH, Rig, toWorld } from "./rig"
 import { SectionHandle, type HandleControls } from "./section-handle"
+import { OPENING_OVER } from "./shaping"
+import { ShapingBox } from "./shaping-box"
 
 // surfaces sit a hair back in the depth buffer so their own edges win cleanly
 const BEHIND_EDGES = {
@@ -177,6 +179,10 @@ const NOT_HINTED: string[] = []
 /** What a part that is still to be shown coming is marked with, and one that is not. */
 const TO_COME = { toCome: true }
 const NOT_TO_COME = {}
+/** What is only for whoever is at the view, and is left out of a picture of it. */
+const PASSING = { passing: true }
+/** The first model a project has is not opening, which is nothing to be told of. */
+const NOT_OPENED = () => {}
 const NOT_NAMED: Named[] = []
 
 /** Each part's place in a list of them, which is where it first comes in it. */
@@ -205,6 +211,8 @@ const ORDER = {
   changing: 5.5,
   arriving: 5.75,
   hinted: 6,
+  // and the box a first model comes up in, over it all
+  shaping: 6.5,
 }
 
 /**
@@ -316,6 +324,12 @@ const ARRIVED = {
   grains: 0.04,
   rate: 24,
 }
+/**
+ * How a part is drawn whose turn to be shown coming has not come (see Sketch): how much
+ * of the agent's colour each of its surfaces lays over what is behind it, and how
+ * strongly its lines are drawn.
+ */
+const SKETCHED = { fill: 0.03, line: 0.6 }
 /**
  * A part that is in front of ones that have just come, as it is drawn into the picture
  * of where those are. It puts nothing of its own there; but what of them is behind it
@@ -612,6 +626,83 @@ function useGrain(
   return had?.of === found ? had.grain : null
 }
 
+/**
+ * A part that an agent has made and that is still to be shown coming, as a sketch of
+ * itself: its lines, in the colour the agent's pointer is, and its surfaces the least
+ * tint of that, so that it is seen through and everything in it is. Where sketches are
+ * one in front of another there is more of the tint, which is what gives them a shape.
+ * It is drawn with the part's own lines, and is for whoever is at the view: a picture
+ * of the view has the part as it is. There is as much of it as `planes` leave: what a
+ * cut does, and, of a first model, what has been laid down of it so far.
+ */
+function Sketch({
+  loaded,
+  edges,
+  turns,
+  colour,
+  planes,
+}: {
+  loaded: LoadedPart
+  edges: LineSegmentsGeometry
+  /** the outlines of its curved faces, if it has any */
+  turns: LineSegmentsGeometry | null
+  colour: THREE.Color
+  planes: THREE.Plane[]
+}) {
+  const lines = React.useMemo(() => {
+    const line = () =>
+      new LineMaterial({
+        linewidth: 1,
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+        opacity: SKETCHED.line,
+        clippingPlanes: planes,
+      })
+    const drawn = new LineSegments2(edges, line())
+    drawn.raycast = NOT_PICKED
+    if (!turns) return [drawn]
+    const turned = new LineSegments2(turns, line())
+    turned.material.onBeforeCompile = turningInTheLight
+    turned.raycast = NOT_PICKED
+    return [drawn, turned]
+  }, [edges, turns, planes])
+  React.useEffect(
+    () => () => {
+      // (what they are drawn from is the part's own, and is kept)
+      for (const line of lines) line.material.dispose()
+    },
+    [lines]
+  )
+  React.useEffect(() => {
+    for (const line of lines) line.material.color.copy(colour)
+  }, [lines, colour])
+  return (
+    <group userData={PASSING}>
+      {loaded.skins.map((skin, index) => (
+        <mesh
+          key={index}
+          geometry={skin.geometry}
+          raycast={NOT_PICKED}
+          renderOrder={ORDER.glass}
+        >
+          <meshBasicMaterial
+            color={colour}
+            transparent
+            opacity={SKETCHED.fill}
+            depthWrite={false}
+            toneMapped={false}
+            clippingPlanes={planes}
+          />
+        </mesh>
+      ))}
+      {lines.map((line, index) => (
+        <primitive key={index} object={line} renderOrder={ORDER.glassEdges} />
+      ))}
+    </group>
+  )
+}
+
 const PartModel = React.memo(function PartModel({
   loaded,
   look,
@@ -627,6 +718,7 @@ const PartModel = React.memo(function PartModel({
   plain,
   explode,
   plane,
+  laid,
   colors,
   colour,
   material,
@@ -658,9 +750,9 @@ const PartModel = React.memo(function PartModel({
   /** it is not one of those, while there are some: in front of them, it shades them */
   shades: boolean
   /**
-   * It is still to be shown coming, after others (see following.ts): it is not drawn
-   * until its turn, but for the picture an agent asks of the view, which is of the model
-   * as it is (see Camera).
+   * It is still to be shown coming, after others (see following.ts): until its turn it
+   * is drawn as a sketch of itself (see Sketch), but for the picture an agent asks of
+   * the view, which is of the model as it is (see Camera).
    */
   yet?: boolean
   /** picked out, but to be seen in its own colour: one is being chosen for it */
@@ -668,6 +760,8 @@ const PartModel = React.memo(function PartModel({
   /** how far along its way out the part is: 0 assembled, 1 the model's own distance */
   explode: number
   plane: THREE.Plane
+  /** how far up the sketch of it is there, as a first model comes (see ShapingBox) */
+  laid: THREE.Plane
   colors: ThemeColors
 }) {
   const { part } = loaded
@@ -688,6 +782,7 @@ const PartModel = React.memo(function PartModel({
   }, [loaded.home])
 
   const planes = React.useMemo(() => [plane], [plane])
+  const sketched = React.useMemo(() => [plane, laid], [plane, laid])
   const told = React.useMemo(
     () =>
       [
@@ -902,142 +997,161 @@ const PartModel = React.memo(function PartModel({
   const lineOrder =
     told.length > 0 ? ORDER.hinted : glass ? ORDER.glassEdges : ORDER.edges
   return (
-    <group ref={group} visible={!yet} userData={yet ? TO_COME : NOT_TO_COME}>
-      {loaded.skins.map((skin, index) => (
-        <React.Fragment key={index}>
-          <mesh
-            geometry={skin.geometry}
-            raycast={acceleratedRaycast}
-            // in Render, it casts its shadow on the floor
-            castShadow={rendered}
-            layers={glass ? GLASS : SEEN}
-            userData={{ partId: part.id, skin: index, glass }}
-          >
-            {/* Hover and selection only retint what is already there. As an outline the
+    <group ref={group}>
+      {yet && (
+        <Sketch
+          loaded={loaded}
+          edges={lines.geometry}
+          turns={turns?.geometry ?? null}
+          colour={colors.agent}
+          planes={sketched}
+        />
+      )}
+      <group visible={!yet} userData={yet ? TO_COME : NOT_TO_COME}>
+        {loaded.skins.map((skin, index) => (
+          <React.Fragment key={index}>
+            <mesh
+              geometry={skin.geometry}
+              raycast={acceleratedRaycast}
+              // in Render, it casts its shadow on the floor
+              castShadow={rendered}
+              layers={glass ? GLASS : SEEN}
+              userData={{ partId: part.id, skin: index, glass }}
+            >
+              {/* Hover and selection only retint what is already there. As an outline the
                 surfaces are not drawn at all, and as wireframe they hide what is behind
                 them without being seen themselves: either way they are still what a
                 click lands on. Each look is a material of its own, since they differ
                 in more than a material can change once it is in use. */}
-            {physicals ? (
-              <primitive
-                object={physicals[index]}
-                attach="material"
-                ref={(material: THREE.MeshPhysicalMaterial | null) => {
-                  surfaces.current[index] = material
-                  if (material) paint(material, index)
-                }}
-                // the selection's colour is seen as it is: the view's lens would grey it
-                toneMapped={!filled}
-                {...(made.glow
-                  ? // what gives off light gives off its own colour
-                    { emissive: bases[index] }
-                  : {
-                      emissive: WHITE,
-                      emissiveIntensity: filled
-                        ? GLOW.picked
-                        : hovered && !selected
-                          ? GLOW.hovered
-                          : 0,
-                    })}
-              />
-            ) : (
-              <meshStandardMaterial
-                key={look}
-                // its colour is set here, and each frame that it is changing
-                ref={(material) => {
-                  surfaces.current[index] = material
-                  if (material) paint(material, index)
-                }}
-                visible={look !== "outline"}
-                colorWrite={!wire || filled}
-                // the selection's colour is seen as it is: the view's lens would grey it
-                toneMapped={!filled}
-                {...finish(loaded)}
-                side={THREE.DoubleSide}
-                clippingPlanes={planes}
-                {...BEHIND_EDGES}
-                {...(glass ? ADDED_UP : null)}
-                opacity={
-                  glass
-                    ? weight(opacity) *
-                      (1 +
-                        COLOUR_COUNTS *
-                          chroma(filled ? colors.picked : skinColors[index]))
-                    : 1
-                }
-                emissive={WHITE}
-                emissiveIntensity={
-                  filled ? GLOW.picked : hovered && !selected ? GLOW.hovered : 0
-                }
-              />
-            )}
-          </mesh>
-          {cut !== null &&
-            counts.map(({ step, material }, count) => (
+              {physicals ? (
+                <primitive
+                  object={physicals[index]}
+                  attach="material"
+                  ref={(material: THREE.MeshPhysicalMaterial | null) => {
+                    surfaces.current[index] = material
+                    if (material) paint(material, index)
+                  }}
+                  // the selection's colour is seen as it is: the view's lens would grey it
+                  toneMapped={!filled}
+                  {...(made.glow
+                    ? // what gives off light gives off its own colour
+                      { emissive: bases[index] }
+                    : {
+                        emissive: WHITE,
+                        emissiveIntensity: filled
+                          ? GLOW.picked
+                          : hovered && !selected
+                            ? GLOW.hovered
+                            : 0,
+                      })}
+                />
+              ) : (
+                <meshStandardMaterial
+                  key={look}
+                  // its colour is set here, and each frame that it is changing
+                  ref={(material) => {
+                    surfaces.current[index] = material
+                    if (material) paint(material, index)
+                  }}
+                  visible={look !== "outline"}
+                  colorWrite={!wire || filled}
+                  // the selection's colour is seen as it is: the view's lens would grey it
+                  toneMapped={!filled}
+                  {...finish(loaded)}
+                  side={THREE.DoubleSide}
+                  clippingPlanes={planes}
+                  {...BEHIND_EDGES}
+                  {...(glass ? ADDED_UP : null)}
+                  opacity={
+                    glass
+                      ? weight(opacity) *
+                        (1 +
+                          COLOUR_COUNTS *
+                            chroma(filled ? colors.picked : skinColors[index]))
+                      : 1
+                  }
+                  emissive={WHITE}
+                  emissiveIntensity={
+                    filled
+                      ? GLOW.picked
+                      : hovered && !selected
+                        ? GLOW.hovered
+                        : 0
+                  }
+                />
+              )}
+            </mesh>
+            {cut !== null &&
+              counts.map(({ step, material }, count) => (
+                <mesh
+                  key={count}
+                  geometry={skin.geometry}
+                  material={material}
+                  renderOrder={cutOrder(cut, step)}
+                  raycast={NOT_PICKED}
+                />
+              ))}
+            {cover && !glass && (
               <mesh
-                key={count}
                 geometry={skin.geometry}
-                material={material}
-                renderOrder={cutOrder(cut, step)}
+                layers={COVER}
                 raycast={NOT_PICKED}
-              />
+              >
+                <meshBasicMaterial
+                  colorWrite={false}
+                  side={THREE.DoubleSide}
+                  clippingPlanes={planes}
+                  {...BEHIND_EDGES}
+                />
+              </mesh>
+            )}
+            {/* (as glass, or by its lines alone, it hides nothing that is behind it) */}
+            {shades && !glass && look !== "outline" && (
+              <mesh
+                geometry={skin.geometry}
+                layers={ARRIVING}
+                raycast={NOT_PICKED}
+              >
+                <meshBasicMaterial
+                  {...SHADING}
+                  side={THREE.DoubleSide}
+                  clippingPlanes={planes}
+                />
+              </mesh>
+            )}
+            {told.map(({ occasion, colour }) => (
+              <mesh
+                key={occasion.mask}
+                geometry={skin.geometry}
+                layers={occasion}
+                raycast={NOT_PICKED}
+              >
+                <meshBasicMaterial
+                  color={colour}
+                  toneMapped={false}
+                  side={THREE.DoubleSide}
+                  clippingPlanes={planes}
+                />
+              </mesh>
             ))}
-          {cover && !glass && (
-            <mesh geometry={skin.geometry} layers={COVER} raycast={NOT_PICKED}>
-              <meshBasicMaterial
-                colorWrite={false}
-                side={THREE.DoubleSide}
-                clippingPlanes={planes}
-                {...BEHIND_EDGES}
-              />
-            </mesh>
-          )}
-          {/* (as glass, or by its lines alone, it hides nothing that is behind it) */}
-          {shades && !glass && look !== "outline" && (
-            <mesh
-              geometry={skin.geometry}
-              layers={ARRIVING}
-              raycast={NOT_PICKED}
-            >
-              <meshBasicMaterial
-                {...SHADING}
-                side={THREE.DoubleSide}
-                clippingPlanes={planes}
-              />
-            </mesh>
-          )}
-          {told.map(({ occasion, colour }) => (
-            <mesh
-              key={occasion.mask}
-              geometry={skin.geometry}
-              layers={occasion}
-              raycast={NOT_PICKED}
-            >
-              <meshBasicMaterial
-                color={colour}
-                toneMapped={false}
-                side={THREE.DoubleSide}
-                clippingPlanes={planes}
-              />
-            </mesh>
-          ))}
-        </React.Fragment>
-      ))}
-      {/* In Render a part is as it would be made, with no lines drawn on it: but for
+          </React.Fragment>
+        ))}
+        {/* In Render a part is as it would be made, with no lines drawn on it: but for
           the one picked out, or under the pointer, which is shown so. */}
-      {(!rendered || selected || hovered) && (
-        <primitive object={lines} renderOrder={lineOrder}>
-          <primitive object={lines.material} attach="material" {...line} />
-        </primitive>
-      )}
-      {/* A solid part shows where it curves by how the light falls on it: unless it is
+        {(!rendered || selected || hovered) && (
+          <primitive object={lines} renderOrder={lineOrder}>
+            <primitive object={lines.material} attach="material" {...line} />
+          </primitive>
+        )}
+        {/* A solid part shows where it curves by how the light falls on it: unless it is
           picked out, when it is all of a colour. */}
-      {turns && (look !== "solid" || filled) && (!rendered || filled) && (
-        <primitive object={turns} renderOrder={lineOrder}>
-          <primitive object={turns.material} attach="material" {...line} />
-        </primitive>
-      )}
-      {children}
+        {turns && (look !== "solid" || filled) && (!rendered || filled) && (
+          <primitive object={turns} renderOrder={lineOrder}>
+            <primitive object={turns.material} attach="material" {...line} />
+          </primitive>
+        )}
+        {children}
+      </group>
     </group>
   )
 })
@@ -2061,6 +2175,8 @@ function Camera({ covered }: { covered: boolean }) {
       // Claude is at work, which is who the picture is for.
       // Nor of what the app is still showing of it a piece at a time: the parts whose
       // turn has not come are in the picture, and are out of sight again after it.
+      // (So a first model that is still coming up from the ground is all there in
+      // it: it is only the sketch of it that is not, and that is left out.)
       const passing: THREE.Object3D[] = []
       const toCome: THREE.Object3D[] = []
       scene.traverse((object) => {
@@ -2131,6 +2247,8 @@ export function Scene({
   changing,
   arriving = null,
   yet = NOT_HINTED,
+  shaping = null,
+  onOpened = NOT_OPENED,
   reading = false,
   covered = false,
   sweep,
@@ -2192,6 +2310,13 @@ export function Scene({
    */
   yet?: string[]
   /**
+   * The first model a project has is being made, or has just come: a box stands on the
+   * ground for it, drawn by its edges, and the model comes up in it once there is the
+   * box it fills (see ShapingBox), which is when `onOpened` is called. Null otherwise.
+   */
+  shaping?: { model: THREE.Box3 | null } | null
+  onOpened?: () => void
+  /**
    * They are the whole model, which Claude is looking over. The light is plainer to see,
    * the camera goes slowly round the model, and the view is not the hand's to move or
    * to pick from until it is through.
@@ -2241,6 +2366,12 @@ export function Scene({
   const glassLayers = useGlassLayers()
   const root = React.useRef<THREE.Group>(null)
   const plane = React.useMemo(
+    () => new THREE.Plane(NO_CLIP.normal.clone(), NO_CLIP.constant),
+    []
+  )
+  // how far up a first model has been laid down, as it comes (see ShapingBox): the
+  // sketch of it is there up to this, and all of it while none is coming
+  const laid = React.useMemo(
     () => new THREE.Plane(NO_CLIP.normal.clone(), NO_CLIP.constant),
     []
   )
@@ -2515,6 +2646,7 @@ export function Scene({
       <Redraw on={changed} />
       <Redraw on={arriving} />
       <Redraw on={yet} />
+      <Redraw on={shaping} />
       <Redraw on={found} />
       <Redraw on={reference} />
       <Redraw on={covered} />
@@ -2535,10 +2667,24 @@ export function Scene({
             {view.grid && <Ground colors={colors} order={ORDER.ground} />}
           </Reference>
         ) : (
-          // (with no model yet, the ground is all there is to show)
-          (view.grid || loaded.standIn) && (
-            <Ground colors={colors} order={ORDER.ground} />
+          // (with no model yet, the ground is all there is to show: and the first one
+          // comes up on it, before it goes)
+          (view.grid || loaded.standIn || shaping) && (
+            <Ground
+              colors={colors}
+              order={ORDER.ground}
+              lasting={view.grid || loaded.standIn ? null : OPENING_OVER}
+            />
           )
+        )}
+        {shaping && (
+          <ShapingBox
+            model={shaping.model}
+            colour={colors.agent}
+            order={ORDER.shaping}
+            laid={laid}
+            onOpened={onOpened}
+          />
         )}
         {loaded.parts.map((part, index) => {
           const { shown, look } = looks[index]
@@ -2567,6 +2713,7 @@ export function Scene({
               plain={plain && !seeking && !sweeping && picked.has(id)}
               explode={explode}
               plane={plane}
+              laid={laid}
               colors={colors}
               colour={colours[id] ?? null}
               material={materials[id] ?? null}

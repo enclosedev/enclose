@@ -18,7 +18,7 @@
 // horizon, and an axis towards the point it runs away to.
 import * as React from "react"
 import * as THREE from "three"
-import { useThree } from "@react-three/fiber"
+import { useFrame, useThree } from "@react-three/fiber"
 
 import type { ThemeColors } from "@/lib/css-color"
 
@@ -36,6 +36,8 @@ const SQUARE = {
   ground: { none: 0.01, full: 0.12 },
   axis: { none: 0.02, full: 0.15 },
 }
+/** How long the ground takes to go, ms, where it goes by degrees (see `lasting`). */
+const GOING = 500
 const NOT_PICKED = () => {}
 
 /** One triangle that covers the screen, whichever way the camera looks. */
@@ -79,6 +81,7 @@ const RULED = {
   fragmentShader: `
     ${SIGHT}
     uniform vec3 ink;
+    uniform float left;
     uniform mat3 onGround;
     uniform vec3 depth;
     uniform mat3 turned;
@@ -127,7 +130,7 @@ const RULED = {
         ${SQUARE.ground.none.toFixed(3)}, ${SQUARE.ground.full.toFixed(3)}, square
       );
       away(dot(depth, vec3(seen, 1.0)));
-      gl_FragColor = vec4(ink, alpha);
+      gl_FragColor = vec4(ink, alpha * left);
       #include <colorspace_fragment>
     }`,
 }
@@ -137,6 +140,7 @@ const AXES = {
   fragmentShader: `
     ${SIGHT}
     uniform vec3 colour[3];
+    uniform float left;
     uniform mat4 placed;
     uniform mat3 turned;
 
@@ -178,7 +182,7 @@ const AXES = {
       }
       if (most <= 0.0) discard;
       away(off);
-      gl_FragColor = vec4(tint, most * ${AXIS.strength.toFixed(3)});
+      gl_FragColor = vec4(tint, most * ${AXIS.strength.toFixed(3)} * left);
       #include <colorspace_fragment>
     }`,
 }
@@ -189,13 +193,45 @@ const OVER = { transparent: true, depthWrite: false }
 export function Ground({
   colors,
   order,
+  lasting = null,
 }: {
   colors: ThemeColors
   /** when it is drawn, among everything else in the view */
   order: number
+  /**
+   * It is on its way out, and is there for this long yet, ms, from when it is first
+   * drawn so: as it ever was, and then gone by degrees over the last of that. Null
+   * while it is there to stay.
+   */
+  lasting?: number | null
 }) {
   const dpr = useThree((state) => state.viewport.dpr)
+  const invalidate = useThree((state) => state.invalidate)
   const ground = React.useRef<THREE.Mesh>(null)
+  const axesOf = React.useRef<THREE.Mesh>(null)
+  // how much of it is left, which is all of it but as it goes
+  const going = React.useRef<number | null>(null)
+  useFrame(() => {
+    const now = performance.now()
+    if (lasting === null) going.current = null
+    else going.current ??= now
+    const much =
+      lasting === null || going.current === null
+        ? 1
+        : 1 -
+          THREE.MathUtils.smoothstep(
+            now - going.current,
+            lasting - GOING,
+            lasting
+          )
+    for (const drawn of [ground.current, axesOf.current]) {
+      const left = (drawn?.material as THREE.ShaderMaterial | undefined)
+        ?.uniforms.left
+      if (!left || left.value === much) continue
+      left.value = much
+      invalidate()
+    }
+  })
 
   const sight = React.useMemo(
     () => ({
@@ -254,6 +290,7 @@ export function Ground({
         ...OVER,
         uniforms: {
           ink: { value: colors.foreground },
+          left: { value: 1 },
           dpr: { value: dpr },
           onGround: sight.onGround,
           depth: sight.depth,
@@ -273,6 +310,7 @@ export function Ground({
         uniforms: {
           // the colours they have in the corner of the view
           colour: { value: [colors.axes.x, colors.axes.y, colors.axes.z] },
+          left: { value: 1 },
           dpr: { value: dpr },
           placed: sight.placed,
           turned: sight.turned,
@@ -295,6 +333,7 @@ export function Ground({
         onBeforeRender={find}
       />
       <mesh
+        ref={axesOf}
         geometry={SCREEN}
         material={axes}
         frustumCulled={false}

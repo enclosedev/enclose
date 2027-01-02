@@ -40,6 +40,12 @@ export const bridge: {
    * null where it is behind the camera. It is as the view was last drawn
    */
   place: ((at: THREE.Vector3) => { x: number; y: number } | null) | null
+  /**
+   * the place an agent's pointer has hold of, in the model's frame, as it is from one
+   * drawing of the view to the next: the corner of the box a first model is coming up
+   * in (see ShapingBox). Null while it has hold of nothing
+   */
+  held: THREE.Vector3 | null
   /** the box that what is picked out fills, in the model's frame: null with nothing picked out */
   picked: (() => THREE.Box3 | null) | null
   /**
@@ -74,6 +80,7 @@ export const bridge: {
   goTo: null,
   under: null,
   place: null,
+  held: null,
   picked: null,
   shown: null,
   handling: false,

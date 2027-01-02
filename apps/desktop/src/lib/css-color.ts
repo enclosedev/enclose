@@ -68,6 +68,8 @@ export type ThemeColors = {
   destructive: THREE.Color
   /** what the surfaces of a picked part turn */
   picked: THREE.Color
+  /** what an agent at work is shown in: its pointer, and what it sketches in the view */
+  agent: THREE.Color
   /** the plane a model is cut open along */
   section: THREE.Color
   /** the model's three axes */
@@ -88,6 +90,7 @@ function read(): ThemeColors {
     muted: token("--muted-foreground"),
     destructive: token("--destructive"),
     picked: token("--selection-fill"),
+    agent: token("--attention"),
     section: token("--section"),
     axes: { x: token("--axis-x"), y: token("--axis-y"), z: token("--axis-z") },
     palette: currentPalette(),
