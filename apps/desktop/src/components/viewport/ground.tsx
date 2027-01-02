@@ -26,8 +26,8 @@ import type { ThemeColors } from "@/lib/css-color"
 const GAP = 8
 /** How strongly the lines are drawn: the ordinary ones, and every tenth. */
 const INK = { fine: 0.1, tenth: 0.24 }
-/** The axes: how wide in pixels, and how strong. */
-const AXIS = { width: 1.5, strength: 0.9 }
+/** The axes: how wide in pixels, and how strong: plain to see, and no louder than that. */
+const AXIS = { width: 1.5, strength: 0.7 }
 /**
  * How squarely each has to be seen, from 0 along itself to 1 square on: to be drawn at
  * all, and to be drawn in full.
