@@ -27,10 +27,21 @@ export const SHAPES: readonly (readonly [number, number, number])[] = [
  * that for most of the time it stands as it is. It may be at this for minutes.
  */
 export const TAKING = { kept: 2600, goes: 900 }
+/** How sharply it sets off for the next shape: each tenth of the time halves what is left. */
+const SNAP = 10
 
 /** From none to all of the way, setting off gently and coming in gently. */
 function eased(share: number): number {
   return THREE.MathUtils.smootherstep(share, 0, 1)
+}
+
+/**
+ * From none to all of the way, setting off at once and coming in ever more gently: most
+ * of the way is gone in the first of the time, and the rest of it is the settling.
+ */
+function snapped(share: number): number {
+  const gone = THREE.MathUtils.clamp(share, 0, 1)
+  return (1 - Math.pow(2, -SNAP * gone)) / (1 - Math.pow(2, -SNAP))
 }
 
 /** The shape the box is, this long after it was first there, ms. */
@@ -40,7 +51,7 @@ export function shapeAt(gone: number, into: THREE.Vector3): THREE.Vector3 {
   const turn = Math.floor(since / each)
   const from = SHAPES[turn % SHAPES.length]
   const to = SHAPES[(turn + 1) % SHAPES.length]
-  const share = eased((since - turn * each - TAKING.kept) / TAKING.goes)
+  const share = snapped((since - turn * each - TAKING.kept) / TAKING.goes)
   return into.set(
     THREE.MathUtils.lerp(from[0], to[0], share),
     THREE.MathUtils.lerp(from[1], to[1], share),

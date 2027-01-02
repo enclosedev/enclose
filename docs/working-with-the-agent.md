@@ -88,7 +88,9 @@ over, and along its edges the other. When the model comes the box closes on wher
 stands, low, and then comes up to the height the model is, with the model there under
 its lid from the ground up, the way a thing is that is being printed: the shape it is,
 and only as much of it as has been laid down. Then the box goes. The ground stays for
-as long as the agent is still making the thing, and goes when it is through.
+as long as the agent is still making the thing, and goes when it is through. It is the
+squares alone, there and under a project with nothing made in it: the three axes are
+drawn only on the ground that [Grid](section-explode-grid.md#grid) puts under a model.
 
 Parts that the agent adds to a model are put in the view a piece at a time. The model
 is built already: it is only how it is shown that is staged, and the app works that out

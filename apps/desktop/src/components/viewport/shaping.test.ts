@@ -21,12 +21,18 @@ describe("the box that stands in for a model being made", () => {
     expect(shape(TAKING.kept)).toEqual([...SHAPES[0]])
   })
 
-  it("goes from one shape to the next, and is between the two on the way", () => {
+  it("goes from one shape to the next, quickly at first and then settling", () => {
     const each = TAKING.kept + TAKING.goes
-    const between = shape(TAKING.kept + TAKING.goes / 2)
-    between.forEach((size, axis) => {
-      expect(size).toBeCloseTo((SHAPES[0][axis] + SHAPES[1][axis]) / 2)
-    })
+    // how much of the way from the first shape to the second it has gone
+    const gone = (at: number) => {
+      const across = shape(at)[0]
+      return (across - SHAPES[0][0]) / (SHAPES[1][0] - SHAPES[0][0])
+    }
+    const early = gone(TAKING.kept + TAKING.goes / 10)
+    const half = gone(TAKING.kept + TAKING.goes / 2)
+    expect(early).toBeGreaterThan(0.4)
+    expect(half).toBeGreaterThan(0.95)
+    expect(half).toBeLessThan(1)
     expect(shape(each)).toEqual([...SHAPES[1]])
   })
 

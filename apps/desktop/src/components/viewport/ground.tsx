@@ -82,6 +82,7 @@ const RULED = {
     ${SIGHT}
     uniform vec3 ink;
     uniform float left;
+    uniform float whole;
     uniform mat3 onGround;
     uniform vec3 depth;
     uniform mat3 turned;
@@ -96,8 +97,9 @@ const RULED = {
       vec2 across = at / gap;
       // how far off the nearest line is each way, in pixels
       vec2 off = abs(fract(across - 0.5) - 0.5) * gap / grain;
-      // the two through the middle of the world are the axes, which are drawn for themselves
-      off += step(abs(across), vec2(0.5)) * 1e3;
+      // the two through the middle of the world are the axes, which are drawn for
+      // themselves: unless it is the squares alone, and they are lines like the rest
+      off += step(abs(across), vec2(0.5)) * 1e3 * (1.0 - whole);
       return clamp(0.5 * (dpr + 1.0) - min(off.x, off.y), 0.0, 1.0);
     }
 
@@ -194,6 +196,7 @@ export function Ground({
   colors,
   order,
   lasting = null,
+  bare = false,
 }: {
   colors: ThemeColors
   /** when it is drawn, among everything else in the view */
@@ -204,6 +207,8 @@ export function Ground({
    * while it is there to stay.
    */
   lasting?: number | null
+  /** it is the squares alone, with none of the axes drawn through them */
+  bare?: boolean
 }) {
   const dpr = useThree((state) => state.viewport.dpr)
   const invalidate = useThree((state) => state.invalidate)
@@ -291,6 +296,7 @@ export function Ground({
         uniforms: {
           ink: { value: colors.foreground },
           left: { value: 1 },
+          whole: { value: bare ? 1 : 0 },
           dpr: { value: dpr },
           onGround: sight.onGround,
           depth: sight.depth,
@@ -298,7 +304,7 @@ export function Ground({
           spread: sight.spread,
         },
       }),
-    [colors.foreground, dpr, sight]
+    [colors.foreground, dpr, sight, bare]
   )
   React.useEffect(() => () => ruled.dispose(), [ruled])
 
@@ -332,16 +338,18 @@ export function Ground({
         raycast={NOT_PICKED}
         onBeforeRender={find}
       />
-      <mesh
-        ref={axesOf}
-        geometry={SCREEN}
-        material={axes}
-        frustumCulled={false}
-        // over the squares
-        renderOrder={order + 0.01}
-        raycast={NOT_PICKED}
-        onBeforeRender={find}
-      />
+      {!bare && (
+        <mesh
+          ref={axesOf}
+          geometry={SCREEN}
+          material={axes}
+          frustumCulled={false}
+          // over the squares
+          renderOrder={order + 0.01}
+          raycast={NOT_PICKED}
+          onBeforeRender={find}
+        />
+      )}
     </>
   )
 }
