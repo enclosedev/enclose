@@ -1,7 +1,7 @@
 import * as THREE from "three"
 import { describe, expect, it } from "vitest"
 
-import { marksOf, named, paceOf, PACE, stagesOf } from "./following"
+import { marksOf, paceOf, PACE, stagesOf } from "./following"
 import type { LoadedModel, LoadedPart } from "./load"
 
 const GROUPS = [
@@ -35,18 +35,6 @@ function part(
 const model = (...parts: LoadedPart[]) =>
   ({ model: { groups: GROUPS }, parts }) as unknown as LoadedModel
 
-describe("named", () => {
-  it("says one name, two, and then how many more", () => {
-    expect(named(["Lid"])).toBe("Lid")
-    expect(named(["Lid", "Hinge"])).toBe("Lid and Hinge")
-    expect(named(["Lid", "Hinge", "Pin", "Base"])).toBe("Lid, Hinge and 2 more")
-  })
-
-  it("says a name once", () => {
-    expect(named(["Screw", "Screw", "Lid"])).toBe("Screw and Lid")
-  })
-})
-
 describe("paceOf", () => {
   it("gives a few lots their time, and many of them less", () => {
     expect(paceOf(2)).toBe(PACE.each)
@@ -64,10 +52,10 @@ describe("stagesOf", () => {
       part("wheel", "works"),
       part("screw-2", "screws")
     )
-    expect(stagesOf(before, now, false)).toEqual([
-      { kind: "new", parts: ["wheel"], says: "Adding wheel" },
-      { kind: "new", parts: ["screw-1"], says: "Adding screw-1" },
-      { kind: "new", parts: ["screw-2"], says: "Adding screw-2" },
+    expect(stagesOf(before, now)).toEqual([
+      { kind: "new", parts: ["wheel"] },
+      { kind: "new", parts: ["screw-1"] },
+      { kind: "new", parts: ["screw-2"] },
     ])
   })
 
@@ -77,22 +65,22 @@ describe("stagesOf", () => {
       part("chip", "works", { piece: 1 }),
       part("wheel", "works")
     )
-    expect(stagesOf(new Map(), now, false).map((stage) => stage.says)).toEqual([
-      "Adding board and chip",
-      "Adding wheel",
+    expect(stagesOf(new Map(), now).map((stage) => stage.parts)).toEqual([
+      ["board", "chip"],
+      ["wheel"],
     ])
   })
 
-  it("says a first model is being made, and shows its shell last", () => {
+  it("shows a model's shell last", () => {
     const now = model(
       part("shell", "case"),
       part("wheel", "works"),
       part("screw", "screws")
     )
-    expect(stagesOf(new Map(), now, true).map((stage) => stage.says)).toEqual([
-      "Making wheel",
-      "Making screw",
-      "Making shell",
+    expect(stagesOf(new Map(), now).map((stage) => stage.parts)).toEqual([
+      ["wheel"],
+      ["screw"],
+      ["shell"],
     ])
   })
 
@@ -102,13 +90,18 @@ describe("stagesOf", () => {
       ...Array.from({ length: 4 }, (_, n) => part(`screw-${n}`, "screws")),
       part("shell", "case"),
     ]
-    const stages = stagesOf(new Map(), model(...parts), false)
+    const stages = stagesOf(new Map(), model(...parts))
     expect(stages.length).toBeLessThanOrEqual(14)
     expect(stages.flatMap((stage) => stage.parts)).toHaveLength(35)
-    expect(stages[0].says).toBe("Adding wheel-0, wheel-1 and 1 more")
-    // a group with one lot to itself goes by its own name
-    expect(stages.at(-2)?.says).toBe("Adding Screws")
-    expect(stages.at(-1)?.says).toBe("Adding shell")
+    expect(stages[0].parts).toEqual(["wheel-0", "wheel-1", "wheel-2"])
+    // a group with one lot to itself is all in it
+    expect(stages.at(-2)?.parts).toEqual([
+      "screw-0",
+      "screw-1",
+      "screw-2",
+      "screw-3",
+    ])
+    expect(stages.at(-1)?.parts).toEqual(["shell"])
   })
 
   it("shows a group as one lot where there are more groups than lots", () => {
@@ -122,12 +115,12 @@ describe("stagesOf", () => {
       part(`${group.id}-b`, group.id),
     ])
     const many = { model: { groups }, parts } as unknown as LoadedModel
-    const stages = stagesOf(new Map(), many, false)
+    const stages = stagesOf(new Map(), many)
     expect(stages.length).toBeLessThanOrEqual(14)
-    expect(stages[0].says).toBe("Adding Group 0 and Group 1")
+    expect(stages[0].parts).toEqual(["g0-a", "g0-b", "g1-a", "g1-b"])
   })
 
-  it("says how what was there is changed, after what is new", () => {
+  it("shows what was there and is changed, after what is new", () => {
     const before = marksOf(
       model(
         part("shell", "case"),
@@ -141,16 +134,16 @@ describe("stagesOf", () => {
       part("dial", "works", { color: "#ffffff" }),
       part("screw", "screws")
     )
-    expect(stagesOf(before, now, false)).toEqual([
-      { kind: "new", parts: ["screw"], says: "Adding screw" },
-      { kind: "changed", parts: ["shell"], says: "Reshaping shell" },
-      { kind: "changed", parts: ["wheel"], says: "Moving wheel" },
-      { kind: "changed", parts: ["dial"], says: "Recoloring dial" },
+    expect(stagesOf(before, now)).toEqual([
+      { kind: "new", parts: ["screw"] },
+      { kind: "changed", parts: ["shell"] },
+      { kind: "changed", parts: ["wheel"] },
+      { kind: "changed", parts: ["dial"] },
     ])
   })
 
   it("shows nothing of a model that is as it was", () => {
     const same = model(part("shell", "case"), part("wheel", "works"))
-    expect(stagesOf(marksOf(same), same, false)).toEqual([])
+    expect(stagesOf(marksOf(same), same)).toEqual([])
   })
 })

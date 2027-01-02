@@ -27,25 +27,16 @@ export const bridge: {
   focus: ((box: THREE.Box3 | null, covered?: number) => void) | null
   /**
    * bring the camera to what fills this box of the model for this once, with `covered`
-   * as above: it is not kept to it, and there is nowhere for it to be taken back to
+   * as above: it is not kept to it, and there is nowhere for it to be taken back to.
+   * `unhurried`, it takes its time getting there
    */
-  goTo: ((box: THREE.Box3, covered?: number) => void) | null
+  goTo:
+    ((box: THREE.Box3, covered?: number, unhurried?: boolean) => void) | null
   /**
    * where on the model a place in the window points, in the view's own frame: null
    * where it points at none of it
    */
   under: ((clientX: number, clientY: number) => THREE.Vector3 | null) | null
-  /**
-   * where in the view a place of the model is seen, in pixels from the view's top left:
-   * null where it is behind the camera. It is as the view was last drawn
-   */
-  place: ((at: THREE.Vector3) => { x: number; y: number } | null) | null
-  /**
-   * the place an agent's pointer has hold of, in the model's frame, as it is from one
-   * drawing of the view to the next: the corner of the box a first model is coming up
-   * in (see ShapingBox). Null while it has hold of nothing
-   */
-  held: THREE.Vector3 | null
   /** the box that what is picked out fills, in the model's frame: null with nothing picked out */
   picked: (() => THREE.Box3 | null) | null
   /**
@@ -79,8 +70,6 @@ export const bridge: {
   focus: null,
   goTo: null,
   under: null,
-  place: null,
-  held: null,
   picked: null,
   shown: null,
   handling: false,

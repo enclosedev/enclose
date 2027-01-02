@@ -23,7 +23,7 @@ import { LookingAtPictures, NotingHint } from "@/components/inspiration/looking"
 import { TrustCode, TrustSettings } from "@/components/trust-settings"
 import { Options } from "@/components/blueprint/options"
 import { Logo } from "@/components/mark"
-import { atWork, inBrief } from "@/lib/steps"
+import { atWork } from "@/lib/steps"
 import { duration, useNow } from "@/lib/time"
 import { PartsPanel } from "@/components/parts-panel"
 import { BlendAtWork } from "@/components/blend-export"
@@ -74,15 +74,16 @@ import {
   type View,
 } from "@/lib/store"
 import { objectsOf, pieceWith, wholeOf } from "./apart"
-import { ARRIVAL, type Arriving } from "./arriving"
+import type { Arriving } from "./arriving"
 import {
-  AgentPointer,
-  Following,
-  useFollowing,
+  marksOf,
+  paceOf,
+  stagesOf,
   useStep,
+  type Marks,
+  type Stage,
   type Staged,
-} from "./follow"
-import { marksOf, paceOf, stagesOf, type Marks, type Stage } from "./following"
+} from "./following"
 import { OPENED } from "./shaping"
 import { AxisGizmo } from "./axis-gizmo"
 import { bridge } from "./bridge"
@@ -210,6 +211,13 @@ function underList(): number {
  */
 const LATE = 1000
 
+/**
+ * How much of all that came the camera takes in with the lot it is showing, from none
+ * of it to all: enough that it is seen where the lot goes, and that the camera is not
+ * thrown from one small thing to the next.
+ */
+const SHOWN_WITH = 0.55
+
 /** A first model is being made, and there is no box yet that it fills (see ShapingBox). */
 const TAKING_SHAPE = { model: null }
 
@@ -257,7 +265,7 @@ function useArrivals(project: Project) {
     cube.current = now.standIn === true
     claudes.current = false
     if (!was || !made || now.standIn) return
-    const stages = stagesOf(was, now, first)
+    const stages = stagesOf(was, now)
     if (stages.length > 0) setCame({ stages, first, at: performance.now() })
   }, [])
   React.useEffect(() => {
@@ -927,8 +935,8 @@ function Model({ project }: { project: Project }) {
     [real]
   )
   // And while the first model is being made, the camera goes round the empty ground
-  // that stands in for it the same way, quicker than it does with nothing going on,
-  // until the model takes its place.
+  // that stands in for it the same way, a little quicker than it does with nothing
+  // going on, until the model takes its place.
   const makingFirst =
     loaded?.standIn === true &&
     project.conversations.some((c) => c.status === "working")
@@ -1873,10 +1881,9 @@ function Model({ project }: { project: Project }) {
     const late = setTimeout(open, OPENED * 2 + LATE)
     return () => clearTimeout(late)
   }, [opening, open])
-  // They come a piece at a time, and the agent's pointer goes across each as it does
-  // (see following.ts): the lot that has been got to is shown coming, for as long as it
-  // has, or pointed at where it is parts that were changed; and the ones after it are
-  // sketches of themselves until their turn.
+  // They come a piece at a time (see following.ts): the lot that has been got to is
+  // shown coming, for as long as it has, or picked out where it is parts that were
+  // changed; and the ones after it are sketches of themselves until their turn.
   const step = useStep(opening ? null : staged, still)
   const stage = opening ? null : (staged?.stages[step] ?? null)
   const lots = staged?.stages.length ?? 0
@@ -1911,49 +1918,60 @@ function Model({ project }: { project: Project }) {
     () => (makingFirst ? TAKING_SHAPE : opens ? { model: opens } : null),
     [makingFirst, opens]
   )
-  // And the camera goes to all that came, once, for whoever is following the agent: but
-  // not from the first model a project has, which is framed afresh as it is.
-  React.useEffect(() => {
-    if (!came) return
-    const go = setTimeout(
-      () => {
-        const now = stagedNow.current
-        if (now && !now.first && useFollowing.getState().on)
-          bridge.goTo?.(now.box, underList())
-      },
-      still ? 0 : ARRIVAL.shown
-    )
-    return () => clearTimeout(go)
-  }, [came, still])
   const allShown =
     !came || !staged || (!opening && step >= staged.stages.length)
+  // And the camera shows them: it goes round what is coming by itself, so that it is
+  // seen from every side, and to each lot as its turn comes, with some of what is round
+  // it; a first model it takes in whole while that comes up. Until whoever is at the
+  // view puts a hand to it: from then it is theirs, and is left where they have it.
+  // When all of a first model has been shown, the camera comes on round to the view a
+  // model opens with, and the showing is over when it is there.
+  const [taken, setTaken] = React.useState<number | null>(null)
+  const theirs = staged !== null && taken === staged.at
+  const round = !still && !allShown && !theirs
+  const [homeFrom, setHomeFrom] = React.useState<number | null>(null)
+  const first = round && staged?.first ? staged.at : null
+  if (first !== null && homeFrom !== first) setHomeFrom(first)
+  const takeHold = React.useCallback(() => {
+    if (stagedNow.current) setTaken(stagedNow.current.at)
+    setHomeFrom(null)
+  }, [])
+  const toured = React.useCallback(() => setHomeFrom(null), [])
+  const framed = React.useMemo(() => {
+    if (!round || !staged) return null
+    if (!stage) return staged.box
+    const { min, max } = staged.box
+    const about = stage.box.clone()
+    about.min.lerp(min, SHOWN_WITH)
+    about.max.lerp(max, SHOWN_WITH)
+    return about
+  }, [round, staged, stage])
+  React.useEffect(() => {
+    if (framed) bridge.goTo?.(framed, underList(), true)
+  }, [framed])
+  // And when all that was added to a model has been shown, the camera goes to all of
+  // it, from the side it is on: which is all it does for whoever has asked for less to
+  // move. (Of a first model that is the whole of it, which it has already.)
+  const shownAll = came !== null && staged !== null && allShown && !theirs
+  const touring = still
+    ? false
+    : round
+      ? "round"
+      : homeFrom !== null
+        ? "home"
+        : shownAll
+          ? "rest"
+          : false
+  React.useEffect(() => {
+    const now = stagedNow.current
+    if (shownAll && now && !(now.first && still))
+      bridge.goTo?.(now.box, underList(), !still)
+  }, [shownAll, still])
   React.useEffect(() => {
     if (!came || !allShown) return
     const gone = setTimeout(cameAndWent, LATE)
     return () => clearTimeout(gone)
   }, [came, allShown, cameAndWent])
-
-  // The agent's pointer goes across the lot that is being shown; and with none it is
-  // where it last was, or at what it was asked about, or over the top of the model: or
-  // has hold of the box a first model is made in. Beside it is what is being shown, or
-  // else what the agent is at, in fewer words than the conversation has for it.
-  const turn = project.conversations.find((c) => c.status !== "idle")
-  const turnItems = useStore((s) => (turn ? s.items[turn.id] : undefined))
-  const resting = React.useMemo(() => {
-    if (!loaded) return null
-    const asked = boxRound(loaded, shownOf(changing), explode)
-    if (asked) return asked.getCenter(new THREE.Vector3())
-    const middle = loaded.box.getCenter(new THREE.Vector3())
-    return middle.setZ(loaded.box.max.z)
-    // (shownOf reads what is on show as it is: it is asked again as that changes)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, changing, explode, only, hidden])
-  const pointerSays = opening
-    ? "Sketching it out"
-    : (stage?.says ??
-      (turn
-        ? ((turnItems && atWork(turnItems, turn.doing, inBrief)) ?? "Thinking")
-        : null))
 
   // what the camera turns about, where it is to turn about what is picked out
   React.useEffect(() => {
@@ -2086,7 +2104,11 @@ function Model({ project }: { project: Project }) {
       {loaded && (
         // (out of sight under a blueprint, the guides, a board or the inspiration
         // board, and none of it there to be pressed)
-        <div className={cn("absolute inset-0", away && "invisible")}>
+        <div
+          className={cn("absolute inset-0", away && "invisible")}
+          onPointerDownCapture={touring ? takeHold : undefined}
+          onWheelCapture={touring ? takeHold : undefined}
+        >
           <Scene
             loaded={loaded}
             covered={away}
@@ -2113,6 +2135,8 @@ function Model({ project }: { project: Project }) {
             yet={yet}
             shaping={shaping}
             onOpened={open}
+            touring={touring}
+            onToured={toured}
             reading={lookingOver || makingFirst}
             sweep={sweep}
             hoveredId={hoveredId}
@@ -2132,17 +2156,6 @@ function Model({ project }: { project: Project }) {
             onSection={moveSection}
           />
         </div>
-      )}
-      {loaded && !away && !lookingOver && resting && pointerSays && (
-        <AgentPointer
-          // (another turn's begins where that one's does)
-          key={turn?.id ?? "shown"}
-          over={stage?.box ?? null}
-          drawing={stage?.kind === "new" ? paceOf(lots) : null}
-          since={(staged?.at ?? 0) + step}
-          rest={resting}
-          says={pointerSays}
-        />
       )}
       {blueprint && real && (
         <Blueprint
@@ -2292,7 +2305,6 @@ function Model({ project }: { project: Project }) {
         {loaded ? (
           <>
             {switching && <Switching project={project} />}
-            {turn && !away && !lookingOver && <Following />}
             {lookingOver && (
               <AtWork project={project} meanwhile="Understanding the model" />
             )}

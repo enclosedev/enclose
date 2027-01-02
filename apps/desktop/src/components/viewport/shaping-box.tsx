@@ -1,8 +1,9 @@
 // The box that stands on the empty ground while an agent makes the first model a project
-// has, and that the model is then laid down in, from the ground up: drawn by its edges, in the colour the agent's
-// pointer is, with the ones behind it broken and faint, and the ground it stands on
-// tinted. What shape it is, and how the model is opened in it, is worked out in
-// shaping.ts.
+// has, and that the model is then laid down in, from the ground up. It is the ghost of a
+// thing: its sides the least tint, seen through, and its edges drawn, the ones behind
+// it broken and faint. A light goes across its sides one way, over and over, and across
+// its edges the other, the two passing in the middle of it. What shape it is, and how
+// the model is opened in it, is worked out in shaping.ts.
 import * as React from "react"
 import * as THREE from "three"
 import { useFrame, useThree } from "@react-three/fiber"
@@ -10,7 +11,6 @@ import { LineMaterial } from "three/addons/lines/LineMaterial.js"
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js"
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js"
 
-import { bridge } from "./bridge"
 import {
   closing,
   OPENED,
@@ -24,17 +24,78 @@ import {
 /**
  * How its edges are drawn: how wide, in pixels, and how strongly, the ones in front and
  * the ones behind the rest of it. Those are broken, into this many strokes for as far
- * as the box is across at its most. And how strongly the ground under it is tinted.
+ * as the box is across at its most.
  */
-const DRAWN = { width: 1.25, front: 0.9, behind: 0.4, strokes: 30, ground: 0.1 }
+const DRAWN = { width: 1.25, front: 0.9, behind: 0.4, strokes: 30 }
+/**
+ * The light that goes across it. How strongly a side is tinted out of the light, and
+ * how much more in it; and how much of an edge's own strength it has out of it. How
+ * long the light takes to come round again, in seconds; how far one is from the next,
+ * in boxes, so that for some of that time there is none on it; and how narrow it is.
+ * It goes across the view, left to right over the sides and right to left along the
+ * edges, and leans by this much of upwards as it does.
+ */
+const LIGHT = {
+  side: 0.035,
+  lit: 0.1,
+  edge: 0.3,
+  every: 3.6,
+  apart: 1.8,
+  narrow: 3,
+  lean: 0.4,
+}
 
 const NOT_PICKED = () => {}
 /** As far from the plane a sketch is laid down to as leaves all of it there. */
 const ALL_THERE = 1e6
 /** It is for whoever is at the view, not for a picture of it. */
 const PASSING = { passing: true }
-/** The ground under a box that is one each way, and stands at none. */
-const UNDER = new THREE.PlaneGeometry(1, 1).translate(0.5, 0.5, 0)
+/** The sides of a box that is one each way, from none. */
+const SIDES = new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0.5, 0.5)
+
+/**
+ * How much of the light there is at a place in the box, from none to 1: `way` is which
+ * way it is going across, 1 or -1. `lightAcross` and `lightNow` say where across the
+ * box, as it is seen, a place is, from 0 at one side to 1 at the other; and how far
+ * round the light has come.
+ */
+const LIT = /* glsl */ `
+  uniform vec3 lightAcross;
+  uniform vec2 lightNow;
+  float lit(vec3 at, float way) {
+    float across = dot(at, lightAcross) + lightNow.x - 0.5;
+    float round = across / ${LIGHT.apart.toFixed(3)} + way * lightNow.y;
+    return pow(0.5 + 0.5 * cos(6.2831853 * round), ${LIGHT.narrow.toFixed(1)});
+  }
+`
+
+type Light = {
+  lightAcross: { value: THREE.Vector3 }
+  lightNow: { value: THREE.Vector2 }
+}
+
+/** An edge that is less strongly drawn out of the light, which goes along it. */
+const edgeInTheLight =
+  (light: Light) =>
+  (shader: {
+    uniforms: Record<string, unknown>
+    vertexShader: string
+    fragmentShader: string
+  }) => {
+    Object.assign(shader.uniforms, light)
+    shader.vertexShader = shader.vertexShader.replace(
+      "void main() {",
+      `varying vec3 litAt;
+      void main() {
+        litAt = position.y < 0.5 ? instanceStart : instanceEnd;`
+    )
+    shader.fragmentShader = shader.fragmentShader
+      .replace("void main() {", `varying vec3 litAt;\n${LIT}\nvoid main() {`)
+      .replace(
+        "gl_FragColor = vec4( diffuseColor.rgb, alpha );",
+        `gl_FragColor = vec4( diffuseColor.rgb, alpha * mix(${LIGHT.edge.toFixed(3)}, 1.0, lit(litAt, 1.0)) );`
+      )
+  }
 
 /**
  * The twelve edges of a box that is one each way, from none, in two lots: the three
@@ -63,19 +124,26 @@ function edgesOf(far: number): { front: number[]; behind: number[] } {
 }
 
 /**
- * All that it is drawn with: its edges in front and behind, and the ground under it.
- * And what is kept of it from one drawing to the next: the box it is, and which of its
- * corners was last the far one.
+ * All that it is drawn with: its sides, and its edges in front and behind. And what is
+ * kept of it from one drawing to the next: the box it is, which of its corners was
+ * last the far one, and where the light on it is.
  */
 function make(order: number) {
-  const line = (dashed: boolean) =>
-    new LineMaterial({
+  const light: Light = {
+    lightAcross: { value: new THREE.Vector3(1, 0, 0) },
+    lightNow: { value: new THREE.Vector2() },
+  }
+  const line = (dashed: boolean) => {
+    const made = new LineMaterial({
       linewidth: DRAWN.width,
       transparent: true,
       depthWrite: false,
       toneMapped: false,
       dashed,
     })
+    made.onBeforeCompile = edgeInTheLight(light)
+    return made
+  }
   // how far along itself each of the three behind goes, mm: what their strokes go by
   const lengths = new THREE.InstancedInterleavedBuffer(
     new Float32Array(6),
@@ -111,16 +179,38 @@ function make(order: number) {
   const first = lot(0)
   const front = new LineSegments2(first.front, line(false))
   const behind = new LineSegments2(first.behind, line(true))
-  const ground = new THREE.Mesh(
-    UNDER,
-    new THREE.MeshBasicMaterial({
+  const sides = new THREE.Mesh(
+    SIDES,
+    new THREE.ShaderMaterial({
+      uniforms: {
+        colour: { value: new THREE.Color() },
+        left: { value: 1 },
+        ...light,
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 at;
+        void main() {
+          at = position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 colour;
+        uniform float left;
+        varying vec3 at;
+        ${LIT}
+        void main() {
+          float much = ${LIGHT.side.toFixed(3)} + ${LIGHT.lit.toFixed(3)} * lit(at, -1.0);
+          gl_FragColor = vec4(colour, much * left);
+          #include <colorspace_fragment>
+        }
+      `,
       transparent: true,
       depthWrite: false,
-      toneMapped: false,
       side: THREE.DoubleSide,
     })
   )
-  for (const object of [ground, behind, front]) {
+  for (const object of [sides, behind, front]) {
     object.raycast = NOT_PICKED
     object.frustumCulled = false
     object.renderOrder = order
@@ -128,7 +218,8 @@ function make(order: number) {
   return {
     front,
     behind,
-    ground,
+    sides,
+    light,
     lengths,
     lot,
     far: 0,
@@ -136,8 +227,9 @@ function make(order: number) {
     shape: new THREE.Vector3(),
     size: new THREE.Vector3(),
     middle: new THREE.Vector3(),
-    held: new THREE.Vector3(),
     eye: new THREE.Vector3(),
+    across: new THREE.Vector3(),
+    up: new THREE.Vector3(),
     level: new THREE.Vector3(),
     down: new THREE.Vector3(),
     seen: new THREE.Matrix4(),
@@ -148,7 +240,7 @@ function make(order: number) {
       }
       front.material.dispose()
       behind.material.dispose()
-      ground.material.dispose()
+      sides.material.dispose()
     },
   }
 }
@@ -159,8 +251,6 @@ function make(order: number) {
  * coming up, and then gone. As it comes up the model is there under its lid, the shape
  * it is, and none of it above: `laid` is the plane that is up to, which the sketch of
  * the model is drawn as far as. `onOpened` is called when all of the model is there.
- *
- * The agent's pointer has hold of a corner of it until then (see `bridge.held`).
  */
 export function ShapingBox({
   model,
@@ -188,11 +278,11 @@ export function ShapingBox({
     const group = frame.current
     if (!group) return
     const made = make(order)
-    group.add(made.ground, made.behind, made.front)
+    group.add(made.sides, made.behind, made.front)
     drawn.current = made
     invalidate()
     return () => {
-      group.remove(made.ground, made.behind, made.front)
+      group.remove(made.sides, made.behind, made.front)
       made.dispose()
       drawn.current = null
     }
@@ -202,14 +292,13 @@ export function ShapingBox({
     if (!made) return
     made.front.material.color.copy(colour)
     made.behind.material.color.copy(colour)
-    made.ground.material.color.copy(colour)
+    made.sides.material.uniforms.colour.value.copy(colour)
     invalidate()
   }, [colour, order, invalidate])
 
   // All of every sketch is there again, whenever the box is not there to lay one down.
   React.useEffect(
     () => () => {
-      bridge.held = null
       laid.setComponents(0, 1, 0, ALL_THERE)
       invalidate()
     },
@@ -252,11 +341,6 @@ export function ShapingBox({
       }
       moving = gone < OPENING_OVER
     }
-    // the corner the agent's pointer has hold of, until the model is up
-    bridge.held = came.current?.told
-      ? null
-      : made.held.set(box.max.x, box.min.y, box.max.z)
-
     box.getSize(size)
     box.getCenter(middle)
     group.position.copy(box.min)
@@ -300,9 +384,29 @@ export function ShapingBox({
     made.behind.material.dashSize = stroke
     made.behind.material.gapSize = stroke * 0.8
 
+    // Where across the box a place in it is, as it is seen: from none at the side of it
+    // that is furthest left in the view to 1 at the one furthest right, leaning. And how
+    // far round the light has come, which for whoever has asked for less to move is
+    // where it is in the middle of the box, and stays.
+    const { across, up } = made
+    across.setFromMatrixColumn(camera.matrixWorld, 0)
+    up.setFromMatrixColumn(camera.matrixWorld, 1)
+    across
+      .addScaledVector(up, LIGHT.lean)
+      .transformDirection(made.seen)
+      .multiply(size)
+    const reach = Math.abs(across.x) + Math.abs(across.y) + Math.abs(across.z)
+    const before =
+      Math.min(across.x, 0) + Math.min(across.y, 0) + Math.min(across.z, 0)
+    made.light.lightAcross.value.copy(across).divideScalar(reach || 1)
+    made.light.lightNow.value.set(
+      -before / (reach || 1),
+      still ? 0 : ((at - began.current) / 1000 / LIGHT.every) % 1
+    )
+
     made.front.material.opacity = DRAWN.front * left
     made.behind.material.opacity = DRAWN.behind * left
-    made.ground.material.opacity = DRAWN.ground * left
+    made.sides.material.uniforms.left.value = left
     if (moving) invalidate()
   })
 

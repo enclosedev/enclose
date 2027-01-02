@@ -326,8 +326,8 @@ const ARRIVED = {
 }
 /**
  * How a part is drawn whose turn to be shown coming has not come (see Sketch): how much
- * of the agent's colour each of its surfaces lays over what is behind it, and how
- * strongly its lines are drawn.
+ * of a tint each of its surfaces lays over what is behind it, and how strongly its
+ * lines are drawn.
  */
 const SKETCHED = { fill: 0.03, line: 0.6 }
 /**
@@ -628,8 +628,8 @@ function useGrain(
 
 /**
  * A part that an agent has made and that is still to be shown coming, as a sketch of
- * itself: its lines, in the colour the agent's pointer is, and its surfaces the least
- * tint of that, so that it is seen through and everything in it is. Where sketches are
+ * itself: its lines, in the colour what is written is, and its surfaces the least tint
+ * of that, so that it is seen through and everything in it is. Where sketches are
  * one in front of another there is more of the tint, which is what gives them a shape.
  * It is drawn with the part's own lines, and is for whoever is at the view: a picture
  * of the view has the part as it is. There is as much of it as `planes` leave: what a
@@ -1003,7 +1003,7 @@ const PartModel = React.memo(function PartModel({
           loaded={loaded}
           edges={lines.geometry}
           turns={turns?.geometry ?? null}
-          colour={colors.agent}
+          colour={colors.foreground}
           planes={sketched}
         />
       )}
@@ -2215,23 +2215,6 @@ function Camera({ covered }: { covered: boolean }) {
       bridge.screenshot = null
     }
   }, [gl, scene, camera, invalidate, get, covered])
-  React.useEffect(() => {
-    const seen = new THREE.Vector3()
-    bridge.place = (at) => {
-      // (by whichever camera the view is drawn with just now, lens or flat)
-      const { camera, size } = get()
-      seen.set(at.x, at.z, -at.y).applyMatrix4(camera.matrixWorldInverse)
-      if (seen.z >= 0) return null
-      seen.applyMatrix4(camera.projectionMatrix)
-      return {
-        x: ((seen.x + 1) / 2) * size.width,
-        y: ((1 - seen.y) / 2) * size.height,
-      }
-    }
-    return () => {
-      bridge.place = null
-    }
-  }, [get])
   return null
 }
 
@@ -2249,6 +2232,8 @@ export function Scene({
   yet = NOT_HINTED,
   shaping = null,
   onOpened = NOT_OPENED,
+  touring = false,
+  onToured,
   reading = false,
   covered = false,
   sweep,
@@ -2316,6 +2301,13 @@ export function Scene({
    */
   shaping?: { model: THREE.Box3 | null } | null
   onOpened?: () => void
+  /**
+   * What an agent has just made is being shown, or has just been: the camera goes
+   * round it by itself meanwhile, or comes round home, and says when it is there, or
+   * comes to a stand (see the Rig).
+   */
+  touring?: "round" | "home" | "rest" | false
+  onToured?: () => void
   /**
    * They are the whole model, which Claude is looking over. The light is plainer to see,
    * the camera goes slowly round the model, and the view is not the hand's to move or
@@ -2617,6 +2609,8 @@ export function Scene({
         refit={refit}
         circling={reading}
         idling={loaded.standIn === true}
+        touring={touring}
+        onToured={onToured}
         around={reference?.scene.id ?? null}
         // (with the figure of a person in it, there is more of a scene to take in)
         more={reference && hasFigure(reference.scene) ? "a figure" : null}
@@ -2680,7 +2674,7 @@ export function Scene({
         {shaping && (
           <ShapingBox
             model={shaping.model}
-            colour={colors.agent}
+            colour={colors.foreground}
             order={ORDER.shaping}
             laid={laid}
             onOpened={onOpened}

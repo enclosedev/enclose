@@ -48,7 +48,6 @@ import {
 } from "@/components/ui/tooltip"
 import { sizeOf } from "@/lib/model"
 import { ShareDialog } from "@/components/share-dialog"
-import { useFollowing } from "@/components/viewport/follow"
 import { passedOff, pointedAt } from "@/components/viewport/kept"
 import { MAC } from "@/lib/platform"
 import { usePreferences } from "@/lib/preferences"
@@ -1249,10 +1248,10 @@ export function Sidebar({ children }: { children: React.ReactNode }) {
       state.view.map ||
       (state.cleared !== null && state.activeId !== null)
   )
-  // The other projects are put away, as Cmd+. puts them, when an agent that is followed
-  // (see viewport/follow.tsx) begins work in the open one: what it is making has the
-  // window. They stay away when it is through, until they are asked back. (A project
-  // opened with an agent at work in it already is not one it has just begun in.)
+  // The other projects are put away, as Cmd+. puts them, when an agent begins work in
+  // the open one: what it is making has the window. They stay away when it is through,
+  // until they are asked back. (A project opened with an agent at work in it already is
+  // not one it has just begun in.)
   const setCleared = useStore((state) => state.setCleared)
   const working = useStore(
     (state) =>
@@ -1265,8 +1264,7 @@ export function Sidebar({ children }: { children: React.ReactNode }) {
     const was = before.current
     before.current = { activeId, working }
     if (!working || was.working || was.activeId !== activeId) return
-    if (useFollowing.getState().on && useStore.getState().cleared === null)
-      setCleared("others")
+    if (useStore.getState().cleared === null) setCleared("others")
   }, [activeId, working, setCleared])
   // And with only that put away, and for no other reason, there is a way to ask them
   // back under the card that is left.

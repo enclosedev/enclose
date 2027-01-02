@@ -77,9 +77,10 @@ const TURN = { axes: 0.012, swipe: 0.006 }
 const GRIP = 16
 /**
  * Seconds for the camera to settle: quick behind a zoom, unhurried for a turn, a little
- * brisker for a flight to a set view.
+ * brisker for a flight to a set view; and slower than any of those from one thing to
+ * the next that it is shown, which is nothing the hand asked for.
  */
-const SMOOTH = { zoom: 0.1, turn: 0.3, flight: 0.2 }
+const SMOOTH = { zoom: 0.1, turn: 0.3, flight: 0.2, shown: 0.5 }
 /** How narrow the lens gets on the way into a flat view: at this, losing it is not seen. */
 const FLATTEN = 24
 /** The least of the lens there ever is, as a share of the whole of it. */
@@ -92,9 +93,17 @@ const THERE = 0.004
 const STEP = 1 / 30
 /**
  * The camera going round a model by itself: how fast, in radians a second (once round
- * in some twenty of them), and the seconds it takes to get up to that.
+ * in some twenty of them), and the seconds it takes to get up to that. And how fast it
+ * goes round ground where the first model is being made, which may be minutes of it:
+ * once round in a minute and a half.
  */
-const CIRCLE = { rate: 0.3, ease: 1.2 }
+const CIRCLE = { rate: 0.3, ease: 1.2, making: 0.07 }
+/**
+ * And its coming round to the view a model opens with, once what was made has been
+ * shown: how fast for each radian it is from there, and the fastest it goes, in radians
+ * a second; and how near, in radians, is near enough to settle there from.
+ */
+const HOMING = { pull: 1, most: 0.8, near: 0.05 }
 /**
  * And round ground with nothing on it yet, which is no more than something moving while
  * there is nothing to look at: a turn in two minutes or so.
@@ -518,9 +527,10 @@ function direct(stage: {
 
     /**
      * The view a model opens with, framing all of it: or from further back than that,
-     * where the model is seen `small` times as big.
+     * where the model is seen `small` times as big. `over` is how long it takes to
+     * settle there.
      */
-    home(animate: boolean, ratio: number, small = 1) {
+    home(animate: boolean, ratio: number, small = 1, over = SMOOTH.turn) {
       ++sent
       seen = small
       const toward = toWorld(HOME_DIRECTION)
@@ -547,7 +557,7 @@ function direct(stage: {
         lensTo(1)
       }
       upright(animate)
-      controls.smoothTime = SMOOTH.turn
+      controls.smoothTime = over
       // the short way round: however many times the view has been turned about, it is
       // never more than half a turn from home
       void controls.rotateTo(
@@ -748,9 +758,10 @@ function direct(stage: {
      * Bring the camera to what fills a box of the model as `focus` does, but for this
      * once: the set views go on framing what they did, and there is nothing to go back
      * to. Asked again of the same box, it goes there again, from wherever it was taken.
+     * `over` is how long it takes to settle there.
      */
-    goTo(box: THREE.Box3, covered = 0) {
-      controls.smoothTime = SMOOTH.turn
+    goTo(box: THREE.Box3, covered = 0, over = SMOOTH.turn) {
+      controls.smoothTime = over
       atHome = false
       bringTo(box, covered)
       stage.redraw()
@@ -786,6 +797,19 @@ function direct(stage: {
       void controls.zoomTo(scale, false)
       void controls.moveTo(target.x, target.y, target.z, false)
       stage.redraw()
+    },
+
+    /**
+     * How far round the camera is from the view a model opens with, the short way: an
+     * `orbit` to the right by this much brings it there.
+     */
+    fromHome() {
+      const toward = toWorld(HOME_DIRECTION)
+      const home = Math.atan2(toward.x, toward.z)
+      const way = rollTo === 0 ? 1 : -1
+      return (
+        way * (controls.azimuthAngle - nearestTurn(controls.azimuthAngle, home))
+      )
     },
 
     /**
@@ -1037,6 +1061,8 @@ export function Rig({
   refit = "",
   circling = false,
   idling = false,
+  touring = false,
+  onToured,
   around = null,
   more = null,
   ground = null,
@@ -1058,6 +1084,17 @@ export function Rig({
    * still, and from where it stands, until there is something.
    */
   idling?: boolean
+  /**
+   * What an agent has just made is being shown, a piece at a time ("round"): the camera
+   * goes round it by itself, from where it stands, so that it is seen from every side.
+   * Where it looks meanwhile is whoever shows it's to say (see `bridge.goTo`), and a
+   * model that comes in the middle of it is nothing to go home for. Or it has all been
+   * shown ("home"), and the camera comes on round, the short way, to the view a model
+   * opens with: `onToured` is told when it is there. Or it has all been shown and the
+   * camera is to stay on the side it is ("rest"): it comes to a stand by degrees.
+   */
+  touring?: "round" | "home" | "rest" | false
+  onToured?: () => void
   /**
    * What the model is set in to be seen beside, a reference scene, by a name that tells
    * one such thing from another; null while it is set in nothing.
@@ -1174,7 +1211,8 @@ export function Rig({
     bridge.eye = () => made.eye()
     bridge.flat = () => made.isFlat()
     bridge.focus = (box, covered) => made.focus(box, covered)
-    bridge.goTo = (box, covered) => made.goTo(box, covered)
+    bridge.goTo = (box, covered, unhurried) =>
+      made.goTo(box, covered, unhurried ? SMOOTH.shown : SMOOTH.turn)
     // lets a script see what the camera is doing when the app is checked without a person
     if (import.meta.env.DEV) Object.assign(window, { __camera: made.probe })
     return () => {
@@ -1193,21 +1231,35 @@ export function Rig({
     []
   )
   const watching = circling && !still
-  const turning = watching || (idling && !still)
+  const shown = still ? false : touring
+  const turning = watching || shown !== false || (idling && !still)
+  const toured = React.useRef(onToured)
+  React.useEffect(() => {
+    toured.current = onToured
+  }, [onToured])
 
   // Reframes when a different model opens or home is asked for - not when the same
   // model is rebuilt, which should not move the camera. And when the camera begins to go
   // round by itself, or is through: it watches from a little further back, and comes in
-  // again to where a model opens when there is no more to watch.
+  // again to where a model opens when there is no more to watch. Not while what an
+  // agent has made is being shown, nor because that begins or is over: where the camera
+  // goes then is said from outside.
   const first = React.useRef(true)
+  const framedFor = React.useRef<{ homeKey: string; watching: boolean } | null>(
+    null
+  )
   React.useEffect(() => {
-    director.current?.home(
-      !first.current,
-      shape.current,
-      watching ? WATCHING : 1
-    )
+    const was = framedFor.current
+    framedFor.current = { homeKey, watching }
+    if (was?.homeKey === homeKey && was.watching === watching) return
+    if (shown === false)
+      director.current?.home(
+        !first.current,
+        shape.current,
+        watching ? WATCHING : 1
+      )
     first.current = false
-  }, [homeKey, watching])
+  }, [homeKey, watching, shown])
 
   React.useEffect(() => {
     shape.current = aspect
@@ -1421,14 +1473,31 @@ export function Rig({
     }
   }, [gl])
 
+  // how fast it is going round by itself: it comes to the rate it is to go at by
+  // degrees, from a stand or from another rate
   const round = React.useRef(0)
   useFrame((_, delta) => {
     const step = Math.min(delta, STEP)
-    if (turning) {
-      round.current += step
-      const pace = Math.min(1, round.current / CIRCLE.ease)
-      const rate = watching ? CIRCLE.rate : IDLING
-      director.current?.orbit(rate * pace * pace * step, 0)
+    const left = shown === "home" ? (director.current?.fromHome() ?? 0) : 0
+    if (shown === "home" && Math.abs(left) < HOMING.near) {
+      // near enough: it settles there, as it does when home is asked for
+      round.current = 0
+      director.current?.home(true, shape.current, 1, SMOOTH.shown)
+      toured.current?.()
+    } else if (turning) {
+      const rate =
+        shown === "home"
+          ? THREE.MathUtils.clamp(left * HOMING.pull, -HOMING.most, HOMING.most)
+          : shown === "rest"
+            ? 0
+            : shown === "round" || (watching && !idling)
+              ? CIRCLE.rate
+              : watching
+                ? CIRCLE.making
+                : IDLING
+      round.current +=
+        (rate - round.current) * Math.min(1, (3 * step) / CIRCLE.ease)
+      director.current?.orbit(round.current * step, 0)
       // nothing else asks for the next frame
       invalidate()
     } else round.current = 0

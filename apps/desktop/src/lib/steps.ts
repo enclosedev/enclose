@@ -108,63 +108,16 @@ export function spelledOut(stretch: Steps): (Steps | Aside)[] {
   return out
 }
 
-/** A step in the words the conversation has for it: what kind of thing, and on what. */
-const inFull = (step: Step) =>
-  [step.name, step.detail].filter(Boolean).join(" ")
-
-/** A command that builds the model: the project's model.py, run with Python. */
-const BUILDS = /\b(python[\d.]*|uv run)\b[^;&|\n]*\bmodel\.py\b/
-/** The most that is said of a step there is no shorter word for, in letters. */
-const BRIEF = 40
-
-/**
- * A step in a few words, for where there is room for no more than that (the agent's
- * pointer in the view): what it is doing, and to which file by its name alone. A command
- * is never read out: it is a build of the model, or it is a command.
- */
-export function inBrief(step: Step): string {
-  const file = step.detail.split(/[\\/]/).pop() ?? ""
-  switch (step.name) {
-    case "Run":
-      return BUILDS.test(step.detail)
-        ? "Building the model"
-        : "Running a command"
-    case "Read":
-      return file ? `Reading ${file}` : "Reading"
-    case "Edit":
-      return file ? `Editing ${file}` : "Editing"
-    case "Write":
-      // (what is written may be no file: the assembly guide, say)
-      return step.detail.includes(" ")
-        ? `Writing ${step.detail}`
-        : `Writing ${file}`
-    case "Search":
-      return "Searching the project"
-    case "Fetch":
-      return "Reading a web page"
-    case "Web search":
-      return "Searching the web"
-    case "Look":
-      return "Looking at the model"
-    case "Subagent":
-      return "Working with a subagent"
-  }
-  const [line] = inFull(step).split("\n")
-  return line.length > BRIEF ? `${line.slice(0, BRIEF - 1).trimEnd()}…` : line
-}
-
 /**
  * What Claude is at in a turn that is under way, in a line: the step it is on, in the
  * words the conversation has for it, or the last it took; that it is thinking, between
  * them; that it is writing, once it is saying what came of them; or that it is waiting
  * on the user, or on the API. Nothing, while it has done none of these yet: it has only
- * been asked, and is thinking about that. `say` is how a step is put, where the
- * conversation's words for it are too many (see `inBrief`).
+ * been asked, and is thinking about that.
  */
 export function atWork(
   items: ThreadItem[],
-  doing: Doing | null = null,
-  say: (step: Step) => string = inFull
+  doing: Doing | null = null
 ): string | null {
   const last = items.at(-1)
   if (!last) return null
@@ -186,5 +139,5 @@ export function atWork(
     items.findLast(
       (item): item is Step => item.kind === "tool" && item.state === "running"
     ) ?? last
-  return say(step)
+  return [step.name, step.detail].filter(Boolean).join(" ")
 }

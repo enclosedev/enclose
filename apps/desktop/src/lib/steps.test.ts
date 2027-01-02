@@ -1,15 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { ThreadItem } from "@shared/api"
-import {
-  atWork,
-  inBlocks,
-  inBrief,
-  sameSteps,
-  spelledOut,
-  type Step,
-  type Steps,
-} from "./steps"
+import { atWork, inBlocks, sameSteps, spelledOut, type Steps } from "./steps"
 
 const user = (id: string, at = 0): ThreadItem => ({
   kind: "user",
@@ -323,45 +315,5 @@ describe("sameSteps", () => {
       Steps,
     ]
     expect(sameSteps(first.steps, more.steps)).toBe(false)
-  })
-})
-
-describe("inBrief", () => {
-  const doing = (name: string, detail: string) =>
-    ({ ...step("a", "running"), name, detail }) as Step
-
-  it("never reads a command out: it is a build of the model, or a command", () => {
-    expect(inBrief(doing("Run", "python3 model.py"))).toBe("Building the model")
-    expect(
-      inBrief(doing("Run", "python3 /tmp/edit.py && python3 model.py && ls"))
-    ).toBe("Building the model")
-    expect(inBrief(doing("Run", "cat model.py; ls build"))).toBe(
-      "Running a command"
-    )
-  })
-
-  it("names a file by its name alone", () => {
-    expect(inBrief(doing("Edit", "parts/lid/model.py"))).toBe(
-      "Editing model.py"
-    )
-    expect(inBrief(doing("Read", "enclose.json"))).toBe("Reading enclose.json")
-    expect(inBrief(doing("Write", "the assembly guide"))).toBe(
-      "Writing the assembly guide"
-    )
-  })
-
-  it("cuts short what it has no shorter words for, at its first line", () => {
-    expect(inBrief(doing("Check", "what is selected"))).toBe(
-      "Check what is selected"
-    )
-    const long = inBrief(doing("Try", `${"a".repeat(60)}\nmore`))
-    expect(long).toHaveLength(40)
-    expect(long.endsWith("…")).toBe(true)
-  })
-
-  it("is how atWork puts a step, where it is asked to", () => {
-    expect(atWork([user("u"), step("a", "running")], null, inBrief)).toBe(
-      "Building the model"
-    )
   })
 })

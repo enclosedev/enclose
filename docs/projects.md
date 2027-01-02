@@ -155,8 +155,8 @@ empty ground where the model will be, turning slowly, and the conversation open 
 it. Say what you want made and the agent sets it up: it copies the app's exporter,
 [`kit/enclose.py`](../kit/enclose.py), into the folder, writes a `model.py` that builds
 the parts with [build123d](https://build123d.readthedocs.io) and hands them to it, and
-runs it. Meanwhile the ground turns a little quicker, and a box stands on it, drawn by
-its edges and changing shape, for the model that is being made. The exporter writes the
+runs it. Meanwhile a box stands on the ground, seen through and slowly changing shape,
+for the model that is being made. The exporter writes the
 meshes, the edges, a STEP file of each part and the manifest, and the model comes up in
 that box as soon as it has (see
 [What the agent has just made](working-with-the-agent.md#what-the-agent-has-just-made)).
