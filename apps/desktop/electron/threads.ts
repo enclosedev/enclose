@@ -1365,7 +1365,7 @@ function guide(
     )
   } else if (build) {
     lines.push(
-      "- This project is set up, but its model has not been built, or the last build failed: the app has nothing of it to show. Until it has, the view shows a plain cube as a stand-in: it is in no file and is nothing the user made, so take no account of it.",
+      "- This project is set up, but its model has not been built, or the last build failed: the app has nothing of it to show. Until it has, the view shows only the ground, ruled into squares, with nothing on it.",
       `- The build command is: ${build}. Run it before anything else, and see that it gets through.`,
       "- If it fails for want of a Python that has build123d: the app puts a Python of its own with build123d first on the PATH once it has made it, so try again in a minute if it is being made. Failing that, make a virtual environment in the folder (python3 -m venv .venv, then .venv/bin/pip install build123d; or uv if it is installed), put that Python in the build command in enclose.json, and build again.",
       "- If the project has an enclose.py, that is the app's exporter, copied in: read its docstring for how parts and groups are declared and how CAD files are read, and do not edit it. A project the app made of CAD files the user opened keeps those files in source/, and its model.py builds the model from them: it is the project's own from there on, to change as the user asks.",
@@ -1373,7 +1373,7 @@ function guide(
     )
   } else {
     lines.push(
-      "- This folder has no model the app can show yet. Until it has, the view shows a plain cube as a stand-in: it is in no file and is nothing the user made, so take no account of it, and expect to see it in a screenshot taken before the first build.",
+      "- This folder has no model the app can show yet. Until it has, the view shows only the ground, ruled into squares, with nothing on it: expect to see that in a screenshot taken before the first build.",
       "- When the user asks for something to be made, set the project up yourself, in this way, without asking them how:",
       `  1. Copy the app's exporter into the folder as enclose.py: cp "${kit}" enclose.py. Leave the copy as it is. Its docstring shows how it is used.`,
       "  2. Write model.py. Build each part with build123d, in millimetres with Z up, each part where it sits in the assembly, and hand the parts to enclose.Model as the docstring shows: one part for each separate component, in groups. If the folder already holds CAD files (STEP), start from them: enclose.read_step gives every body in them as a part, named and placed as the file has it. Meshes (STL, OBJ) are read with enclose.read_files, and handed over with mesh=True.",

@@ -1,6 +1,7 @@
 import * as THREE from "three"
 import { describe, expect, it } from "vitest"
 
+import { cubeModel } from "./cube.testing"
 import {
   apartAsShown,
   eachAlone,
@@ -10,42 +11,34 @@ import {
 } from "./load"
 
 describe("standInModel", () => {
-  const cube = standInModel()
+  const empty = standInModel()
 
-  it("is one plain cube, standing on the ground", () => {
-    expect(cube.standIn).toBe(true)
-    expect(cube.model.parts.map((part) => part.label)).toEqual(["Cube"])
-    const [{ box, faces, solid }] = cube.parts
-    expect(box.min.z).toBe(0)
-    expect(box.getSize(new THREE.Vector3()).toArray()).toEqual([40, 40, 40])
-    expect(faces).toBe(6)
-    expect(solid).toBe(true)
+  it("is no part at all, and says it is not the project's model", () => {
+    expect(empty.standIn).toBe(true)
+    expect(empty.parts).toEqual([])
+    expect(empty.model.parts).toEqual([])
+    expect(empty.model.groups).toEqual([])
   })
 
-  it("has its faces known apart, two triangles to each", () => {
-    const [{ skins }] = cube.parts
-    expect([...skins[0].faceOf]).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5])
-  })
-
-  it("is given room in the view, and not framed as closely as a model is", () => {
-    const [{ box }] = cube.parts
-    expect(cube.box.containsBox(box)).toBe(true)
-    expect(cube.box.getSize(new THREE.Vector3()).x).toBeGreaterThan(
-      box.getSize(new THREE.Vector3()).x
-    )
+  it("is room for the view to frame, on the ground about the middle of the world", () => {
+    expect(empty.box.min.z).toBe(0)
+    const middle = empty.box.getCenter(new THREE.Vector3())
+    expect([middle.x, middle.y]).toEqual([0, 0])
+    const size = empty.box.getSize(new THREE.Vector3())
+    expect(size.x).toBe(size.y)
+    expect(size.z).toBeLessThan(size.x)
   })
 
   it("has nothing to hand out, and nowhere to come apart to", () => {
-    expect(cube.model.downloads).toEqual([])
-    expect(cube.further).toBe(false)
-    expect(cube.parts[0].away.length()).toBe(0)
+    expect(empty.model.downloads).toEqual([])
+    expect(empty.further).toBe(false)
   })
 })
 
 describe("eachAlone", () => {
   /** The cube as two parts of one piece: pulled apart together, and each its own way. */
   const model = () => {
-    const cube = standInModel()
+    const cube = cubeModel()
     const [part] = cube.parts
     const together = new THREE.Vector3(0, 0, 30)
     return {
@@ -75,14 +68,14 @@ describe("eachAlone", () => {
 })
 
 describe("regrouped", () => {
-  const cube = standInModel()
+  const cube = cubeModel()
   const groups = [
     { id: "case", label: "Case", shell: true },
     { id: "inside", label: "Inside", shell: false },
   ]
 
   it("lists the parts under the groups they are put in", () => {
-    const moved = regrouped(cube, groups, new Map([["stand-in", "case"]]))
+    const moved = regrouped(cube, groups, new Map([["cube", "case"]]))
     expect(moved.model.groups).toBe(groups)
     expect(moved.model.parts[0].group).toBe("case")
     expect(moved.parts[0].part).toBe(moved.model.parts[0])
@@ -92,7 +85,7 @@ describe("regrouped", () => {
   it("leaves a part that is not moved as it was", () => {
     const same = regrouped(
       cube,
-      [{ id: "stand-in", label: "Cube", shell: false }],
+      [{ id: "cubes", label: "Cubes", shell: false }],
       new Map()
     )
     expect(same.model.parts[0]).toBe(cube.model.parts[0])
@@ -100,9 +93,9 @@ describe("regrouped", () => {
   })
 
   it("changes nothing of the model it was given", () => {
-    regrouped(cube, groups, new Map([["stand-in", "inside"]]))
-    expect(cube.model.parts[0].group).toBe("stand-in")
-    expect(cube.model.groups[0].id).toBe("stand-in")
+    regrouped(cube, groups, new Map([["cube", "inside"]]))
+    expect(cube.model.parts[0].group).toBe("cubes")
+    expect(cube.model.groups[0].id).toBe("cubes")
   })
 })
 
@@ -114,7 +107,7 @@ describe("apartAsShown", () => {
    * air between them and the third.
    */
   const model = (): LoadedModel => {
-    const cube = standInModel()
+    const cube = cubeModel()
     const [part] = cube.parts
     const at = (id: string, x: number, z: number, piece: number) => ({
       ...part,
@@ -128,7 +121,6 @@ describe("apartAsShown", () => {
     })
     return {
       ...cube,
-      standIn: undefined,
       worked: true,
       parts: [
         at("left", 0, 0, 0),

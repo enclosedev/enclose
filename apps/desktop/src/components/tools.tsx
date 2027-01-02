@@ -1112,88 +1112,98 @@ export function Tools({
           map={mapButtons}
           model={
             <>
+              {/* (with no model yet there is nothing to list, cut or pull apart, and the
+          ground is all there is to see: none of these four is there) */}
               {/* lit while the list is up, and while not all of the model is showing:
           something picked in the list is all that is, or parts are out of sight.
           Pressing it brings the list back, to pick again or to bring them back */}
-              <Switch
-                label="Parts"
-                shortcut="P"
-                opens="parts"
-                on={partsOpen || view.only !== null || view.hidden.length > 0}
-                disabled={assembly}
-                onChange={() => setPartsOpen(!partsOpen)}
-              >
-                <BoxesIcon />
-              </Switch>
-              <Switch
-                label="Grid"
-                shortcut={MAC ? "⇧G" : "Shift G"}
-                on={view.grid}
-                disabled={away}
-                onChange={(grid) => setView({ grid })}
-              >
-                <Grid3x3Icon />
-              </Switch>
-              <div className="relative">
-                {section && (
-                  <div className="absolute top-0 right-full mr-1.5 flex gap-1.5">
-                    <Press
-                      label="Reset cut"
-                      side="top"
-                      onClick={() =>
-                        setView({
-                          section: sectionFacing(through ?? loaded.box),
-                        })
-                      }
-                    >
-                      <RotateCcwIcon />
-                    </Press>
-                    <Press
-                      label="Invert side"
-                      side="top"
-                      onClick={() =>
-                        setView({
-                          section: { ...section, flipped: !section.flipped },
-                        })
-                      }
-                    >
-                      <FlipHorizontal2Icon />
-                    </Press>
-                  </div>
-                )}
+              {!loaded.standIn && (
                 <Switch
-                  label="Section"
-                  shortcut="S"
-                  // its neighbours have the left: its name is on the far side of them
-                  away={section ? BESIDE : undefined}
-                  on={section !== null}
+                  label="Parts"
+                  shortcut="P"
+                  opens="parts"
+                  on={partsOpen || view.only !== null || view.hidden.length > 0}
+                  disabled={assembly}
+                  onChange={() => setPartsOpen(!partsOpen)}
+                >
+                  <BoxesIcon />
+                </Switch>
+              )}
+              {!loaded.standIn && (
+                <Switch
+                  label="Grid"
+                  shortcut={MAC ? "⇧G" : "Shift G"}
+                  on={view.grid}
                   disabled={away}
-                  // cut open again, it is as it was left
-                  onChange={(on) =>
-                    on
-                      ? cutOpenThrough(through ?? loaded.box)
-                      : setView({ section: null })
+                  onChange={(grid) => setView({ grid })}
+                >
+                  <Grid3x3Icon />
+                </Switch>
+              )}
+              {!loaded.standIn && (
+                <div className="relative">
+                  {section && (
+                    <div className="absolute top-0 right-full mr-1.5 flex gap-1.5">
+                      <Press
+                        label="Reset cut"
+                        side="top"
+                        onClick={() =>
+                          setView({
+                            section: sectionFacing(through ?? loaded.box),
+                          })
+                        }
+                      >
+                        <RotateCcwIcon />
+                      </Press>
+                      <Press
+                        label="Invert side"
+                        side="top"
+                        onClick={() =>
+                          setView({
+                            section: { ...section, flipped: !section.flipped },
+                          })
+                        }
+                      >
+                        <FlipHorizontal2Icon />
+                      </Press>
+                    </div>
+                  )}
+                  <Switch
+                    label="Section"
+                    shortcut="S"
+                    // its neighbours have the left: its name is on the far side of them
+                    away={section ? BESIDE : undefined}
+                    on={section !== null}
+                    disabled={away}
+                    // cut open again, it is as it was left
+                    onChange={(on) =>
+                      on
+                        ? cutOpenThrough(through ?? loaded.box)
+                        : setView({ section: null })
+                    }
+                  >
+                    <SectionIcon />
+                  </Switch>
+                </div>
+              )}
+              {!loaded.standIn && (
+                <Switch
+                  label="Explode"
+                  shortcut="E"
+                  on={view.exploded}
+                  disabled={assembly}
+                  // (pulled apart afresh, it is into its pieces, by the model's own distances)
+                  onChange={(exploded) =>
+                    setView({
+                      exploded,
+                      spread: SPREAD.min,
+                      ...(exploded && { alone: false }),
+                    })
                   }
                 >
-                  <SectionIcon />
+                  <UnfoldVerticalIcon />
                 </Switch>
-              </div>
-              <Switch
-                label="Explode"
-                shortcut="E"
-                on={view.exploded}
-                disabled={assembly}
-                // (pulled apart afresh, it is into its pieces, by the model's own distances)
-                onChange={(exploded) =>
-                  setView({
-                    exploded,
-                    spread: SPREAD.min,
-                    ...(exploded && { alone: false }),
-                  })
-                }
-              >
-                <UnfoldVerticalIcon />
-              </Switch>
+              )}
               {!loaded.standIn && (
                 <Switch
                   label="Reference"

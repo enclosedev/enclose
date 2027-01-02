@@ -77,7 +77,7 @@ export type LoadedModel = {
    * which go their own ways when every part goes by itself
    */
   further: boolean
-  /** not a model of the project's: the cube shown until it has one */
+  /** not a model of the project's: the empty ground shown until it has one */
   standIn?: true
 }
 
@@ -849,76 +849,36 @@ export async function loadSurfaces(
   return geometry
 }
 
-/** How big the cube shown for a project with no model is, in mm a side. */
-const STAND_IN = 40
+/** How much ground a project with no model is shown, in mm across. */
+const STAND_IN = 240
 
 /**
- * What a project with no model yet is shown as: a plain cube standing on the ground, the
- * way a 3D program opens. It is in no file. The first model built in the folder takes
- * its place.
+ * What a project with no model yet is shown as: nothing, on the ground there is to make
+ * something on. It has no parts and is in no file: only room, which the view frames as
+ * it would a model, and the camera goes slowly round. The first model built in the
+ * folder takes its place.
  */
 export function standInModel(): LoadedModel {
-  const geometry = new THREE.BoxGeometry(STAND_IN, STAND_IN, STAND_IN)
-  geometry.translate(0, 0, STAND_IN / 2)
-  geometry.computeBoundingBox()
-  geometry.boundsTree = new MeshBVH(geometry, { indirect: true })
-  // a box is drawn as two triangles a side
-  const skin: Skin = {
-    geometry,
-    color: null,
-    faceOf: Uint32Array.from({ length: 12 }, (_, triangle) => triangle >> 1),
-  }
-  const part: Part = {
-    id: "stand-in",
-    label: "Cube",
-    group: "stand-in",
-    file: "",
-    edges: null,
-    // a plain grey: it is nothing yet, and is not to look like something
-    color: "#aeb2b9",
-    paint: "all",
-    matrix: null,
-    explode: [0, 0, 0],
-    metal: false,
-    clear: false,
-    mesh: false,
-    board: null,
-  }
-  const box = geometry.boundingBox!.clone()
-  const nowhere = new THREE.Vector3()
-  // The view frames a model's box closely. Left to that the cube would fill the window,
-  // so it is given room: something to look at in the middle, not a wall.
-  const stage = box.clone().expandByScalar(STAND_IN * 0.75)
+  const half = STAND_IN / 2
   return {
     standIn: true,
     worked: false,
     model: {
       title: null,
       reference: null,
-      parts: [part],
-      groups: [{ id: "stand-in", label: "Nothing made yet", shell: false }],
+      parts: [],
+      groups: [],
       keepouts: [],
       keepoutsLabel: "",
       downloads: [],
     },
-    parts: [
-      {
-        part,
-        skins: [skin],
-        edges: creases([skin]),
-        contours: contours([skin], false),
-        solid: enclose([skin]),
-        turn: 0,
-        boards: false,
-        box,
-        home: new THREE.Matrix4(),
-        piece: 0,
-        away: nowhere,
-        alone: nowhere,
-        faces: 6,
-      },
-    ],
-    box: stage,
+    parts: [],
+    // standing on the ground, about the middle of the world: as much again up as it is
+    // across would have the ground low in the view, so it is a third of that
+    box: new THREE.Box3(
+      new THREE.Vector3(-half, -half, 0),
+      new THREE.Vector3(half, half, STAND_IN / 3)
+    ),
     further: false,
   }
 }
@@ -936,7 +896,7 @@ export function disposeModel(loaded: LoadedModel) {
   for (const part of loaded.parts) letGo(part)
 }
 
-/** Let go of a part's meshes: freed now, if they were made for it alone, as the cube's are. */
+/** Let go of a part's meshes: freed now, if they were made for it alone. */
 function letGo(part: LoadedPart) {
   const key = madeAs.get(part.skins)
   if (key !== undefined) made.give(key)

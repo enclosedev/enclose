@@ -78,7 +78,7 @@ export function keeper({
     },
     /**
      * Keep a project's model, loaded at that revision, in place of any it had kept: not
-     * the cube that stands in for none, nor one bigger than all there is room for.
+     * the empty ground that stands in for none, nor one bigger than all there is room for.
      */
     keep(id: string, loaded: LoadedModel, revision: number) {
       const had = kept.get(id)

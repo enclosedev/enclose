@@ -637,13 +637,6 @@ function Switching({ project }: { project: Project }) {
  * loaded into the view, which is the quicker of the two.
  */
 const MAKING = 0.8
-/**
- * How big the cube that stands in for a model is seen, as a share of all the view takes
- * in: it is nothing yet, and is not to fill the view as a model does.
- */
-const STAND_IN_SEEN = 0.55
-/** The cube's one part, for the light to go across while the first model is made. */
-const STAND_IN_PARTS = ["stand-in"]
 
 type Loading =
   | { status: "loading"; done: number; total: number }
@@ -651,7 +644,8 @@ type Loading =
   | { status: "ready" }
 
 /**
- * The project's model, loaded - or a cube standing in for it, while the project has none.
+ * The project's model, loaded - or empty ground standing in for it, while the project has
+ * none.
  * While a rebuilt model is coming in, the previous one stays on screen, so a rebuild swaps
  * the picture rather than blanking it.
  */
@@ -665,7 +659,7 @@ function useLoadedModel(
 ) {
   const blank = project.manifest === null
   // Files opened into it that are not a model yet. There is nothing of the project's to
-  // show meanwhile, and a cube would be taken for what was opened.
+  // show meanwhile, and empty ground would say that nothing had been opened.
   const coming = blank && project.bringingIn !== null
   // The model kept from when the project was last on screen, or loaded ahead as it was
   // pointed at (see kept.ts), is on screen from the first: there is nothing to wait for.
@@ -721,9 +715,9 @@ function useLoadedModel(
       if (blank) {
         await Promise.resolve()
         if (cancelled) return
-        const cube = coming ? null : standInModel()
-        if (cube) taken(cube)
-        show(cube, revision)
+        const empty = coming ? null : standInModel()
+        if (empty) taken(empty)
+        show(empty, revision)
         setState({ status: "ready" })
         setAt(revision)
         return
@@ -914,9 +908,9 @@ function Model({ project }: { project: Project }) {
     () => real?.parts.map((part) => part.part.id) ?? NO_PARTS,
     [real]
   )
-  // And while the first model is being made, the cube that stands in for it is looked
-  // over the same way: the camera goes round it, and the light goes across it, until
-  // the model takes its place.
+  // And while the first model is being made, the camera goes round the empty ground
+  // that stands in for it the same way, quicker than it does with nothing going on,
+  // until the model takes its place.
   const makingFirst =
     loaded?.standIn === true &&
     project.conversations.some((c) => c.status === "working")
@@ -925,7 +919,7 @@ function Model({ project }: { project: Project }) {
   // it, a desk under it or a room about it, so that how big it is can be seen. Cmd+/
   // sets it in the scene that suits it, and again takes it back out; the list of scenes
   // picks another, which is then the one for the project. A project's own scene comes
-  // before the app's. (There is none for the cube that stands in for a model.)
+  // before the app's. (There is none for the ground that stands in for a model.)
   const scenes = useReferenceScenes(project)
   const pickedScene = useStore((s) => s.sceneOf[project.id] ?? null)
   const referenceOpen = useStore((s) => s.referenceOpen)
@@ -1149,7 +1143,7 @@ function Model({ project }: { project: Project }) {
   }, [lookingOver, goHome])
 
   // Parts and groups are looked for by name (Cmd+F): what goes by the name so far is lit
-  // up in the view, through all the rest. There is nothing to look through in the cube
+  // up in the view, through all the rest. There is nothing to look through in the ground
   // that stands in for a model, or while the view is Claude's, or is not the model's
   // but its guides'.
   const searched =
@@ -1593,8 +1587,9 @@ function Model({ project }: { project: Project }) {
         if (event.key.toLowerCase() !== "g") return
         const { view, setView } = useStore.getState()
         // (the ground is the view's: there is none under a blueprint, the guides or a
-        // board)
+        // board; and with no model yet it is all there is to see, and stays)
         if (view.blueprint || view.assembly || view.board !== null) return
+        if (loaded?.standIn) return
         setView({ grid: !view.grid })
         event.preventDefault()
         return
@@ -1654,7 +1649,7 @@ function Model({ project }: { project: Project }) {
         // and in 3D, the hand it is shown on, or not
         setView({ boardHand: !view.boardHand })
       } else if (letter === "b") {
-        // there is no blueprint of the cube that stands in for a model
+        // there is no blueprint of the ground that stands in for a model
         if (loaded.standIn) return
         setView({ blueprint: !view.blueprint })
       } else if (letter === "a") {
@@ -1674,6 +1669,10 @@ function Model({ project }: { project: Project }) {
       ) {
         // every other key here is the view's, or the blueprint's: they wait until the
         // guides are put away, PCB mode is left, or the inspiration board or the map
+        return
+      } else if (loaded.standIn) {
+        // and there is nothing on the ground that stands in for a model to cut, pull
+        // apart, list or put out of sight
         return
       } else if (view.blueprint && "sxy".includes(letter)) {
         // the cut is the view's: a blueprint is of the model whole
@@ -1765,7 +1764,7 @@ function Model({ project }: { project: Project }) {
   // And so does a board, in PCB mode: one of the circuit boards that go in the thing.
   const board = onBoard && loaded && !lookingOver ? onBoard : null
   // And so does the inspiration board: the pictures of what the thing should be like.
-  // It is there before there is any model, the cube standing in for one.
+  // It is there before there is any model, empty ground standing in for one.
   const inspiring = view.inspiration && loaded !== null && !lookingOver
   // And so does the map: the project's model, boards and firmware, and its group's.
   const mapping = view.map && loaded !== null && !lookingOver
@@ -2002,24 +2001,21 @@ function Model({ project }: { project: Project }) {
             // (a guide to the whole of it is of every part, as looking it over is)
             changing={
               loaded.standIn
-                ? makingFirst
-                  ? STAND_IN_PARTS
-                  : NO_PARTS
+                ? NO_PARTS
                 : lookingOver || (project.assembling && changing.length === 0)
                   ? every
                   : changing
             }
             arriving={still ? null : (coming?.arriving ?? null)}
             reading={lookingOver || makingFirst}
-            small={loaded.standIn ? STAND_IN_SEEN : 1}
             sweep={sweep}
             hoveredId={hoveredId}
             hoveredWith={hoveredWith}
             seeking={seeking && !loaded.standIn}
             found={finds}
             plain={plain}
-            // the first model made takes the cube's place, and is framed afresh
-            homeKey={`${project.id}:${loaded.standIn ? "cube" : "model"}:${homeRequests}`}
+            // the first model made takes the empty ground's place, and is framed afresh
+            homeKey={`${project.id}:${loaded.standIn ? "empty" : "model"}:${homeRequests}`}
             refit={toolsHid}
             // the stand-in is nothing to ask about: it is not picked, and does not light up
             onPick={loaded.standIn ? nothing : pick}

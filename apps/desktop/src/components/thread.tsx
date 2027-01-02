@@ -1284,8 +1284,8 @@ export function Thread({ project }: { project: Project }) {
             <EmptyHeader className="gap-0.5">
               <EmptyTitle>What do you want to make?</EmptyTitle>
               <EmptyDescription>
-                Describe it and the agent builds it in this folder. It takes the
-                place of the cube.
+                Describe it and the agent builds it in this folder. It shows
+                here as soon as it is built.
               </EmptyDescription>
             </EmptyHeader>
           )}

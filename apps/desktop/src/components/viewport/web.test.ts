@@ -1,7 +1,8 @@
 import * as THREE from "three"
 import { beforeAll, describe, expect, it } from "vitest"
 
-import { standInModel, type LoadedModel } from "./load"
+import { cubeModel } from "./cube.testing"
+import type { LoadedModel } from "./load"
 import { webModel } from "./web"
 
 // three's exporter reads what it writes with the browser's FileReader, which Node has
@@ -54,7 +55,7 @@ function jsonOf(glb: ArrayBuffer): Gltf {
 
 /** The cube, standing 10 mm along, 20 back and 30 up from where it would. */
 function moved(): LoadedModel {
-  const cube = standInModel()
+  const cube = cubeModel()
   const [part] = cube.parts
   return {
     ...cube,

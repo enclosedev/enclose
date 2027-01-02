@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import type { Part } from "@/lib/model"
 import { drawnIn } from "@/lib/palette"
 import { PALETTE } from "@shared/palette"
-import { standInModel } from "./load"
+import { cubeModel } from "./cube.testing"
 import { drawingOf, finish, skinColour } from "./paint"
 
 /**
@@ -129,7 +129,7 @@ describe("finish", () => {
 })
 
 describe("drawingOf", () => {
-  const [part] = standInModel().parts
+  const [part] = cubeModel().parts
 
   it("is the same for a part drawn just as it was", () => {
     expect(drawingOf({ ...part }, false, undefined)).toBe(

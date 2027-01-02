@@ -95,6 +95,11 @@ const STEP = 1 / 30
  * in some twenty of them), and the seconds it takes to get up to that.
  */
 const CIRCLE = { rate: 0.3, ease: 1.2 }
+/**
+ * And round ground with nothing on it yet, which is no more than something moving while
+ * there is nothing to look at: a turn in two minutes or so.
+ */
+const IDLING = 0.05
 /** Seconds for a picture that is upside down to come most of the way upright again. */
 const RIGHTING = 0.1
 /** Room left around the model when a flat view is fitted to it. */
@@ -1031,7 +1036,7 @@ export function Rig({
   homeKey,
   refit = "",
   circling = false,
-  small = 1,
+  idling = false,
   around = null,
   more = null,
   ground = null,
@@ -1049,10 +1054,10 @@ export function Rig({
   /** the camera goes slowly round the model by itself, for as long as this is so */
   circling?: boolean
   /**
-   * How big what there is to see is seen when it opens, as a share of all the view
-   * takes in: less, for what is only standing in for a model
+   * There is nothing to see yet but the ground: the camera goes round that, slower
+   * still, and from where it stands, until there is something.
    */
-  small?: number
+  idling?: boolean
   /**
    * What the model is set in to be seen beside, a reference scene, by a name that tells
    * one such thing from another; null while it is set in nothing.
@@ -1188,6 +1193,7 @@ export function Rig({
     []
   )
   const watching = circling && !still
+  const turning = watching || (idling && !still)
 
   // Reframes when a different model opens or home is asked for - not when the same
   // model is rebuilt, which should not move the camera. And when the camera begins to go
@@ -1198,10 +1204,10 @@ export function Rig({
     director.current?.home(
       !first.current,
       shape.current,
-      (watching ? WATCHING : 1) * small
+      watching ? WATCHING : 1
     )
     first.current = false
-  }, [homeKey, watching, small])
+  }, [homeKey, watching])
 
   React.useEffect(() => {
     shape.current = aspect
@@ -1418,10 +1424,11 @@ export function Rig({
   const round = React.useRef(0)
   useFrame((_, delta) => {
     const step = Math.min(delta, STEP)
-    if (watching) {
+    if (turning) {
       round.current += step
       const pace = Math.min(1, round.current / CIRCLE.ease)
-      director.current?.orbit(CIRCLE.rate * pace * pace * step, 0)
+      const rate = watching ? CIRCLE.rate : IDLING
+      director.current?.orbit(rate * pace * pace * step, 0)
       // nothing else asks for the next frame
       invalidate()
     } else round.current = 0
