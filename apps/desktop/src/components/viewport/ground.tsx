@@ -37,7 +37,7 @@ const SQUARE = {
   axis: { none: 0.02, full: 0.15 },
 }
 /** How long the ground takes to go, ms, where it goes by degrees (see `lasting`). */
-const GOING = 500
+export const GOING = 500
 const NOT_PICKED = () => {}
 
 /** One triangle that covers the screen, whichever way the camera looks. */

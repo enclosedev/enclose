@@ -82,12 +82,13 @@ only when it is built.
 
 While the first model a project has is being made there is none of it to show, so a
 box stands on the empty ground in its place, the ghost of a thing: its sides a faint
-tint, seen through, and its edges drawn, in the colour the theme writes in. It goes
-slowly from one shape to another, and a light goes across its sides one way, over and
+tint, seen through, and its edges drawn, in the colour the theme writes in. Every few
+seconds it becomes another shape, and a light goes across its sides one way, over and
 over, and along its edges the other. When the model comes the box closes on where it
 stands, low, and then comes up to the height the model is, with the model there under
 its lid from the ground up, the way a thing is that is being printed: the shape it is,
-and only as much of it as has been laid down. Then the box goes, and the ground with it.
+and only as much of it as has been laid down. Then the box goes. The ground stays for
+as long as the agent is still making the thing, and goes when it is through.
 
 Parts that the agent adds to a model are put in the view a piece at a time. The model
 is built already: it is only how it is shown that is staged, and the app works that out
@@ -107,6 +108,15 @@ and comes to a stand on the side it is on; after the first model a project has, 
 comes on round to the view a model opens with instead. Put a hand to the view
 meanwhile, to turn it or to zoom, and the camera is yours from there: it is left where
 you have it.
+
+The agent that makes a first model makes it in stages, and is at work long after the
+first of them is there to see. Until it is through, the view is of a thing being made:
+between one stage and the next the camera stands back from what there is, so that it
+is smaller in the view, and goes on round it slowly, over the ground. Each stage is
+shown as it comes, and the camera is the showing's again for that, even if you had
+taken it. Only when the agent has had its say does the camera come round to the view a
+model opens with and in to the model, and the ground go. If you have the camera by
+then, it is left where you have it.
 
 A screenshot the agent takes meanwhile is of the whole model, as it is, with neither
 box nor sketch in it: it does not wait for the pieces, and they go on coming.

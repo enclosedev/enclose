@@ -21,7 +21,7 @@ import { rateWhen, useWatched } from "@/lib/watched"
 import { ARRIVAL, lightAt, wayAcross, type Arriving } from "./arriving"
 import { bridge } from "./bridge"
 import { FoundTags, namesOf, Place, type Named } from "./found-tags"
-import { Ground } from "./ground"
+import { GOING, Ground } from "./ground"
 import { lighting, UNDER_FROM, underlit } from "./light"
 import type { LoadedModel, LoadedPart } from "./load"
 import { DRAG_FROM, Marquee } from "./marquee"
@@ -41,7 +41,6 @@ import { passSize } from "./passes"
 import { groundOf, Reference, setIn, type LoadedReference } from "./reference"
 import { FOV, MODEL_TO_WORLD, REACH, Rig, toWorld } from "./rig"
 import { SectionHandle, type HandleControls } from "./section-handle"
-import { OPENING_OVER } from "./shaping"
 import { ShapingBox } from "./shaping-box"
 
 // surfaces sit a hair back in the depth buffer so their own edges win cleanly
@@ -183,6 +182,8 @@ const NOT_TO_COME = {}
 const PASSING = { passing: true }
 /** The first model a project has is not opening, which is nothing to be told of. */
 const NOT_OPENED = () => {}
+/** How long after the ground has had its time to go, ms, it is taken to have gone. */
+const GROUND_LATE = 200
 const NOT_NAMED: Named[] = []
 
 /** Each part's place in a list of them, which is where it first comes in it. */
@@ -2234,6 +2235,7 @@ export function Scene({
   onOpened = NOT_OPENED,
   touring = false,
   onToured,
+  grounded = false,
   reading = false,
   covered = false,
   sweep,
@@ -2303,11 +2305,18 @@ export function Scene({
   onOpened?: () => void
   /**
    * What an agent has just made is being shown, or has just been: the camera goes
-   * round it by itself meanwhile, or comes round home, and says when it is there, or
-   * comes to a stand (see the Rig).
+   * round it by itself meanwhile, or stands back from it while the agent is still at
+   * it, or comes round home, and says when it is there, or comes to a stand (see the
+   * Rig).
    */
-  touring?: "round" | "home" | "rest" | false
+  touring?: "round" | "watch" | "home" | "rest" | false
   onToured?: () => void
+  /**
+   * The agent that made the first model the project has is still at it, or the camera
+   * has yet to come home from the showing of it: the ground it was made on is there
+   * until then, whether or not the ground is asked for.
+   */
+  grounded?: boolean
   /**
    * They are the whole model, which Claude is looking over. The light is plainer to see,
    * the camera goes slowly round the model, and the view is not the hand's to move or
@@ -2394,6 +2403,21 @@ export function Scene({
     () => (reference ? setIn(reference, loaded.box) : shownBox),
     [reference, loaded.box, shownBox]
   )
+  // The ground a first model is made on, which is there with none asked for: under the
+  // empty stage, under the box the model comes up in, and for as long after as the
+  // agent is at it. When that is over it goes by degrees, and is there until it has.
+  const stands = loaded.standIn === true || shaping !== null || grounded
+  const [stood, setStood] = React.useState(stands)
+  const [leaving, setLeaving] = React.useState(false)
+  if (stood !== stands) {
+    setStood(stands)
+    setLeaving(!stands)
+  }
+  React.useEffect(() => {
+    if (!leaving) return
+    const gone = setTimeout(() => setLeaving(false), GOING + GROUND_LATE)
+    return () => clearTimeout(gone)
+  }, [leaving])
   // and the ground that stands on, which the camera keeps above: lower, with the model
   // pulled apart, by as far as the scene goes down under it
   const ground = React.useMemo(
@@ -2644,6 +2668,7 @@ export function Scene({
       <Redraw on={found} />
       <Redraw on={reference} />
       <Redraw on={covered} />
+      <Redraw on={leaving} />
       <group ref={root} rotation={MODEL_TO_WORLD}>
         {/* set in a scene, the ground is the one the scene stands on: the floor a
             table is on, and not the table's top */}
@@ -2662,12 +2687,12 @@ export function Scene({
           </Reference>
         ) : (
           // (with no model yet, the ground is all there is to show: and the first one
-          // comes up on it, before it goes)
-          (view.grid || loaded.standIn || shaping) && (
+          // comes up on it, and is made on it, before it goes)
+          (view.grid || stands || leaving) && (
             <Ground
               colors={colors}
               order={ORDER.ground}
-              lasting={view.grid || loaded.standIn ? null : OPENING_OVER}
+              lasting={view.grid || stands ? null : GOING}
             />
           )
         )}

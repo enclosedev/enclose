@@ -1,6 +1,6 @@
 // While an agent makes the first model a project has, there is none of it to show. So a
-// box stands on the empty ground, the ghost of a thing, and goes slowly from one shape
-// to another: something that is still being decided on. When the model comes, the box closes
+// box stands on the empty ground, the ghost of a thing, and every few seconds is another
+// shape: something that is still being decided on. When the model comes, the box closes
 // on where it stands, low, and then comes up to the height the model is; and the model
 // is there under its lid, from the ground up, the way a thing is that is being printed:
 // the shape it is, and only as much of it as has been laid down. Then the box goes out.
@@ -22,10 +22,11 @@ export const SHAPES: readonly (readonly [number, number, number])[] = [
 ]
 
 /**
- * How long it keeps each shape, ms, and how long it takes to go to the next: unhurried,
- * since it may be at it for minutes.
+ * How long it keeps each shape, ms, and how long it takes to go to the next: it is
+ * another shape every three and a half seconds, and is quick about becoming it, so
+ * that for most of the time it stands as it is. It may be at this for minutes.
  */
-export const TAKING = { kept: 2400, goes: 2800 }
+export const TAKING = { kept: 2600, goes: 900 }
 
 /** From none to all of the way, setting off gently and coming in gently. */
 function eased(share: number): number {

@@ -104,6 +104,8 @@ const CIRCLE = { rate: 0.3, ease: 1.2, making: 0.07 }
  * a second; and how near, in radians, is near enough to settle there from.
  */
 const HOMING = { pull: 1, most: 0.8, near: 0.05 }
+/** How slowly it goes round, in radians a second, before it is taken to have stopped. */
+const AT_A_STAND = 0.002
 /**
  * And round ground with nothing on it yet, which is no more than something moving while
  * there is nothing to look at: a turn in two minutes or so.
@@ -124,6 +126,12 @@ const HOME_MARGIN = 1.18
  * comes in to the model as it does.
  */
 const WATCHING = 0.75
+/**
+ * And how big a model is seen that an agent is still making, between the times there is
+ * more of it to show: smaller again, so that it is plainly brought forward when the
+ * agent is through.
+ */
+const MAKING = 0.7
 
 const { ACTION } = CameraControlsImpl
 /**
@@ -768,6 +776,38 @@ function direct(stage: {
     },
 
     /**
+     * Stand back from all there is to see, on the side the camera is on: far enough
+     * that it is seen `small` times as big as a model opens, or as it would fill the
+     * view from this side, whichever is the smaller. (So that it is all in the view
+     * from here, and is nearer from nowhere than it will be when the camera goes
+     * home.) `over` is how long it takes to settle there.
+     */
+    standBack(ratio: number, small: number, over = SMOOTH.turn) {
+      controls.smoothTime = over
+      atHome = false
+      const { theta, phi } = heading()
+      const here = fitting(stage.box(), theta, phi, ratio, HOME_MARGIN)
+      const toward = toWorld(HOME_DIRECTION)
+      const home = fitting(
+        stage.box(),
+        Math.atan2(toward.x, toward.z),
+        Math.acos(toward.y),
+        ratio,
+        HOME_MARGIN
+      )
+      const { target } = here
+      void controls.moveTo(target.x, target.y, target.z, true)
+      if (mode === "flat" || tie?.kind === "closing")
+        scaleTo(Math.min(here.scale, home.scale) * small)
+      else
+        void controls.dollyTo(
+          (Math.max(here.distance, home.distance) / small) * narrowing,
+          true
+        )
+      stage.redraw()
+    },
+
+    /**
      * Zoom a flat view by a scroll of `delta` pixels, keeping what is under the pointer
      * (given as -1..1 across and up the view) where it is. With no lens this is a change
      * of scale, like zooming a drawing: it is applied at once, each scroll event on top
@@ -1088,12 +1128,15 @@ export function Rig({
    * What an agent has just made is being shown, a piece at a time ("round"): the camera
    * goes round it by itself, from where it stands, so that it is seen from every side.
    * Where it looks meanwhile is whoever shows it's to say (see `bridge.goTo`), and a
-   * model that comes in the middle of it is nothing to go home for. Or it has all been
-   * shown ("home"), and the camera comes on round, the short way, to the view a model
-   * opens with: `onToured` is told when it is there. Or it has all been shown and the
-   * camera is to stay on the side it is ("rest"): it comes to a stand by degrees.
+   * model that comes in the middle of it is nothing to go home for. Or it has been
+   * shown and the agent is still making the thing ("watch"): the camera stands back
+   * from all of it, on the side it is on, and goes on round slowly, as it did before
+   * there was any of it. Or it has all been shown ("home"), and the camera comes on
+   * round, the short way, to the view a model opens with, and in to it: `onToured` is
+   * told when it is there. Or it has all been shown and the camera is to stay on the
+   * side it is ("rest"): it comes to a stand by degrees.
    */
-  touring?: "round" | "home" | "rest" | false
+  touring?: "round" | "watch" | "home" | "rest" | false
   onToured?: () => void
   /**
    * What the model is set in to be seen beside, a reference scene, by a name that tells
@@ -1260,6 +1303,13 @@ export function Rig({
       )
     first.current = false
   }, [homeKey, watching, shown])
+
+  // Standing back to watch an agent that is still at it: from when what it made has
+  // been shown, and again if what there is to see changes size meanwhile.
+  React.useEffect(() => {
+    if (shown === "watch")
+      director.current?.standBack(shape.current, MAKING, SMOOTH.shown)
+  }, [shown, box])
 
   React.useEffect(() => {
     shape.current = aspect
@@ -1490,16 +1540,23 @@ export function Rig({
           ? THREE.MathUtils.clamp(left * HOMING.pull, -HOMING.most, HOMING.most)
           : shown === "rest"
             ? 0
-            : shown === "round" || (watching && !idling)
-              ? CIRCLE.rate
-              : watching
-                ? CIRCLE.making
-                : IDLING
+            : shown === "watch"
+              ? CIRCLE.making
+              : shown === "round" || (watching && !idling)
+                ? CIRCLE.rate
+                : watching
+                  ? CIRCLE.making
+                  : IDLING
       round.current +=
         (rate - round.current) * Math.min(1, (3 * step) / CIRCLE.ease)
-      director.current?.orbit(round.current * step, 0)
-      // nothing else asks for the next frame
-      invalidate()
+      if (shown === "rest" && Math.abs(round.current) < AT_A_STAND) {
+        // come to a stand: and the camera is let be, wherever it is on its way to
+        round.current = 0
+      } else {
+        director.current?.orbit(round.current * step, 0)
+        // nothing else asks for the next frame
+        invalidate()
+      }
     } else round.current = 0
     director.current?.tick(step)
   })

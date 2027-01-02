@@ -1926,14 +1926,38 @@ function Model({ project }: { project: Project }) {
   // view puts a hand to it: from then it is theirs, and is left where they have it.
   // When all of a first model has been shown, the camera comes on round to the view a
   // model opens with, and the showing is over when it is there.
-  const [taken, setTaken] = React.useState<number | null>(null)
-  const theirs = staged !== null && taken === staged.at
+  //
+  // But the agent that makes a first model makes it in stages, and is at it long after
+  // there is a first of it to show. Until it is through, the view is one of a thing
+  // being made: between the times there is more to show, the camera stands back from
+  // what there is and goes on round it slowly, and the ground it is made on is there.
+  // Only when the agent has had its say does the camera come home, and in to the model
+  // as it does, and the ground go. (Each time more comes the camera is the showing's
+  // again, whoever had it.)
+  const atIt = project.conversations.some((c) => c.status !== "idle")
+  const [making, setMaking] = React.useState<string | null>(null)
+  if (makingFirst && making !== project.id) setMaking(project.id)
+  else if (making === project.id && !atIt) setMaking(null)
+  const stillMaking = making === project.id && atIt
+  const [taken, setTaken] = React.useState<{ at: number | null } | null>(null)
+  const cameAt = staged?.at ?? null
+  if (taken && cameAt !== null && taken.at !== cameAt) setTaken(null)
+  const theirs = taken !== null
   const round = !still && !allShown && !theirs
+  const watch =
+    !still &&
+    !round &&
+    stillMaking &&
+    real !== null &&
+    !theirs &&
+    !lookingOver &&
+    !away
   const [homeFrom, setHomeFrom] = React.useState<number | null>(null)
-  const first = round && staged?.first ? staged.at : null
+  const first =
+    round && staged && (staged.first || stillMaking) ? staged.at : null
   if (first !== null && homeFrom !== first) setHomeFrom(first)
   const takeHold = React.useCallback(() => {
-    if (stagedNow.current) setTaken(stagedNow.current.at)
+    setTaken({ at: stagedNow.current?.at ?? null })
     setHomeFrom(null)
   }, [])
   const toured = React.useCallback(() => setHomeFrom(null), [])
@@ -1957,16 +1981,19 @@ function Model({ project }: { project: Project }) {
     ? false
     : round
       ? "round"
-      : homeFrom !== null
-        ? "home"
-        : shownAll
-          ? "rest"
-          : false
+      : watch
+        ? "watch"
+        : homeFrom !== null
+          ? "home"
+          : shownAll
+            ? "rest"
+            : false
   React.useEffect(() => {
     const now = stagedNow.current
-    if (shownAll && now && !(now.first && still))
+    // (standing back to watch, the camera has all of the model, and more)
+    if (shownAll && now && !watch && !(now.first && still))
       bridge.goTo?.(now.box, underList(), !still)
-  }, [shownAll, still])
+  }, [shownAll, still, watch])
   React.useEffect(() => {
     if (!came || !allShown) return
     const gone = setTimeout(cameAndWent, LATE)
@@ -2137,6 +2164,7 @@ function Model({ project }: { project: Project }) {
             onOpened={open}
             touring={touring}
             onToured={toured}
+            grounded={stillMaking || homeFrom !== null}
             reading={lookingOver || makingFirst}
             sweep={sweep}
             hoveredId={hoveredId}
