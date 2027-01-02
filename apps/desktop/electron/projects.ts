@@ -1,4 +1,4 @@
-// The folders the user has added, where each one's model is, and what branch it is on.
+// The folders the user has added, and where each one's model is.
 import { randomBytes } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
@@ -370,30 +370,6 @@ export function findModel(root: string): Found {
     level = next
   }
   return { manifest: null, build }
-}
-
-/** The branch checked out in the repository this folder is part of, if it is in one. */
-export function readBranch(dir: string): string | null {
-  let at = dir
-  for (;;) {
-    const dot = path.join(at, ".git")
-    try {
-      // a worktree or submodule has a .git file pointing at the real directory
-      const gitDir = fs.statSync(dot).isDirectory()
-        ? dot
-        : path.resolve(
-            at,
-            /^gitdir: (.+)$/m.exec(fs.readFileSync(dot, "utf8"))?.[1] ?? ""
-          )
-      const head = fs.readFileSync(path.join(gitDir, "HEAD"), "utf8").trim()
-      return /^ref: refs\/heads\/(.+)$/.exec(head)?.[1] ?? head.slice(0, 7)
-    } catch {
-      // no repository at this level
-    }
-    const up = path.dirname(at)
-    if (up === at) return null
-    at = up
-  }
 }
 
 /**
@@ -1071,7 +1047,6 @@ export class Projects {
           path: p.path,
           name: p.name ?? path.basename(p.path),
           missing: true,
-          branch: null,
           manifest: null,
           bringingIn: null,
           lookOver: null,
@@ -1096,7 +1071,6 @@ export class Projects {
         id: p.id,
         path: p.path,
         name: p.name ?? path.basename(p.path),
-        branch: readBranch(p.path),
         manifest: manifest && path.relative(p.path, manifest),
         bringingIn: this.bringing.get(p.id) ?? null,
         // there is nothing to look over until there is a model

@@ -11,7 +11,6 @@ import {
   folderSize,
   ownSettings,
   Projects,
-  readBranch,
   resolveInside,
 } from "./projects"
 
@@ -133,27 +132,6 @@ describe("findModel", () => {
     } finally {
       read.mockRestore()
     }
-  })
-})
-
-describe("readBranch", () => {
-  it("reads the branch of the repository a folder is in", () => {
-    write(".git/HEAD", "ref: refs/heads/feature/thing\n")
-    write("hardware/enclosure/x.txt", "")
-    expect(readBranch(path.join(root, "hardware/enclosure"))).toBe(
-      "feature/thing"
-    )
-  })
-
-  it("shows the start of the commit when no branch is checked out", () => {
-    write(".git/HEAD", "0123456789abcdef0123456789abcdef01234567\n")
-    expect(readBranch(root)).toBe("0123456")
-  })
-
-  it("follows a worktree's .git file to the real directory", () => {
-    write("main/.git/worktrees/wt/HEAD", "ref: refs/heads/side\n")
-    write("wt/.git", `gitdir: ${path.join(root, "main/.git/worktrees/wt")}\n`)
-    expect(readBranch(path.join(root, "wt"))).toBe("side")
   })
 })
 

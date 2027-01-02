@@ -233,7 +233,6 @@ export type Project = {
    * is otherwise, and shown again from Settings, Account.
    */
   hidden?: true
-  branch: string | null
   /** the model manifest found in the folder, relative to it; null if there is none yet */
   manifest: string | null
   /** set while files opened into it are being made a model of, or could not be */
