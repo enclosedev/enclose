@@ -127,9 +127,9 @@ const HOME_MARGIN = 1.18
  */
 const WATCHING = 0.75
 /**
- * And how big a model is seen that an agent is still making, between the times there is
- * more of it to show: smaller again, so that it is plainly brought forward when the
- * agent is through.
+ * And how big a model is seen that an agent is at work on, between the times there is
+ * something of its to show: smaller again, so that it is plainly brought forward when
+ * the agent is through.
  */
 const MAKING = 0.7
 
@@ -1128,10 +1128,10 @@ export function Rig({
    * What an agent has just made is being shown, a piece at a time ("round"): the camera
    * goes round it by itself, from where it stands, so that it is seen from every side.
    * Where it looks meanwhile is whoever shows it's to say (see `bridge.goTo`), and a
-   * model that comes in the middle of it is nothing to go home for. Or it has been
-   * shown and the agent is still making the thing ("watch"): the camera stands back
-   * from all of it, on the side it is on, and goes on round slowly, as it did before
-   * there was any of it. Or it has all been shown ("home"), and the camera comes on
+   * model that comes in the middle of it is nothing to go home for. Or an agent is at
+   * work on the model and there is nothing of its to show just now ("watch"): the
+   * camera stands back from all of it, on the side it is on, and goes round slowly, as
+   * it does round the ground before there is a model. Or it has all been shown ("home"), and the camera comes on
    * round, the short way, to the view a model opens with, and in to it: `onToured` is
    * told when it is there. Or it has all been shown and the camera is to stay on the
    * side it is ("rest"): it comes to a stand by degrees.
@@ -1304,8 +1304,8 @@ export function Rig({
     first.current = false
   }, [homeKey, watching, shown])
 
-  // Standing back to watch an agent that is still at it: from when what it made has
-  // been shown, and again if what there is to see changes size meanwhile.
+  // Standing back to watch an agent that is at work: from when it begins, or what it
+  // made has been shown, and again if what there is to see changes size meanwhile.
   React.useEffect(() => {
     if (shown === "watch")
       director.current?.standBack(shape.current, MAKING, SMOOTH.shown)

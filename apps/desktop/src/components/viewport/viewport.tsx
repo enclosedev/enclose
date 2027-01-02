@@ -218,6 +218,8 @@ const LATE = 1000
  * thrown from one small thing to the next.
  */
 const SHOWN_WITH = 0.55
+/** What the camera's way home is owed from, where it is from standing back to watch. */
+const WATCHED = -1
 
 /** A first model is being made, and there is no box yet that it fills (see ShapingBox). */
 const TAKING_SHAPE = { model: null }
@@ -1950,35 +1952,26 @@ function Model({ project }: { project: Project }) {
   // When all of a first model has been shown, the camera comes on round to the view a
   // model opens with, and the showing is over when it is there.
   //
-  // But the agent that makes a first model makes it in stages, and is at it long after
-  // there is a first of it to show. Until it is through, the view is one of a thing
-  // being made: between the times there is more to show, the camera stands back from
-  // what there is and goes on round it slowly, and the ground it is made on is there.
-  // Only when the agent has had its say does the camera come home, and in to the model
-  // as it does, and the ground go. (Each time more comes the camera is the showing's
-  // again, whoever had it.)
-  const atIt = project.conversations.some((c) => c.status !== "idle")
-  const [making, setMaking] = React.useState<string | null>(null)
-  if (makingFirst && making !== project.id) setMaking(project.id)
-  else if (making === project.id && !atIt) setMaking(null)
-  const stillMaking = making === project.id && atIt
+  // But for as long as an agent is at work in the project, the view is the agent's and
+  // is of a thing being worked on, which is how it is seen to be at work: the ground
+  // is there, and between the times there is something to show the camera stands back
+  // from the model and goes round it slowly, as it does round the ground where the
+  // first model is being made. It is not the hand's to move until the agent has had
+  // its say. Then the camera comes home, and in to the model as it does, and the ground
+  // goes.
+  const atIt =
+    real !== null && project.conversations.some((c) => c.status !== "idle")
   const [taken, setTaken] = React.useState<{ at: number | null } | null>(null)
   const cameAt = staged?.at ?? null
   if (taken && cameAt !== null && taken.at !== cameAt) setTaken(null)
-  const theirs = taken !== null
+  const theirs = taken !== null && !atIt
   const round = !still && !allShown && !theirs
-  const watch =
-    !still &&
-    !round &&
-    stillMaking &&
-    real !== null &&
-    !theirs &&
-    !lookingOver &&
-    !away
+  const watch = !still && !round && atIt && !lookingOver && !away
   const [homeFrom, setHomeFrom] = React.useState<number | null>(null)
-  const first =
-    round && staged && (staged.first || stillMaking) ? staged.at : null
+  const first = round && staged && (staged.first || atIt) ? staged.at : null
   if (first !== null && homeFrom !== first) setHomeFrom(first)
+  // (and it is owed the way home from standing back, whether or not anything came)
+  else if (watch && homeFrom === null) setHomeFrom(WATCHED)
   const takeHold = React.useCallback(() => {
     setTaken({ at: stagedNow.current?.at ?? null })
     setHomeFrom(null)
@@ -2156,8 +2149,8 @@ function Model({ project }: { project: Project }) {
         // board, and none of it there to be pressed)
         <div
           className={cn("absolute inset-0", away && "invisible")}
-          onPointerDownCapture={touring ? takeHold : undefined}
-          onWheelCapture={touring ? takeHold : undefined}
+          onPointerDownCapture={touring && !atIt ? takeHold : undefined}
+          onWheelCapture={touring && !atIt ? takeHold : undefined}
         >
           <Scene
             loaded={loaded}
@@ -2187,7 +2180,8 @@ function Model({ project }: { project: Project }) {
             onOpened={open}
             touring={touring}
             onToured={toured}
-            grounded={stillMaking || homeFrom !== null}
+            grounded={atIt || homeFrom !== null}
+            locked={atIt}
             reading={lookingOver || makingFirst}
             sweep={sweep}
             hoveredId={hoveredId}

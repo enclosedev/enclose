@@ -104,7 +104,7 @@ over, and along its edges the other. When the model comes the box closes on wher
 stands, low, and then comes up to the height the model is, with the model there under
 its lid from the ground up, the way a thing is that is being printed: the shape it is,
 and only as much of it as has been laid down. Then the box goes. The ground stays for
-as long as the agent is still making the thing, and goes when it is through.
+as long as the agent is at work, and goes when it is through.
 
 Parts that the agent adds to a model are put in the view a piece at a time. The model
 is built already: it is only how it is shown that is staged, and the app works that out
@@ -121,18 +121,20 @@ every side, and to each piece as its turn comes, with some of what is round it i
 When the last has come it takes in all that came, as
 [Space](selecting.md#on-its-own-close-to-out-of-sight) takes it to what is picked out,
 and comes to a stand on the side it is on; after the first model a project has, it
-comes on round to the view a model opens with instead. Put a hand to the view
-meanwhile, to turn it or to zoom, and the camera is yours from there: it is left where
-you have it.
+comes on round to the view a model opens with instead. Once the agent is through, put
+a hand to the view, to turn it or to zoom, and the camera is yours from there: it is
+left where you have it.
 
-The agent that makes a first model makes it in stages, and is at work long after the
-first of them is there to see. Until it is through, the view is of a thing being made:
-between one stage and the next the camera stands back from what there is, so that it
-is smaller in the view, and goes on round it slowly, over the ground. Each stage is
-shown as it comes, and the camera is the showing's again for that, even if you had
-taken it. Only when the agent has had its say does the camera come round to the view a
-model opens with and in to the model, and the ground go. If you have the camera by
-then, it is left where you have it.
+While an agent is at work in a project the view is the agent's, and that is how you
+see that it is at work. The ground is under the model, whether or not
+[Grid](section-explode-grid.md#grid) is on. The camera stands back from the model, so
+that it is smaller in the view, and goes round it slowly; when there is something to
+show, a stage of a first model or parts it has changed, the camera goes to that, and
+then stands back again. The view is not yours to turn, zoom or pick from meanwhile:
+the buttons and the keys still work, and so does the conversation. Only when the agent
+has had its say does the camera come round to the view a model opens with and in to
+the model, and the ground go. It is the same for the first model a project has, which
+the agent makes in stages, and for a change to a model that is there.
 
 A screenshot the agent takes meanwhile is of the whole model, as it is, with neither
 box nor sketch in it: it does not wait for the pieces, and they go on coming.

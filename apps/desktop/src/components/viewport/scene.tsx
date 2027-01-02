@@ -2236,6 +2236,7 @@ export function Scene({
   touring = false,
   onToured,
   grounded = false,
+  locked = false,
   reading = false,
   covered = false,
   sweep,
@@ -2312,11 +2313,13 @@ export function Scene({
   touring?: "round" | "watch" | "home" | "rest" | false
   onToured?: () => void
   /**
-   * The agent that made the first model the project has is still at it, or the camera
-   * has yet to come home from the showing of it: the ground it was made on is there
-   * until then, whether or not the ground is asked for.
+   * An agent is at work in the project, or the camera has yet to come home from the
+   * showing of what one made: the ground is there until then, whether or not the
+   * ground is asked for.
    */
   grounded?: boolean
+  /** an agent is at work in the project: the view is not the hand's to move or pick from */
+  locked?: boolean
   /**
    * They are the whole model, which Claude is looking over. The light is plainer to see,
    * the camera goes slowly round the model, and the view is not the hand's to move or
@@ -2403,9 +2406,9 @@ export function Scene({
     () => (reference ? setIn(reference, loaded.box) : shownBox),
     [reference, loaded.box, shownBox]
   )
-  // The ground a first model is made on, which is there with none asked for: under the
-  // empty stage, under the box the model comes up in, and for as long after as the
-  // agent is at it. When that is over it goes by degrees, and is there until it has.
+  // The ground that is there with none asked for: under the empty stage, under the box
+  // a first model comes up in, and under any model for as long as an agent is at work
+  // on it. When that is over it goes by degrees, and is there until it has.
   const stands = loaded.standIn === true || shaping !== null || grounded
   const [stood, setStood] = React.useState(stands)
   const [leaving, setLeaving] = React.useState(false)
@@ -2579,7 +2582,7 @@ export function Scene({
     <Canvas
       className={hoveredId && !sweeping ? "cursor-pointer" : undefined}
       // (the view says of itself that the pointer is its own: that has to be unsaid)
-      style={reading ? { pointerEvents: "none" } : undefined}
+      style={reading || locked ? { pointerEvents: "none" } : undefined}
       frameloop={covered ? "never" : "demand"}
       // Keep to the view's size as it changes, not once it has stopped changing. Left
       // alone, the canvas waits for a pause whenever it is not the window that is
