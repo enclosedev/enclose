@@ -59,11 +59,27 @@ its model: the app draws it off screen, the way it looks when the project is ope
 tells the agent so. It has two more for a project's own tools, the ones it makes for you
 to work the model with: how they stand, with the error of one that did not load, and a hand on
 one of their controls, so that it can try what it made and look at the model before it
-says it is done. It has one that an [assembly guide](#assembly-guides) is written with:
+says it is done. It has one that shows you
+[which parts it is changing](#the-parts-it-is-changing). It has one that an [assembly guide](#assembly-guides) is written with:
 the agent gives the guide, and the app checks it against the model and files it. And it
 has one that begins [a new version](#asking-for-a-new-version) of the project, and one
 that starts [a new project](#asking-for-a-new-project), when you ask for one or say yes
 to one it offers.
+
+## The parts it is changing
+
+Ask for a change to some of the model, and the agent shows you which parts it took you
+to mean before it changes anything. Those parts keep their colours, with the light on
+them that the parts an agent is at work on have, and the rest of the model is drawn as
+a sketch of itself: its lines alone, and seen through. So you see at once whether it is
+at the right thing, and can stop it if it is not.
+
+It does this whether you named the parts, with an @ word or a comment on one, or only
+spoke of them: "the hinge", "the hole on the left". Then it finds them first, from the
+list of parts or by looking. A part it adds, or changes without having said so, is in
+colour too. When its turn is over the whole model is as it was. The agent does not do
+this for a change to the whole model, or for a question that changes nothing, and a
+screenshot it takes meanwhile is still of the whole model as it is.
 
 ## What the agent has just made
 

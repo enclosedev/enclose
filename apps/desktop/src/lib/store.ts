@@ -87,6 +87,7 @@ import {
   type Vec3,
 } from "@shared/api"
 import type { Turn } from "@/lib/orient"
+import type { WorkingOn } from "@/lib/working-on"
 
 /**
  * solid: as built. glass: all of it is seen through. wireframe: lines only, as far as
@@ -774,6 +775,12 @@ type State = {
    * right. The conversation is not the view's, and stays as it is.
    */
   cleared: Cleared
+  /**
+   * The parts an agent has said it is at work on, for each project it has said so in
+   * (see working-on.ts). What was said in a turn that is over is still here, and is
+   * gone by no longer.
+   */
+  workingOn: Record<string, WorkingOn>
   /** where the app is with a newer version of itself, as the app last said */
   update: Update
   /** the Enclose account signed in to, as the app last said */
@@ -1104,6 +1111,8 @@ type State = {
    * as an agent begins work in the open one, and back from the button under its card.
    */
   setCleared(cleared: Cleared): void
+  /** An agent has said which parts of a project it is at work on: or (null) none. */
+  setWorkingOn(projectId: string, working: WorkingOn | null): void
   /**
    * What Esc does: stop looking for parts by name, if they are being looked for; put the
    * parts list away, if it is up, or the list of reference scenes, the project's tools
@@ -1503,6 +1512,7 @@ export const useStore = create<State>()((set, get) => ({
   settingsOpen: false,
   settingsSection: null,
   cleared: null,
+  workingOn: {},
   update: { state: "none" },
   // (not said to be new before the app has said so: the label would come and go)
   account: { state: "out", trouble: null, server: null, fresh: false },
@@ -2372,6 +2382,17 @@ export const useStore = create<State>()((set, get) => ({
 
   setCleared(cleared) {
     set({ cleared })
+  },
+
+  setWorkingOn(projectId, working) {
+    set((state) => {
+      if (working)
+        return { workingOn: { ...state.workingOn, [projectId]: working } }
+      if (!(projectId in state.workingOn)) return {}
+      const workingOn = { ...state.workingOn }
+      delete workingOn[projectId]
+      return { workingOn }
+    })
   },
 
   clearView() {

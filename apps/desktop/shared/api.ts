@@ -1016,6 +1016,8 @@ export type ToolUse = {
 export type ViewportAsked =
   | { kind: "screenshot" | "selection" | "parts" | "tools" }
   | { kind: "tool"; use: ToolUse }
+  /** the parts an agent says it is at work on, by id: none, to say it is at none */
+  | { kind: "working"; parts: string[] }
 
 export type ViewportRequest = { id: number; projectId: string } & ViewportAsked
 

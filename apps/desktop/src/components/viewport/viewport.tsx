@@ -73,6 +73,7 @@ import {
   type Selection,
   type View,
 } from "@/lib/store"
+import { alsoWorkingOn, stillWorkingOn } from "@/lib/working-on"
 import { objectsOf, pieceWith, wholeOf } from "./apart"
 import type { Arriving } from "./arriving"
 import {
@@ -888,7 +889,15 @@ function Model({ project }: { project: Project }) {
     () => solidColours(given, materials),
     [given, materials]
   )
-  const changing = useChanging(project)
+  // The parts the agent is at work on: the ones it has said it is at, where it has
+  // said (see lib/working-on.ts), and otherwise the ones its message names. Where it
+  // has said, the rest of the model is set apart from them, drawn by its lines alone
+  // until the agent's turn is over.
+  const asked = useChanging(project)
+  const said = useStore((s) => s.workingOn[project.id])
+  const setWorkingOn = useStore((s) => s.setWorkingOn)
+  const apart = stillWorkingOn(said, project.conversations) ? said : null
+  const changing = apart ? apart.ids : asked
   const lookOver = useStore((s) => s.lookOver)
   // (the pictures are of the parts, whatever groups they are in)
   useThumbnails(base, partsOpen, colours)
@@ -1908,6 +1917,20 @@ function Model({ project }: { project: Project }) {
     [staged, step, opening]
   )
   const pointedAt = stage?.kind === "changed" ? stage.parts : null
+  // And with them, as sketches of themselves, the rest of a model whose agent has said
+  // which parts it is at. A part it has changed since is one it is at, said or not.
+  const sketched = React.useMemo(
+    () => (apart && !lookingOver ? [...yet, ...apart.rest] : yet),
+    [yet, apart, lookingOver]
+  )
+  React.useEffect(() => {
+    if (!came || !apart) return
+    const more = alsoWorkingOn(
+      apart,
+      came.stages.flatMap((lot) => (lot.kind === "changed" ? lot.parts : []))
+    )
+    if (more !== apart) setWorkingOn(project.id, more)
+  }, [came, apart, project.id, setWorkingOn])
   // The box a first model is made in: there while it is being made, and once it has
   // come, until it is up and the first of its pieces has been shown.
   const opens =
@@ -2159,7 +2182,7 @@ function Model({ project }: { project: Project }) {
                   : (pointedAt ?? changing)
             }
             arriving={arriving}
-            yet={yet}
+            yet={sketched}
             shaping={shaping}
             onOpened={open}
             touring={touring}

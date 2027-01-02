@@ -77,6 +77,7 @@ describe("answerTo", () => {
       "parts",
       "tools",
       "tool",
+      "working_on",
     ])
     expect(
       await answerTo("viewport", trying, {

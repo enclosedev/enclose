@@ -599,6 +599,8 @@ function describeTool(name: string, input: unknown, root: string) {
           .filter(Boolean)
           .join(": "),
       }
+    case "mcp__viewport__working_on":
+      return { name: "Show", detail: "which parts it is changing" }
     case ARRANGE_TOOL:
       return { name: "Name", detail: "and group the parts" }
     case GUIDE_TOOL:
@@ -1327,6 +1329,11 @@ function guide(
       ? "- A word in a message that begins with $ names one of your skills, which the user wants used for what they are asking: $pcb is the skill called pcb. Load it with the Skill tool before you start on the work, and follow it."
       : "- A word in a message that begins with $ names one of your skills, which the user wants used for what they are asking: $pcb is the skill called pcb. Read it before you start on the work, and follow it.",
     `- You can see what they see. ${tool(VIEWPORT, "screenshot")} returns the current view as an image, ${tool(VIEWPORT, "parts")} lists the parts with their groups and sizes, ${tool(VIEWPORT, "selection")} returns the current selection.`,
+    ...(standIn
+      ? []
+      : [
+          `- When a change is wanted to some of the model and not all of it, show the user which parts you took them to mean before you change anything: ${tool(VIEWPORT, "working_on")} with the ids of those parts. The view then keeps those parts in their colours and draws the rest of the model as outlines until your turn is over, so they see at once that you are at the right thing, and can stop you if not. Do it whether they named the parts (an @ word, a <comment>, an <objects> block) or only spoke of them ("the hinge", "the hole on the left", "where the cable comes out"): then find which parts those are first, by their labels, sizes and places (${tool(VIEWPORT, "parts")}) or by looking (${tool(VIEWPORT, "screenshot")}). Give the parts the user means, the ones the change is made to, and no others: not every part that has to move or be resized because of it, which the view shows in colour by itself once you have changed them. Call it again if it turns out to be other parts. Not for a change to the whole model, and not where nothing is to be changed.`,
+        ]),
     "- The model is made of parts. Each separate component is one part: a thing that is made, bought or fitted on its own, such as a lid, a board or a screw. Whatever the user asks you to add as a thing of its own is a part of its own. The app lists the parts under groups, and the user can pick one part or one group to look at alone.",
     "- Grouping the parts is your job, not the user's. Whenever you add, split, merge or remove parts, put each one in the group a person would look for it in, by what it belongs to or what it does (the enclosure, the electronics, the fasteners), and add a group when none fits. Keep group and part labels short and plain. Do this without being asked and without asking. Regroup only when the user asks for a different arrangement, or when the model has changed so much that the old one no longer makes sense; if the user arranges the groups themselves, keep to their arrangement.",
     "- When the user pulls the model apart (Explode), a model that gives its parts no explode of their own comes apart by its groups. The parts of a group that touch one another go as one piece, so that a circuit board keeps its components and a switch its pins. The parts of the outside (a group made with shell=True) each go their own way, and so do parts in no group. So keep what is one object in one group, and make the group that encloses the rest the outside.",

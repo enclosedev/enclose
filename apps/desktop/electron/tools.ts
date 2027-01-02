@@ -67,7 +67,8 @@ export const FIRMWARE = "firmware"
 /**
  * The tools an agent sees what the user sees with. `ask` puts a question to the window.
  * With `trying`, it has the two as well that a project's own tools are tried with: the
- * ones made for the user to work the model with (see shared/tool-format.ts).
+ * ones made for the user to work the model with (see shared/tool-format.ts). And the
+ * one it shows the user which parts of the model it is at work on with.
  */
 export function viewportTools(
   ask: (asked: ViewportAsked) => Promise<unknown>,
@@ -75,8 +76,28 @@ export function viewportTools(
 ): AppTool[] {
   return [
     ...seeing((kind) => ask({ kind })),
-    ...(trying ? tryingTools(ask) : []),
+    ...(trying ? [...tryingTools(ask), workingOn(ask)] : []),
   ]
+}
+
+/**
+ * What an agent shows the user which parts it took them to mean with: in the view those
+ * parts keep their colours and the rest of the model is drawn by its lines alone, for
+ * as long as its turn lasts.
+ */
+function workingOn(ask: (asked: ViewportAsked) => Promise<unknown>): AppTool {
+  return appTool(
+    "working_on",
+    "Show the user which parts of the model you are at work on. In the view those parts keep their colours and every other part is drawn as an outline of itself, seen through, until your turn ends: so the user sees at once which parts you took them to mean. Call it as soon as you know which parts a change is to, before you make the change, and again with the right parts if it turns out to be others. Parts you add or change after calling it are shown in colour too. It changes nothing in the model or its files, and a screenshot is still of the whole model as it is. An empty list puts the whole model back in colour.",
+    {
+      parts: z
+        .array(z.string())
+        .describe(
+          "The ids of the parts, as the parts tool gives them: the ones the user means, and no others. Not the parts that only move or are resized because of the change."
+        ),
+    },
+    async ({ parts }) => ask({ kind: "working", parts }).then(told, failed)
+  )
 }
 
 /** What a project's own tools are tried with: how they stand, and a hand on a control. */

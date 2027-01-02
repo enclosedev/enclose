@@ -24,6 +24,7 @@ import { isPicture } from "@/lib/pictures"
 import { MAC } from "@/lib/platform"
 import { useActiveProject, useStore } from "@/lib/store"
 import { useThemes } from "@/lib/themes"
+import { workingOnSaid } from "@/lib/working-on"
 
 /** Answer Claude's questions about what is on screen. */
 function useViewportRequests() {
@@ -34,6 +35,30 @@ function useViewportRequests() {
         const fail = (error: string) =>
           window.cad.viewport.respond({ id, ok: false, error })
         const { activeId, selection } = useStore.getState()
+        // The parts an agent says it is at work on: the view sets them apart from
+        // the rest, where the project is the one on screen and from when it is.
+        if (request.kind === "working") {
+          const parts =
+            request.projectId !== activeId
+              ? askedElsewhere(request.projectId, "parts")
+              : bridge.parts
+                ? Promise.resolve(bridge.parts())
+                : Promise.reject(new Error("No model is on screen."))
+          return void parts.then(
+            (all) => {
+              const said = workingOnSaid(
+                all as { id: string; label: string }[],
+                request.parts,
+                Date.now()
+              )
+              if (!said.ok) return fail(said.error)
+              useStore.getState().setWorkingOn(request.projectId, said.working)
+              window.cad.viewport.respond({ id, ok: true, data: said.answer })
+            },
+            (error: unknown) =>
+              fail(error instanceof Error ? error.message : String(error))
+          )
+        }
         // A project that is not on screen is drawn, and its parts read, off screen. It
         // has nothing picked out in it, and its tools run only in the view.
         if (request.projectId !== activeId) {
