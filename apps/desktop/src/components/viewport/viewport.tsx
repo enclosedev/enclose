@@ -1501,8 +1501,8 @@ function Model({ project }: { project: Project }) {
   // Z, which the shading menu passes on). Esc stops looking for parts by name, puts the
   // parts list away, and then gets out of the section, the explode, what was shown on
   // its own or what was put out of sight, whichever was gone into last. Shift+G rules
-  // the ground and draws the world's axes, as it brings up the grid in Figma, and again
-  // takes them away. (Cmd+F, which looks for parts by name, is listened for where the
+  // the ground into squares, as it brings up the grid in Figma, and again takes them
+  // away. (Cmd+F, which looks for parts by name, is listened for where the
   // name is typed: see Search.)
   //
   // Cmd+G makes a group of the parts picked out, and Shift+Cmd+G takes them out of

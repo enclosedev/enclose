@@ -2687,14 +2687,12 @@ export function Scene({
           </Reference>
         ) : (
           // (with no model yet, the ground is all there is to show: and the first one
-          // comes up on it, and is made on it, before it goes. That ground is its
-          // squares alone: the axes are for a model that is there to be measured by.)
+          // comes up on it, and is made on it, before it goes)
           (view.grid || stands || leaving) && (
             <Ground
               colors={colors}
               order={ORDER.ground}
               lasting={view.grid || stands ? null : GOING}
-              bare={stands || leaving}
             />
           )
         )}

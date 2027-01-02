@@ -125,7 +125,7 @@ export type View = {
    * not drawn, whatever else the view is cut down to, until they are brought back.
    */
   hidden: string[]
-  /** whether the ground is ruled into squares, and the world's axes drawn across it */
+  /** whether the ground is ruled into squares */
   grid: boolean
   /**
    * Whether it is the model's blueprint that is looked at, and not the model: the sheets

@@ -77,9 +77,8 @@ apart to where it says, whatever is on show.)
 
 ## Grid
 
-**Grid** (Shift+G, as in Figma) rules the ground into squares and draws the world's
-three axes through its origin, in the colours they have in the corner of the view. Both
-go on as far as can be seen, however far out the view is taken. The squares are a power
+**Grid** (Shift+G, as in Figma) rules the ground into squares. They go on as far as can
+be seen, however far out the view is taken. The squares are a power
 of ten millimetres across, whichever suits how near the view is, with every tenth line
 heavier: zoom out and they give way to squares ten times the size. It stays on, or off,
 from one model to the next.
