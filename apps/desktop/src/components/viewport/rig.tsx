@@ -104,6 +104,11 @@ const CIRCLE = { rate: 0.3, ease: 1.2, making: 0.07 }
  * a second; and how near, in radians, is near enough to settle there from.
  */
 const HOMING = { pull: 1, most: 0.8, near: 0.05 }
+/**
+ * Its going to the side a model opens from, to watch an agent at work from there: how
+ * near that, in radians, is there; and how long it is given to get there, ms.
+ */
+const SETTLED = { near: 0.01, late: 4000 }
 /** How slowly it goes round, in radians a second, before it is taken to have stopped. */
 const AT_A_STAND = 0.002
 /**
@@ -852,6 +857,11 @@ function direct(stage: {
       )
     },
 
+    /** How far the camera is, in radians, from facing the way it does where a model opens. */
+    offHome() {
+      return facing().angleTo(toWorld(HOME_DIRECTION))
+    },
+
     /**
      * Orbit by these angles, the way a drag to the right and down turns the view: about
      * what the camera looks at, or about some other point.
@@ -1304,11 +1314,27 @@ export function Rig({
     first.current = false
   }, [homeKey, watching, shown])
 
-  // Standing back to watch an agent that is at work: from when it begins, or what it
-  // made has been shown, and again if what there is to see changes size meanwhile.
+  // Standing back to watch an agent that is at work. When it begins, the camera goes to
+  // the side a model opens from, from wherever the hand left it, and only then sets off
+  // round (see `settling`): so the model is watched from the height and the side it is
+  // best seen from. When what the agent made has been shown, the camera is going round
+  // already, and stands back on the side it is on; and so it does if what there is to
+  // see changes size meanwhile.
+  const settling = React.useRef<number | null>(null)
+  const shownBefore = React.useRef<typeof shown>(false)
   React.useEffect(() => {
-    if (shown === "watch")
+    const was = shownBefore.current
+    shownBefore.current = shown
+    if (shown !== "watch") {
+      settling.current = null
+      return
+    }
+    if (was === "watch" || was === "round") {
       director.current?.standBack(shape.current, MAKING, SMOOTH.shown)
+      return
+    }
+    settling.current = performance.now()
+    director.current?.home(true, shape.current, MAKING, SMOOTH.shown)
   }, [shown, box])
 
   React.useEffect(() => {
@@ -1534,6 +1560,14 @@ export function Rig({
       round.current = 0
       director.current?.home(true, shape.current, 1, SMOOTH.shown)
       toured.current?.()
+    } else if (shown === "watch" && settling.current !== null) {
+      // on its way to the side a model opens from: it sets off round once it is there,
+      // or as good as, and from a stand
+      round.current = 0
+      const there = (director.current?.offHome() ?? 0) < SETTLED.near
+      if (there || performance.now() - settling.current > SETTLED.late)
+        settling.current = null
+      invalidate()
     } else if (turning) {
       const rate =
         shown === "home"

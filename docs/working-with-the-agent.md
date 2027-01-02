@@ -127,8 +127,9 @@ left where you have it.
 
 While an agent is at work in a project the view is the agent's, and that is how you
 see that it is at work. The ground is under the model, whether or not
-[Grid](section-explode-grid.md#grid) is on. The camera stands back from the model, so
-that it is smaller in the view, and goes round it slowly; when there is something to
+[Grid](section-explode-grid.md#grid) is on. The camera goes to the side a model opens
+from, wherever you had it, and stands back from the model, so that it is smaller in the
+view; then it goes round it slowly. When there is something to
 show, a stage of a first model or parts it has changed, the camera goes to that, and
 then stands back again. The view is not yours to turn, zoom or pick from meanwhile:
 the buttons and the keys still work, and so does the conversation. Only when the agent
