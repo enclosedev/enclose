@@ -80,18 +80,39 @@ say yes, no draft is built with it. A project whose `enclose.py` is an older cop
 the agent copy in the app's before it changes the model; until then the model shows
 only when it is built.
 
-Parts that the agent adds to a model are shown coming. When the model it built is on
-screen they are all light for a moment, where they stand; a light goes across them,
-once, and leaves them as they are; and then the camera goes to them, as
-[Space](selecting.md#on-its-own-close-to-out-of-sight) takes it to what is picked out.
-What of them is behind another part shows more faintly. The first model a project has
-comes like this all at once, and is framed whole as any model is when it opens.
+While the agent is at work it has a pointer of its own over the model, in the theme's
+Working colour, with a few words beside it that say what it is doing: "Thinking",
+"Editing model.py", "Building the model". A command is never read out there; the
+conversation has it in full.
 
-It is only what is new that comes so: not a part that was changed, and not parts that
-come back when [a change is taken back](#taking-a-change-back) or another conversation
-is turned to. If the window was out of sight, it waits until the window is back. Under a
-blueprint, and for a part that is not on show, nothing happens; and if your system is
-set for less motion, the camera goes and nothing else.
+Parts that the agent adds to a model are put in the view a piece at a time. The model
+is built already: it is only how it is shown that is staged, and the app works that out
+from the model, so the agent does nothing for it. Each piece is out of sight until its
+turn. Then it is all light for a moment, where it stands, and a light goes across it,
+once, and leaves it as it is, with the agent's pointer going across it as the light does
+and saying what it is ("Adding Left foot"; "Making Lid", for the first model a project
+has). What is inside comes before the shell that closes it in, in the order the model
+has its groups. A piece has a second and a half, and all of them fifteen seconds
+between them: in a model of many pieces a few come together. Parts the agent changed
+are pointed at after those, and said of: "Reshaping", "Moving" or "Recoloring". The
+camera goes once to what came, as
+[Space](selecting.md#on-its-own-close-to-out-of-sight) takes it to what is picked out;
+the first model a project has is framed whole instead, as any model is when it opens.
+
+A screenshot the agent takes meanwhile is of the whole model, as it is: it does not
+wait for the pieces, and they go on coming.
+
+At the foot of the view, while the agent is at work, a pill says **Following agent**.
+Its × leaves off following: the camera is yours alone, and the pointer still goes to
+what is made. **Follow agent** follows again. When a followed agent begins work in the
+open project, the cards of the other projects are put away, as the first press of
+[Cmd+.](shortcuts.md#with-the-view-cleared) puts them. They stay away when it is
+through: **Show all projects**, under the card that is left, brings them back.
+
+Parts do not come so when [a change is taken back](#taking-a-change-back) or another
+conversation is turned to. If the window was out of sight, it waits until the window is
+back. Under a blueprint, and for a part that is not on show, nothing happens; and if
+your system is set for less motion, the parts are there at once and the camera goes.
 
 ## Assembly guides
 

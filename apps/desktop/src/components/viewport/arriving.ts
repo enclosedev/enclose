@@ -11,7 +11,13 @@ import * as THREE from "three"
  * The parts that have just come, the box they fill, in the model's frame, and when they
  * came: ms, as `performance.now()` has it.
  */
-export type Arriving = { parts: string[]; box: THREE.Box3; at: number }
+export type Arriving = {
+  parts: string[]
+  box: THREE.Box3
+  at: number
+  /** how long their coming is shown for, ms, where it is not as long as it is by itself */
+  lasts?: number
+}
 
 /**
  * How long their coming is shown for, ms; and how far into that the light has been

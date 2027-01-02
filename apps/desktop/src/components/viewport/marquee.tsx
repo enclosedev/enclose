@@ -68,7 +68,8 @@ export function Marquee({
     /** The parts on show, each as the meshes it is drawn with. */
     const shown = () => {
       const parts = new Map<string, Shape[]>()
-      root.current?.traverse((object) => {
+      // (those that are drawn: not a part still to be shown coming)
+      root.current?.traverseVisible((object) => {
         const id = object.userData.partId as string | undefined
         if (!id || !(object as THREE.Mesh).isMesh) return
         const shapes = parts.get(id)

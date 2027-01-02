@@ -174,6 +174,9 @@ function Studio() {
   return null
 }
 const NOT_HINTED: string[] = []
+/** What a part that is still to be shown coming is marked with, and one that is not. */
+const TO_COME = { toCome: true }
+const NOT_TO_COME = {}
 const NOT_NAMED: Named[] = []
 
 /** Each part's place in a list of them, which is where it first comes in it. */
@@ -620,6 +623,7 @@ const PartModel = React.memo(function PartModel({
   changing,
   arriving,
   shades,
+  yet = false,
   plain,
   explode,
   plane,
@@ -653,6 +657,12 @@ const PartModel = React.memo(function PartModel({
   arriving: number | null
   /** it is not one of those, while there are some: in front of them, it shades them */
   shades: boolean
+  /**
+   * It is still to be shown coming, after others (see following.ts): it is not drawn
+   * until its turn, but for the picture an agent asks of the view, which is of the model
+   * as it is (see Camera).
+   */
+  yet?: boolean
   /** picked out, but to be seen in its own colour: one is being chosen for it */
   plain: boolean
   /** how far along its way out the part is: 0 assembled, 1 the model's own distance */
@@ -892,7 +902,7 @@ const PartModel = React.memo(function PartModel({
   const lineOrder =
     told.length > 0 ? ORDER.hinted : glass ? ORDER.glassEdges : ORDER.edges
   return (
-    <group ref={group}>
+    <group ref={group} visible={!yet} userData={yet ? TO_COME : NOT_TO_COME}>
       {loaded.skins.map((skin, index) => (
         <React.Fragment key={index}>
           <mesh
@@ -1405,15 +1415,13 @@ function Arrival({
   order: number
 }) {
   const invalidate = useThree((state) => state.invalidate)
+  const lasts = arriving.lasts ?? ARRIVAL.lasts
   // The frame a model is first drawn in can be long in coming, with all of it to draw
   // anew: the light sets off when they are first drawn, and no sooner.
   const began = React.useRef<number | null>(null)
   // the view is drawn only when something changes: and this does, for as long as it lasts
   useFrame(() => {
-    if (
-      began.current === null ||
-      performance.now() - began.current < ARRIVAL.lasts
-    )
+    if (began.current === null || performance.now() - began.current < lasts)
       invalidate()
   })
 
@@ -1542,7 +1550,7 @@ function Arrival({
       material.uniforms.reach.value.set(half / size.x, half / size.y)
       began.current ??= performance.now()
       const since = performance.now() - began.current
-      const { front, left } = lightAt(since / ARRIVAL.lasts)
+      const { front, left } = lightAt(since / lasts)
       material.uniforms.now.value.set(
         front,
         left,
@@ -1552,7 +1560,7 @@ function Arrival({
       wayAcross(corners, camera, size, lean, material.uniforms.going.value)
       drawOn(picture, ARRIVING, renderer, scene, camera)
     }
-  }, [picture, material, corners])
+  }, [picture, material, corners, lasts])
 
   return (
     <mesh
@@ -1844,7 +1852,8 @@ function Picker({
       )
       raycaster.setFromCamera(pointer, camera)
       const meshes: THREE.Object3D[] = []
-      root.current.traverse((object) => {
+      // (what is not drawn is not there to be clicked: a part still to be shown coming)
+      root.current.traverseVisible((object) => {
         if ((object as THREE.Mesh).isMesh && object.userData.partId)
           meshes.push(object)
       })
@@ -2050,16 +2059,22 @@ function Camera({ covered }: { covered: boolean }) {
           advance(get().clock.elapsedTime + 0.05, false, get())
       // The picture is of the model, as it is: not of what only goes across it while
       // Claude is at work, which is who the picture is for.
+      // Nor of what the app is still showing of it a piece at a time: the parts whose
+      // turn has not come are in the picture, and are out of sight again after it.
       const passing: THREE.Object3D[] = []
+      const toCome: THREE.Object3D[] = []
       scene.traverse((object) => {
         if (object.userData.passing && object.visible) passing.push(object)
+        if (object.userData.toCome && !object.visible) toCome.push(object)
       })
       for (const object of passing) object.visible = false
+      for (const object of toCome) object.visible = true
       const lit = LIGHT.on.value
       LIGHT.on.value = 0
       gl.render(scene, camera)
       LIGHT.on.value = lit
       for (const object of passing) object.visible = true
+      for (const object of toCome) object.visible = false
       invalidate()
       const source = gl.domElement
       // as large as an image needs to be for Claude to read it, and no larger
@@ -2084,6 +2099,23 @@ function Camera({ covered }: { covered: boolean }) {
       bridge.screenshot = null
     }
   }, [gl, scene, camera, invalidate, get, covered])
+  React.useEffect(() => {
+    const seen = new THREE.Vector3()
+    bridge.place = (at) => {
+      // (by whichever camera the view is drawn with just now, lens or flat)
+      const { camera, size } = get()
+      seen.set(at.x, at.z, -at.y).applyMatrix4(camera.matrixWorldInverse)
+      if (seen.z >= 0) return null
+      seen.applyMatrix4(camera.projectionMatrix)
+      return {
+        x: ((seen.x + 1) / 2) * size.width,
+        y: ((1 - seen.y) / 2) * size.height,
+      }
+    }
+    return () => {
+      bridge.place = null
+    }
+  }, [get])
   return null
 }
 
@@ -2098,6 +2130,7 @@ export function Scene({
   several,
   changing,
   arriving = null,
+  yet = NOT_HINTED,
   reading = false,
   covered = false,
   sweep,
@@ -2153,6 +2186,11 @@ export function Scene({
    * for a moment (see arriving.ts). Null once they have, and while there are none.
    */
   arriving?: Arriving | null
+  /**
+   * The parts Claude has made that are still to be shown coming, a piece at a time (see
+   * following.ts): until its turn each is out of sight.
+   */
+  yet?: string[]
   /**
    * They are the whole model, which Claude is looking over. The light is plainer to see,
    * the camera goes slowly round the model, and the view is not the hand's to move or
@@ -2254,6 +2292,7 @@ export function Scene({
   )
   const under = React.useMemo(() => new Set(hoveredWith), [hoveredWith])
   const picked = React.useMemo(() => new Set(selectedWith), [selectedWith])
+  const toCome = React.useMemo(() => new Set(yet), [yet])
   const named = React.useMemo(
     () => (found ? namesOf(loaded, found.things) : NOT_NAMED),
     [loaded, found]
@@ -2475,6 +2514,7 @@ export function Scene({
       <Redraw on={view} />
       <Redraw on={changed} />
       <Redraw on={arriving} />
+      <Redraw on={yet} />
       <Redraw on={found} />
       <Redraw on={reference} />
       <Redraw on={covered} />
@@ -2523,6 +2563,7 @@ export function Scene({
               changing={changedAt.get(id) ?? null}
               arriving={comeAt.get(id) ?? null}
               shades={anyCome && !comeAt.has(id)}
+              yet={toCome.has(id)}
               plain={plain && !seeking && !sweeping && picked.has(id)}
               explode={explode}
               plane={plane}

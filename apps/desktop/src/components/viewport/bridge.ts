@@ -35,6 +35,11 @@ export const bridge: {
    * where it points at none of it
    */
   under: ((clientX: number, clientY: number) => THREE.Vector3 | null) | null
+  /**
+   * where in the view a place of the model is seen, in pixels from the view's top left:
+   * null where it is behind the camera. It is as the view was last drawn
+   */
+  place: ((at: THREE.Vector3) => { x: number; y: number } | null) | null
   /** the box that what is picked out fills, in the model's frame: null with nothing picked out */
   picked: (() => THREE.Box3 | null) | null
   /**
@@ -68,6 +73,7 @@ export const bridge: {
   focus: null,
   goTo: null,
   under: null,
+  place: null,
   picked: null,
   shown: null,
   handling: false,

@@ -138,7 +138,8 @@ back what was hidden last, and the second the rest.
 
 Cmd+. clears the view a step at a time. The first press puts away the cards of the
 other projects, and the button that adds one, as a blueprint does: the open project's
-card is all there is at the left. The second leaves the model the window: that card,
+card is all there is at the left, with **Show all projects** under it, which brings
+them back at once. The second leaves the model the window: that card,
 the settings button under it and the buttons down the right go too. The third brings
 everything back. Esc does not. The conversation is not touched: open, it stays open.
 Nor is a list that is up, of parts or of reference scenes, nor the search. Every key

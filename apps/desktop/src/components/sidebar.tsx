@@ -48,6 +48,7 @@ import {
 } from "@/components/ui/tooltip"
 import { sizeOf } from "@/lib/model"
 import { ShareDialog } from "@/components/share-dialog"
+import { useFollowing } from "@/components/viewport/follow"
 import { passedOff, pointedAt } from "@/components/viewport/kept"
 import { MAC } from "@/lib/platform"
 import { usePreferences } from "@/lib/preferences"
@@ -1248,6 +1249,38 @@ export function Sidebar({ children }: { children: React.ReactNode }) {
       state.view.map ||
       (state.cleared !== null && state.activeId !== null)
   )
+  // The other projects are put away, as Cmd+. puts them, when an agent that is followed
+  // (see viewport/follow.tsx) begins work in the open one: what it is making has the
+  // window. They stay away when it is through, until they are asked back. (A project
+  // opened with an agent at work in it already is not one it has just begun in.)
+  const setCleared = useStore((state) => state.setCleared)
+  const working = useStore(
+    (state) =>
+      state.projects
+        .find((project) => project.id === state.activeId)
+        ?.conversations.some((c) => c.status !== "idle") ?? false
+  )
+  const before = React.useRef({ activeId, working })
+  React.useEffect(() => {
+    const was = before.current
+    before.current = { activeId, working }
+    if (!working || was.working || was.activeId !== activeId) return
+    if (useFollowing.getState().on && useStore.getState().cleared === null)
+      setCleared("others")
+  }, [activeId, working, setCleared])
+  // And with only that put away, and for no other reason, there is a way to ask them
+  // back under the card that is left.
+  const lone = useStore(
+    (state) =>
+      state.cleared === "others" &&
+      state.activeId !== null &&
+      !state.view.blueprint &&
+      !state.view.assembly &&
+      state.view.board === null &&
+      !state.view.inspiration &&
+      !state.view.map &&
+      state.view.sheet === null
+  )
   // And while one sheet has the view to itself that card is gone too, and what is at
   // the foot with it: there is nothing over the sheet that is not the sheet's. They
   // fade where they are, and come back the same way. So it is once Cmd+. has given the
@@ -1333,6 +1366,20 @@ export function Sidebar({ children }: { children: React.ReactNode }) {
             the two of them one over the other, and that stays at the foot of the list
             as the cards go by: over them, and over what shows from under a card. */}
         <div className="sticky bottom-0 z-20 flex shrink-0 grow flex-col justify-between gap-2 pb-4">
+          {/* under the one card that is left, with the others put away: brings them back */}
+          <Tucked away={!lone}>
+            <Button
+              variant="ghost"
+              size="xs"
+              className={cn(
+                "pointer-events-auto ml-0.5 text-muted-foreground",
+                FADES
+              )}
+              onClick={() => setCleared(null)}
+            >
+              Show all projects
+            </Button>
+          </Tucked>
           <Tucked away={oneProject} faded={alone}>
             <DropdownMenu open={adding} onOpenChange={setAdding}>
               <Tooltip>

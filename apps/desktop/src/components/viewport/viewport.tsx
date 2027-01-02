@@ -1,4 +1,5 @@
 import * as React from "react"
+import * as THREE from "three"
 import { cn } from "cn"
 import {
   ArrowRightIcon,
@@ -22,7 +23,7 @@ import { LookingAtPictures, NotingHint } from "@/components/inspiration/looking"
 import { TrustCode, TrustSettings } from "@/components/trust-settings"
 import { Options } from "@/components/blueprint/options"
 import { Logo } from "@/components/mark"
-import { atWork } from "@/lib/steps"
+import { atWork, inBrief } from "@/lib/steps"
 import { duration, useNow } from "@/lib/time"
 import { PartsPanel } from "@/components/parts-panel"
 import { BlendAtWork } from "@/components/blend-export"
@@ -73,7 +74,15 @@ import {
   type View,
 } from "@/lib/store"
 import { objectsOf, pieceWith, wholeOf } from "./apart"
-import { ARRIVAL, newIn, type Arriving } from "./arriving"
+import { ARRIVAL, type Arriving } from "./arriving"
+import {
+  AgentPointer,
+  Following,
+  useFollowing,
+  useStep,
+  type Staged,
+} from "./follow"
+import { marksOf, paceOf, stagesOf, type Marks, type Stage } from "./following"
 import { AxisGizmo } from "./axis-gizmo"
 import { bridge } from "./bridge"
 import { ExplodeSlider } from "./explode-slider"
@@ -216,7 +225,10 @@ const LATE = 1000
 function useArrivals(project: Project) {
   const atWork = project.conversations.some((c) => c.status !== "idle")
   const [came, setCame] = React.useState<{
-    parts: string[]
+    /** what came, in the lots it is shown in; and what was changed, after those */
+    stages: Stage[]
+    /** it is the first model the project has, come onto the empty ground */
+    first: boolean
     /** when, in ms, as `performance.now()` has it */
     at: number
   } | null>(null)
@@ -227,20 +239,22 @@ function useArrivals(project: Project) {
   // the model as it is, the parts it had when it was last looked at, and whether any of
   // what it has been loaded for since then was Claude's doing
   const model = React.useRef<LoadedModel | null>(null)
-  const had = React.useRef<Set<string> | null>(null)
+  const had = React.useRef<Marks | null>(null)
+  const cube = React.useRef(false)
   const claudes = React.useRef(false)
 
   const look = React.useCallback(() => {
     const now = model.current
     if (!now || document.hidden) return
     const was = had.current
+    const first = cube.current
     const made = claudes.current
-    const ids = now.parts.map((part) => part.part.id)
-    had.current = new Set(ids)
+    had.current = marksOf(now)
+    cube.current = now.standIn === true
     claudes.current = false
     if (!was || !made || now.standIn) return
-    const parts = newIn(was, ids)
-    if (parts.length > 0) setCame({ parts, at: performance.now() })
+    const stages = stagesOf(was, now, first)
+    if (stages.length > 0) setCame({ stages, first, at: performance.now() })
   }, [])
   React.useEffect(() => {
     document.addEventListener("visibilitychange", look)
@@ -1792,7 +1806,7 @@ function Model({ project }: { project: Project }) {
   // model's under a blueprint, nor the user's while Claude looks a model over; and a
   // part that is not on show does not come into it.
   const { came, done: cameAndWent } = arrivals
-  const coming = React.useMemo(() => {
+  const staged = React.useMemo((): Staged | null => {
     if (
       !came ||
       !loaded ||
@@ -1804,16 +1818,20 @@ function Model({ project }: { project: Project }) {
       lookingOver
     )
       return null
-    const parts = loaded.parts
-      .filter(
-        (part) =>
-          came.parts.includes(part.part.id) && onShow(part, { only, hidden })
-      )
-      .map((part) => part.part.id)
-    const box = boxRound(loaded, parts, explode)
-    if (!box) return null
-    const arriving: Arriving = { parts, box, at: came.at }
-    return { arriving, all: parts.length === loaded.parts.length }
+    const on = new Set(
+      loaded.parts
+        .filter((part) => onShow(part, { only, hidden }))
+        .map((part) => part.part.id)
+    )
+    const stages = came.stages.flatMap((stage) => {
+      const parts = stage.parts.filter((id) => on.has(id))
+      const box = boxRound(loaded, parts, explode)
+      return box ? [{ ...stage, parts, box }] : []
+    })
+    if (stages.length === 0) return null
+    const box = new THREE.Box3()
+    for (const stage of stages) box.union(stage.box)
+    return { stages, box, first: came.first, at: came.at }
   }, [
     came,
     loaded,
@@ -1832,25 +1850,79 @@ function Model({ project }: { project: Project }) {
     () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
     []
   )
-  const comingNow = React.useRef(coming)
+  // They come a piece at a time, and the agent's pointer goes across each as it does
+  // (see following.ts): the lot that has been got to is shown coming, for as long as it
+  // has, or pointed at where it is parts that were changed; and the ones after it are
+  // out of sight until their turn.
+  const step = useStep(staged, still)
+  const stage = staged?.stages[step] ?? null
+  const lots = staged?.stages.length ?? 0
+  const arriving = React.useMemo(
+    (): Arriving | null =>
+      staged && stage?.kind === "new"
+        ? {
+            parts: stage.parts,
+            box: stage.box,
+            at: staged.at + step,
+            lasts: paceOf(lots),
+          }
+        : null,
+    [staged, stage, step, lots]
+  )
+  const yet = React.useMemo(
+    () =>
+      staged?.stages
+        .slice(step + 1)
+        .flatMap((later) => (later.kind === "new" ? later.parts : [])) ??
+      NO_PARTS,
+    [staged, step]
+  )
+  const pointedAt = stage?.kind === "changed" ? stage.parts : null
+  const stagedNow = React.useRef(staged)
   React.useEffect(() => {
-    comingNow.current = coming
-  }, [coming])
+    stagedNow.current = staged
+  }, [staged])
+  // And the camera goes to all that came, once, for whoever is following the agent: but
+  // not from the first model a project has, which is framed afresh as it is.
   React.useEffect(() => {
     if (!came) return
     const go = setTimeout(
       () => {
-        const now = comingNow.current
-        if (now && !now.all) bridge.goTo?.(now.arriving.box, underList())
+        const now = stagedNow.current
+        if (now && !now.first && useFollowing.getState().on)
+          bridge.goTo?.(now.box, underList())
       },
       still ? 0 : ARRIVAL.shown
     )
-    const over = setTimeout(cameAndWent, ARRIVAL.lasts + LATE)
-    return () => {
-      clearTimeout(go)
-      clearTimeout(over)
-    }
-  }, [came, still, cameAndWent])
+    return () => clearTimeout(go)
+  }, [came, still])
+  const allShown = !came || !staged || step >= staged.stages.length
+  React.useEffect(() => {
+    if (!came || !allShown) return
+    const gone = setTimeout(cameAndWent, LATE)
+    return () => clearTimeout(gone)
+  }, [came, allShown, cameAndWent])
+
+  // The agent's pointer goes across the lot that is being shown; and with none it is
+  // where it last was, or at what it was asked about, or over the top of the model. Beside it is what
+  // is being shown, or else what the agent is at, in fewer words than the conversation
+  // has for it.
+  const turn = project.conversations.find((c) => c.status !== "idle")
+  const turnItems = useStore((s) => (turn ? s.items[turn.id] : undefined))
+  const resting = React.useMemo(() => {
+    if (!loaded) return null
+    const asked = boxRound(loaded, shownOf(changing), explode)
+    if (asked) return asked.getCenter(new THREE.Vector3())
+    const middle = loaded.box.getCenter(new THREE.Vector3())
+    return middle.setZ(loaded.box.max.z)
+    // (shownOf reads what is on show as it is: it is asked again as that changes)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, changing, explode, only, hidden])
+  const pointerSays =
+    stage?.says ??
+    (turn
+      ? ((turnItems && atWork(turnItems, turn.doing, inBrief)) ?? "Thinking")
+      : null)
 
   // what the camera turns about, where it is to turn about what is picked out
   React.useEffect(() => {
@@ -2004,9 +2076,10 @@ function Model({ project }: { project: Project }) {
                 ? NO_PARTS
                 : lookingOver || (project.assembling && changing.length === 0)
                   ? every
-                  : changing
+                  : (pointedAt ?? changing)
             }
-            arriving={still ? null : (coming?.arriving ?? null)}
+            arriving={arriving}
+            yet={yet}
             reading={lookingOver || makingFirst}
             sweep={sweep}
             hoveredId={hoveredId}
@@ -2026,6 +2099,17 @@ function Model({ project }: { project: Project }) {
             onSection={moveSection}
           />
         </div>
+      )}
+      {loaded && !away && !lookingOver && resting && pointerSays && (
+        <AgentPointer
+          // (another turn's begins where that one's does)
+          key={turn?.id ?? "shown"}
+          over={stage?.box ?? null}
+          drawing={stage?.kind === "new" ? paceOf(lots) : null}
+          since={(staged?.at ?? 0) + step}
+          rest={resting}
+          says={pointerSays}
+        />
       )}
       {blueprint && real && (
         <Blueprint
@@ -2175,6 +2259,7 @@ function Model({ project }: { project: Project }) {
         {loaded ? (
           <>
             {switching && <Switching project={project} />}
+            {turn && !away && !lookingOver && <Following />}
             {lookingOver && (
               <AtWork project={project} meanwhile="Understanding the model" />
             )}

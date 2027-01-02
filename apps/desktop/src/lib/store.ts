@@ -1100,6 +1100,11 @@ type State = {
   /** Cmd+.: put away one more step of what is over the view, and after all of it, none. */
   clearView(): void
   /**
+   * Put that much of it away, or bring it all back, at once: the other projects' cards
+   * as an agent begins work in the open one, and back from the button under its card.
+   */
+  setCleared(cleared: Cleared): void
+  /**
    * What Esc does: stop looking for parts by name, if they are being looked for; put the
    * parts list away, if it is up, or the list of reference scenes, the project's tools
    * or its boards; then get out of PCB mode, or the guides; and otherwise get out of
@@ -2363,6 +2368,10 @@ export const useStore = create<State>()((set, get) => ({
       settingsOpen,
       settingsSection: settingsOpen ? (section ?? null) : null,
     })
+  },
+
+  setCleared(cleared) {
+    set({ cleared })
   },
 
   clearView() {
